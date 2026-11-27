@@ -3819,6 +3819,7 @@ version = "0.3.0"
 dependencies = [
  "camino",
  "cap-std",
+ "cargo_metadata",
  "clap",
  "googletest",
  "insta",
