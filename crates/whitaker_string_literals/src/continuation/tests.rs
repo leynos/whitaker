@@ -25,6 +25,7 @@ fn detects_only_odd_backslash_runs_before_line_feed(#[case] body: &str, #[case] 
 #[case("alpha\\\\\r\nbeta", 0)]
 #[case("alpha\\\\\\\r\nbeta", 1)]
 #[case("alpha\\\\\\\\\r\nbeta", 0)]
+/// Asserts CRLF source, once normalized, keeps the odd-run rule.
 fn normalizing_crlf_source_preserves_the_odd_run_rule(#[case] body: &str, #[case] expected: usize) {
     // rustc normalizes CRLF to LF when it loads a source file, so the scanner
     // is handed the normalized body. Applying that normalization first is what
@@ -39,6 +40,7 @@ fn normalizing_crlf_source_preserves_the_odd_run_rule(#[case] body: &str, #[case
     );
 }
 
+/// Asserts an unnormalized CRLF after a backslash is not a continuation.
 #[test]
 fn raw_crlf_after_a_backslash_is_not_yet_a_continuation() {
     // `rustc_lexer` triggers a continuation only when LF immediately follows
@@ -112,6 +114,7 @@ fn classifies_content_around_a_continuation(
     assert_eq!(continuation.kind, expected);
 }
 
+/// Classifies leading, interior, and trailing continuations in one body.
 #[test]
 fn classifies_leading_interior_and_trailing_continuations_in_one_body() {
     let body = "\\\n alpha\\\n beta\\\n ";
@@ -132,6 +135,7 @@ fn classifies_leading_interior_and_trailing_continuations_in_one_body() {
     );
 }
 
+/// Reports join ranges without splitting a multibyte character.
 #[test]
 fn reports_join_ranges_on_unicode_boundaries() {
     let body = "λ🦄\\\nβ";

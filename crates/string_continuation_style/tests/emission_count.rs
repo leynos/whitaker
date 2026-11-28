@@ -264,12 +264,14 @@ fn assert_fixture_emits_one_per_literal(generated: &GeneratedFixture) -> anyhow:
     assert_one_per_literal(&counts, &generated.literal_lines)
 }
 
+/// Asserts one diagnostic per literal in the one-to-ten join matrix.
 #[test]
 #[serial]
 fn generated_literals_emit_exactly_one_diagnostic_each() -> anyhow::Result<()> {
     assert_fixture_emits_one_per_literal(&generated_source())
 }
 
+/// Rejects a suppression paired with a double when the totals match.
 #[test]
 fn per_literal_check_rejects_a_suppression_and_a_double_with_the_same_total() {
     let expected = BTreeSet::from([10_usize, 20]);
@@ -284,6 +286,7 @@ fn per_literal_check_rejects_a_suppression_and_a_double_with_the_same_total() {
     );
 }
 
+/// Accepts one diagnostic on each expected line.
 #[test]
 fn per_literal_check_accepts_one_diagnostic_per_literal() {
     let expected = BTreeSet::from([10_usize, 20]);
@@ -300,6 +303,7 @@ fn per_literal_check_accepts_one_diagnostic_per_literal() {
 proptest! {
     #![proptest_config(ProptestConfig { cases: 2, ..ProptestConfig::default() })]
 
+    /// Asserts one diagnostic per literal for generated fragment text.
     #[test]
     #[serial]
     fn generated_fragment_text_emits_one_diagnostic_per_literal(
@@ -328,6 +332,7 @@ proptest! {
     }
 }
 
+/// Asserts the minimal two-fragment join emits one diagnostic.
 #[test]
 #[serial]
 fn minimal_alpha_join_emits_one_diagnostic() -> anyhow::Result<()> {

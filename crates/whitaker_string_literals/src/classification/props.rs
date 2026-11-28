@@ -22,6 +22,7 @@ use crate::{
 const ALPHABET: &[&str] = &["alpha", "λ", "🦄", "\\\"", "\\\\", "{{", "}}"];
 
 proptest! {
+    /// Asserts any positive join count yields exactly one diagnostic.
     #[test]
     fn any_positive_join_count_yields_exactly_one_diagnostic(
         (body, expected_joins) in body_with_continuations(ALPHABET)

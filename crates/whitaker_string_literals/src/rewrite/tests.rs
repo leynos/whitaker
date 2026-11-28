@@ -25,6 +25,7 @@ fn splits_at_every_join_and_copies_original_escape_spelling() {
     );
 }
 
+/// Copies Unicode text on both sides of a join unchanged.
 #[test]
 fn copies_unicode_immediately_before_and_after_a_join() {
     let body = LiteralBody::new("λ🦄\\\nβ");
@@ -45,6 +46,7 @@ fn copies_unicode_immediately_before_and_after_a_join() {
     );
 }
 
+/// Copies escapes, braces, and quoted text unchanged.
 #[test]
 fn copies_escaped_quotes_braces_and_ordinary_escapes_unchanged() {
     let body = LiteralBody::new(
