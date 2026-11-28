@@ -272,6 +272,7 @@ def test_root_default_features_exclude_the_dylint_driver() -> None:
         f"its test binaries cannot link rustc_private. Got {default!r}"
     )
 
+
 def _with_block() -> dict[str, object]:
     """Return the caller's ``with:`` mapping."""
     with_block = _mutation_job(_load()).get("with")
