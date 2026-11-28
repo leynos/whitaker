@@ -19,9 +19,7 @@ from pathlib import Path
 from typing import Final
 
 #: A module declaration that places its file outside the usual tree.
-PATH_ATTRIBUTE: Final[re.Pattern[str]] = re.compile(
-    r'#\[path\s*=\s*"([^"]+)"\]'
-)
+PATH_ATTRIBUTE: Final[re.Pattern[str]] = re.compile(r'#\[path\s*=\s*"([^"]+)"\]')
 
 #: A file-backed or inline module declaration at the start of a line.
 MOD_DECLARATION: Final[re.Pattern[str]] = re.compile(

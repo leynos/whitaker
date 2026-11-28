@@ -47,9 +47,7 @@ def test_custom_target_root_resolves_child_modules(tmp_path: Path) -> None:
     uncovered child outside ``paths``.
     """
     (tmp_path / "tools").mkdir()
-    (tmp_path / "tools" / "generate.rs").write_text(
-        "mod child;\n", encoding="utf-8"
-    )
+    (tmp_path / "tools" / "generate.rs").write_text("mod child;\n", encoding="utf-8")
     (tmp_path / "tools" / "child.rs").write_text(
         "pub fn child() {}\n", encoding="utf-8"
     )
@@ -110,9 +108,9 @@ def test_glob_semantics_match_cargo_mutants() -> None:
     assert is_excluded(
         "crates/example/src/tests/ui.rs", ("crates/example/src/tests/**",)
     ), "a double star must span path segments"
-    assert is_excluded(
-        "crates/rustc_ast/src/lib.rs", ("crates/rustc_*/**",)
-    ), "a star within one segment must still match the directory name"
+    assert is_excluded("crates/rustc_ast/src/lib.rs", ("crates/rustc_*/**",)), (
+        "a star within one segment must still match the directory name"
+    )
 
 
 def test_workspace_discovery_uses_cargo_metadata() -> None:
@@ -154,8 +152,10 @@ def test_kani_line_bounds_cover_the_proof_seams_only() -> None:
     pattern = re.compile(KANI_ITEM_EXCLUSION)
 
     minhash = (
-        REPOSITORY_ROOT / "crates/whitaker_clones_core/src/index/minhash.rs"
-    ).read_text(encoding="utf-8").splitlines()
+        (REPOSITORY_ROOT / "crates/whitaker_clones_core/src/index/minhash.rs")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    )
     kani_fn = _line_containing(minhash, "fn sketch_values", 126)
     kani_end = _braced_block_end(minhash, kani_fn - 1)
     production_sketch = _line_containing(minhash, "fn sketch_values")
@@ -165,9 +165,9 @@ def test_kani_line_bounds_cover_the_proof_seams_only() -> None:
     assert pattern.search(f"minhash.rs:{kani_end}:5: replace sketch_values"), (
         "the Kani bound must cover the end of the cfg(kani) sketch_values"
     )
-    assert not pattern.search(f"minhash.rs:{production_sketch}:5: replace sketch_values"), (
-        "the Kani bound must leave the production sketch_values mutable"
-    )
+    assert not pattern.search(
+        f"minhash.rs:{production_sketch}:5: replace sketch_values"
+    ), "the Kani bound must leave the production sketch_values mutable"
     for function in ("fn unique_hashes", "fn minimum_mixed_hash"):
         line = _line_containing(minhash, function)
         assert not pattern.search(f"minhash.rs:{line}:5: replace production"), (
@@ -175,8 +175,10 @@ def test_kani_line_bounds_cover_the_proof_seams_only() -> None:
         )
 
     lsh = (
-        REPOSITORY_ROOT / "crates/whitaker_clones_core/src/index/lsh.rs"
-    ).read_text(encoding="utf-8").splitlines()
+        (REPOSITORY_ROOT / "crates/whitaker_clones_core/src/index/lsh.rs")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    )
     insert_line = _line_containing(lsh, "pub fn insert")
     kani_cfg = _line_containing(lsh, "#[cfg(kani)]", insert_line)
     kani_block_end = _braced_block_end(lsh, kani_cfg - 1)
