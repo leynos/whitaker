@@ -163,7 +163,7 @@ fn assert_directory_holds(directory: &Utf8Path, expected: &[String]) {
     );
 }
 
-/// Regression test for whitaker issue 565.
+/// Verify a suite install removes libraries the installer does not know.
 #[rstest]
 fn a_suite_install_prunes_libraries_the_installer_does_not_know(prebuilt_dir: PrebuiltDir) {
     let mut expected = seed_preserved_files(&prebuilt_dir.library_dir);
@@ -192,8 +192,7 @@ fn a_suite_install_prunes_libraries_the_installer_does_not_know(prebuilt_dir: Pr
     assert_directory_holds(&prebuilt_dir.library_dir, &expected);
 }
 
-/// An individual install keeps only the requested library, not the suite or
-/// an unknown crate the archive also delivered.
+/// Verify an individual install prunes the suite and the unknown library.
 #[rstest]
 fn an_individual_install_prunes_the_suite_and_unknown_library(prebuilt_dir: PrebuiltDir) {
     let mut expected = seed_preserved_files(&prebuilt_dir.library_dir);
@@ -214,7 +213,7 @@ fn an_individual_install_prunes_the_suite_and_unknown_library(prebuilt_dir: Preb
     assert_directory_holds(&prebuilt_dir.library_dir, &expected);
 }
 
-/// An archive that does not hold the requested crate is refused, naming it.
+/// Verify an archive without the requested crate is refused, naming it.
 #[rstest]
 fn an_archive_without_the_requested_crate_is_refused(prebuilt_dir: PrebuiltDir) {
     let delivered = stage_archive(&prebuilt_dir, &[SUITE_CRATE, UNKNOWN_CRATE]);
