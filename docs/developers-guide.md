@@ -562,6 +562,32 @@ This split keeps ordinary UI fixtures simple while still letting regression
 tests cover `rustc --test`, file-backed modules, per-case configuration, and
 real proc-macro crates where needed.
 
+### Generated emission tests for string literals
+
+`crates/string_continuation_style/tests/emission_count.rs` runs the real lint
+through `cargo dylint` against generated fixture crates. It generates literals
+with one to ten source-line joins, associates each emitted diagnostic with its
+literal's primary source line, and requires exactly one diagnostic per literal.
+The per-literal oracle also rejects a suppression on one line paired with a
+double emission on another when the aggregate total is unchanged.
+
+The shared support module `tests/support/emission.rs` builds the lint cdylib
+once per test process with `--frozen` metadata and stages it under
+`target/emission-count/<toolchain>-<pid>`. Key the staged directory by process
+ID so nextest processes cannot rewrite a library another process is loading.
+
+Run this binary in the `serial-dylint-ui` test group. It starts nested Cargo
+builds and shares the staged lint library, so keep `binary(emission_count)` in
+both the `default` and `ci` filter lists in `.config/nextest.toml` and mirror
+the change in `tests/workflow_contracts/nextest_overrides.py`.
+
+The fixture build sets its own `CARGO_TARGET_DIR` beneath the fixture. The lint
+treats any source under the configured target directory as generated and
+withholds a rewrite, so inheriting a workspace-wide target directory would
+silence the fixtures. Add `proptest` for generated fragment text, `anyhow` for
+the fallible helpers, and `cargo_metadata` for parsing Cargo's JSON messages to
+the crate's dev-dependencies when extending the harness.
+
 ### Installer toolchain scenarios
 
 The installer toolchain scenarios in `installer/tests/behaviour_toolchain.rs`
