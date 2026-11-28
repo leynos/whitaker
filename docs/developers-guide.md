@@ -581,6 +581,11 @@ builds and shares the staged lint library, so keep `binary(emission_count)` in
 both the `default` and `ci` filter lists in `.config/nextest.toml` and mirror
 the change in `tests/workflow_contracts/nextest_overrides.py`.
 
+The harness is Unix-only. The Windows compatibility lane does not install the
+`cargo dylint` subcommand, and the pinned Dylint tool installer publishes Linux
+archives only. Keep the lint's Windows coverage in the UI suite, which uses
+`dylint_testing` and the platform's own driver.
+
 The fixture build sets its own `CARGO_TARGET_DIR` beneath the fixture. The lint
 treats any source under the configured target directory as generated and
 withholds a rewrite, so inheriting a workspace-wide target directory would

@@ -8,6 +8,13 @@
 //! proptest drives varied safe fragment text through the same assertion. A
 //! suppression on one literal and a double emission on another still fails
 //! even when the aggregate count is unchanged.
+//!
+//! The harness is Unix-only. It drives the `cargo dylint` subcommand, which
+//! the Windows compatibility lane does not install, and the repository's
+//! pinned Dylint tool installer publishes Linux archives only. The Windows
+//! lane still exercises the lint through the UI suite, which uses
+//! `dylint_testing` and the platform's own driver.
+#![cfg(not(windows))]
 
 use std::{
     collections::{BTreeMap, BTreeSet},

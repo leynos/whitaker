@@ -66,7 +66,10 @@ than authored. The coverage lane exports a workspace-wide `CARGO_TARGET_DIR`,
 and the fixtures are created beneath it, so inheriting that value silently
 turned every fixture into generated source and produced zero diagnostics. The
 plain test lane left the variable unset, which is why the failure was visible
-only in `coverage-check`.
+only in `coverage-check`. The harness is also Unix-only: the Windows
+compatibility lane does not install `cargo dylint`, and the pinned Dylint tool
+installer has no Windows archive. The Windows lane keeps its lint coverage in
+the UI suite.
 
 ### Behaviour scenarios
 
