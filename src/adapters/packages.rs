@@ -179,8 +179,6 @@ fn classify(error: cargo_metadata::Error) -> PackageQueryError {
 mod tests {
     //! The translation from Cargo's document to the port's facts.
 
-    use std::io::Write as _;
-
     use camino::Utf8Path;
     use tempfile::TempDir;
 
@@ -248,6 +246,8 @@ mod tests {
     /// access: a test helper is still code the lint suite compiles.
     #[cfg(unix)]
     fn stub_cargo(dir: &TempDir, body: &str, message: &str, status: i32) -> CargoMetadataQuery {
+        use std::io::Write as _;
+
         use cap_std::{
             ambient_authority,
             fs::{Dir, Permissions},

@@ -169,7 +169,7 @@ const UNAVAILABLE_NOTICE: &str = concat!(
 /// Say why a forwarded selector hides the listing.
 const SUFFIX_NOTICE: &str = concat!(
     "whitaker: cannot list the packages Cargo will check: ",
-    "a package or target selector after `--` is not modelled; ",
+    "a package, target or feature selector after `--` is not modelled; ",
     "put it before `--` to see the listing"
 );
 
@@ -221,6 +221,10 @@ const EXACT_SELECTORS: &[&str] = &[
     "--benches",
     "--bench",
     "--all-targets",
+    "-F",
+    "--features",
+    "--all-features",
+    "--no-default-features",
 ];
 
 /// Selector flags whose value is attached with `=`.
@@ -232,12 +236,16 @@ const ATTACHED_SELECTORS: &[&str] = &[
     "--test=",
     "--example=",
     "--bench=",
+    "--features=",
 ];
 
-/// Report whether a short-option group carries Cargo's `-p`.
+/// Report whether a short-option group carries a selector.
+///
+/// Cargo's `-p` and `-F` take values, so a group such as `-qp member` or
+/// `-vF feat` selects; a bare `-q` does not.
 fn short_cluster_selects(text: &str) -> bool {
     text.strip_prefix('-')
-        .is_some_and(|cluster| !cluster.starts_with('-') && cluster.contains('p'))
+        .is_some_and(|cluster| !cluster.starts_with('-') && cluster.contains(['p', 'F']))
 }
 
 /// Name a query failure's class, never its payload.

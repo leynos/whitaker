@@ -78,15 +78,6 @@ fn default_selected(targets: &[&TargetFacts]) -> bool {
         .any(|target| target.is_library() || target.is_binary())
 }
 
-/// Report whether any explicit selector reaches the enabled targets.
-fn selector_matches(targets: &[&TargetFacts], options: &CargoOptions) -> bool {
-    library_selected(targets, options)
-        || binaries_selected(targets, options)
-        || tests_selected(targets, options)
-        || examples_selected(targets, options)
-        || benches_selected(targets, options)
-}
-
 /// Report whether the caller's feature selection enables `target`.
 fn features_enabled(target: &TargetFacts, package: &PackageFacts, options: &CargoOptions) -> bool {
     if target.required_features.is_empty() {
@@ -118,7 +109,7 @@ fn enabled_features(package: &PackageFacts, options: &CargoOptions) -> BTreeSet<
             .iter()
             .flat_map(|list| list.split([',', ' ']))
             .filter(|name| !name.is_empty())
-            .map(str::to_owned),
+            .filter_map(|name| explicit_feature(name, package).map(str::to_owned)),
     );
     let mut enabled = BTreeSet::new();
     while let Some(name) = pending.pop() {
@@ -130,6 +121,19 @@ fn enabled_features(package: &PackageFacts, options: &CargoOptions) -> BTreeSet<
         }
     }
     enabled
+}
+
+/// Resolve a feature name the caller gave against this package.
+///
+/// Cargo accepts `package/feature` on the command line, so a feature of the
+/// selected package is enabled by either its bare name or a qualifier naming
+/// the package. A qualifier naming a dependency enables that dependency's
+/// feature and cannot satisfy this package's own targets.
+fn explicit_feature<'a>(name: &'a str, package: &PackageFacts) -> Option<&'a str> {
+    match name.split_once('/') {
+        Some((qualifier, feature)) => (qualifier == package.name).then_some(feature),
+        None => Some(name),
+    }
 }
 
 /// Report whether any target selector was given.
@@ -156,62 +160,89 @@ fn library_selected(targets: &[&TargetFacts], options: &CargoOptions) -> bool {
     options.lib && targets.iter().any(|target| target.is_library())
 }
 
-/// Report whether a binary selector reaches the enabled targets.
-fn binaries_selected(targets: &[&TargetFacts], options: &CargoOptions) -> bool {
-    selected(targets, options.bins, TargetFacts::is_binary, &options.bin)
-}
-
-/// Report whether a test selector reaches the enabled targets.
-fn tests_selected(targets: &[&TargetFacts], options: &CargoOptions) -> bool {
-    selected(
-        targets,
-        options.tests,
-        |target| target.has_test_harness,
-        &options.test,
-    )
-}
-
-/// Report whether an example selector reaches the enabled targets.
-fn examples_selected(targets: &[&TargetFacts], options: &CargoOptions) -> bool {
-    selected(
-        targets,
-        options.examples,
-        TargetFacts::is_example,
-        &options.example,
-    )
-}
-
-/// Report whether a benchmark selector reaches the enabled targets.
+/// Report whether an explicit selector reaches the enabled targets.
 ///
-/// `cargo metadata` does not report a target's `bench` flag, so eligibility
-/// here follows the target kinds: `--benches` builds every benchmark target,
-/// and Cargo's default `bench = true` on library and binary targets means those
-/// count too. A manifest that sets `bench = false` on its library is therefore
-/// over-listed; the run itself still follows Cargo.
-fn benches_selected(targets: &[&TargetFacts], options: &CargoOptions) -> bool {
-    selected(
-        targets,
-        options.benches,
-        |target| target.is_bench() || target.is_library() || target.is_binary(),
-        &options.bench,
-    )
+/// The aggregate flags and their named forms are listed together so the four
+/// kinds differ only in their predicates and value lists. Cargo's `--tests`
+/// builds the implicit test harness of a library or binary, while `--test NAME`
+/// names an integration-test target, so the aggregate and named predicates
+/// differ for that kind; the other kinds share one.
+fn selector_matches(targets: &[&TargetFacts], options: &CargoOptions) -> bool {
+    library_selected(targets, options)
+        || [
+            Selector::new(
+                options.bins,
+                TargetFacts::is_binary,
+                TargetFacts::is_binary,
+                &options.bin,
+            ),
+            Selector::new(
+                options.tests,
+                |target| target.has_test_harness,
+                TargetFacts::is_test,
+                &options.test,
+            ),
+            Selector::new(
+                options.examples,
+                TargetFacts::is_example,
+                TargetFacts::is_example,
+                &options.example,
+            ),
+            Selector::new(
+                options.benches,
+                |target| target.is_bench() || target.is_library() || target.is_binary(),
+                TargetFacts::is_bench,
+                &options.bench,
+            ),
+        ]
+        .iter()
+        .any(|selector| selected(targets, selector))
 }
 
 /// Combine an aggregate selector with the named selectors of the same kind.
 ///
 /// Cargo's `--bins`, `--tests`, `--examples` and `--benches` select every
-/// matching target, and their named forms select one target by pattern; a
-/// package is visited when either form reaches an enabled target.
-fn selected(
-    targets: &[&TargetFacts],
-    aggregate: bool,
-    matches_kind: fn(&TargetFacts) -> bool,
-    patterns: &[String],
-) -> bool {
-    (aggregate && targets.iter().any(|target| matches_kind(target)))
-        || patterns
+/// target the aggregate predicate reaches, while their named forms select one
+/// target of the corresponding kind by pattern.
+fn selected(targets: &[&TargetFacts], selector: &Selector<'_>) -> bool {
+    let aggregate = selector.aggregate
+        && targets
             .iter()
-            .any(|pattern| named_target(targets, matches_kind, pattern))
+            .any(|target| (selector.aggregate_matches)(target));
+    aggregate
+        || selector
+            .patterns
+            .iter()
+            .any(|pattern| named_target(targets, selector.named_matches, pattern))
+}
+
+/// One aggregate selector and its named forms.
+struct Selector<'a> {
+    /// Whether the aggregate flag was given.
+    aggregate: bool,
+    /// The targets the aggregate flag reaches.
+    aggregate_matches: fn(&TargetFacts) -> bool,
+    /// The kind a named selector must match.
+    named_matches: fn(&TargetFacts) -> bool,
+    /// The named selectors, as glob patterns.
+    patterns: &'a [String],
+}
+
+impl<'a> Selector<'a> {
+    /// Pair an aggregate flag with its predicates and named selectors.
+    const fn new(
+        aggregate: bool,
+        aggregate_matches: fn(&TargetFacts) -> bool,
+        named_matches: fn(&TargetFacts) -> bool,
+        patterns: &'a [String],
+    ) -> Self {
+        Self {
+            aggregate,
+            aggregate_matches,
+            named_matches,
+            patterns,
+        }
+    }
 }
 
 /// Report whether a named selector matches an enabled target of the given kind.

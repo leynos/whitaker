@@ -326,7 +326,9 @@ move of the shared library APIs to `whitaker_lint_core`.
 
 Forwarding runs through the installed bootstrap, so `whitaker --all` uses the
 same verified Clippy snapshot, driver directory, and serialized first build as
-`whitaker-installer run -- --all`. A first run therefore works without Dylint's
+`whitaker-installer run -- --all`. On this route `--all` is Dylint's "load
+every lint library", not Cargo's workspace alias, and Whitaker prints a notice
+saying so; `-q` suppresses it. A first run therefore works without Dylint's
 upstream Clippy clone, and a diagnostic from the bootstrap reaches the
 terminal. When no bootstrap has been recorded — a fresh checkout, or a manually
 configured `DYLINT_LIBRARY_PATH` — forwarding starts `cargo dylint` directly,

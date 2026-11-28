@@ -135,7 +135,12 @@ fn an_unresolved_selection_prints_nothing() {
 #[case::manifest_equals(&["--manifest-path=Cargo.toml"], true)]
 #[case::quiet(&["-q"], false)]
 #[case::message_format(&["--message-format=json"], false)]
-#[case::all_features(&["--all-features"], false)]
+#[case::all_features(&["--all-features"], true)]
+#[case::features(&["--features", "cli"], true)]
+#[case::features_equals(&["--features=cli"], true)]
+#[case::no_default_features(&["--no-default-features"], true)]
+#[case::short_features(&["-F", "cli"], true)]
+#[case::short_features_attached(&["-Fcli"], true)]
 #[case::all_targets(&["--all-targets"], true)]
 #[case::lib(&["--lib"], true)]
 #[case::bins(&["--bins"], true)]
@@ -172,7 +177,7 @@ fn a_forwarded_selector_hides_the_listing() {
     let shown = String::from_utf8(stderr).expect("the notice is UTF-8");
 
     assert!(
-        shown.contains("a package or target selector after `--` is not modelled"),
+        shown.contains("a package, target or feature selector after `--` is not modelled"),
         "the reason must be stated, got {shown:?}"
     );
     assert!(

@@ -218,3 +218,60 @@ fn required_features_gate_a_target(
         "a required feature must gate the target: {options:?}"
     );
 }
+
+/// A named selector matches its own target kind, not the aggregate one.
+#[rstest]
+#[case::named_test_matches(
+        &[("app", "lib"), ("smoke", "test")],
+        CargoOptions { test: vec!["smoke".to_owned()], ..CargoOptions::default() },
+        true
+    )]
+#[case::named_test_ignores_the_library(
+        &[("app", "lib"), ("smoke", "test")],
+        CargoOptions { test: vec!["app".to_owned()], ..CargoOptions::default() },
+        false
+    )]
+#[case::named_bench_matches(
+        &[("app", "lib"), ("load", "bench")],
+        CargoOptions { bench: vec!["load".to_owned()], ..CargoOptions::default() },
+        true
+    )]
+#[case::named_bench_ignores_the_library(
+        &[("load", "lib")],
+        CargoOptions { bench: vec!["load".to_owned()], ..CargoOptions::default() },
+        false
+    )]
+fn a_named_selector_matches_only_its_own_kind(
+    #[case] targets: &[(&str, &str)],
+    #[case] options: CargoOptions,
+    #[case] expected: bool,
+) {
+    assert_eq!(
+        is_checked(&package(targets), &options),
+        expected,
+        "a named selector must not reach another kind: {options:?}"
+    );
+}
+
+/// A package-qualified feature enables that package's feature.
+#[rstest]
+#[case::own_package(vec!["app/cli"], true)]
+#[case::bare(vec!["cli"], true)]
+#[case::dependency(vec!["other/cli"], false)]
+fn a_package_qualified_feature_is_resolved(#[case] features: Vec<&str>, #[case] expected: bool) {
+    let mut package = package(&[("tool", "bin")]);
+    package.features = BTreeMap::from([("cli".to_owned(), Vec::new())]);
+    if let Some(target) = package.targets.first_mut() {
+        target.required_features = vec!["cli".to_owned()];
+    }
+    let options = CargoOptions {
+        features: features.into_iter().map(str::to_owned).collect(),
+        ..CargoOptions::default()
+    };
+
+    assert_eq!(
+        is_checked(&package, &options),
+        expected,
+        "a qualified feature must name its package: {options:?}"
+    );
+}

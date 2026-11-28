@@ -1,6 +1,7 @@
 //! Tests for localized parsing and the shared root flags.
 
 use ortho_config::NoOpLocalizer;
+use rstest::rstest;
 
 use super::{Cli, Command, is_common_cluster};
 
@@ -82,4 +83,32 @@ fn invalid_utf8_arguments_remain_parseable_as_os_strings() {
         parsed.is_err(),
         "invalid install argument should be rejected"
     );
+}
+
+/// A grouped `-p` or `-F` follows the shared flags to the subcommand.
+#[rstest]
+#[case::package(&["whitaker", "check", "-vp", "member_a"], Some("member_a"), None)]
+#[case::features(&["whitaker", "check", "-vF", "cli"], None, Some("cli"))]
+fn a_grouped_short_option_reaches_the_subcommand(
+    #[case] argv: &[&str],
+    #[case] expected_package: Option<&str>,
+    #[case] expected_feature: Option<&str>,
+) {
+    let cli = Cli::try_parse_localized_from(argv.to_vec(), &NoOpLocalizer::new())
+        .expect("the grouped option should parse");
+    let Command::Check(check) = cli.command else {
+        panic!("the fixed command line must select `check`");
+    };
+
+    assert_eq!(
+        check.cargo.packages.as_slice().first().map(String::as_str),
+        expected_package,
+        "the grouped package selector must parse"
+    );
+    assert_eq!(
+        check.cargo.features.as_slice().first().map(String::as_str),
+        expected_feature,
+        "the grouped feature selector must parse"
+    );
+    assert_eq!(cli.verbosity, 1, "the shared flag must still be read");
 }

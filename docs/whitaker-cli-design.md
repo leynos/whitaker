@@ -111,14 +111,19 @@ so the installer's generated lister remains available only through the legacy
 ### Legacy Dylint forwarding
 
 The compatibility requirement is to preserve existing calls such as
-`whitaker --all`, including the repository's Makefile and CI invocations. When
-the first non-global argument is not `install`, `ls`, `check`, root help, or
-root version, the root executable passes every argument after its own
-executable name to `cargo dylint` in order. This includes the `--` separator
-and any arguments after it. The exit status from `cargo dylint` is returned to
-the caller; a failure to start the subprocess is an operational error with exit
-code 1. Root help and version are handled by Whitaker only when they precede a
-Dylint option, so `whitaker --all --version` reaches Dylint.
+`whitaker --all`, including the repository's Makefile and CI invocations. The
+legacy route keeps its arguments and exit status unchanged, but prints one
+notice when it carries `--all`: `warning: legacy`whitaker
+--all` loads every lint library; `whitaker check
+--all`selects the whole workspace`. The notice names the selection difference
+between the two routes and is suppressed by `-q`. When the first non-global
+argument is not `install`, `ls`, `check`, root help, or root version, the root
+executable passes every argument after its own executable name to
+`cargo dylint` in order. This includes the `--` separator and any arguments
+after it. The exit status from `cargo dylint` is returned to the caller; a
+failure to start the subprocess is an operational error with exit code 1. Root
+help and version are handled by Whitaker only when they precede a Dylint
+option, so `whitaker --all --version` reaches Dylint.
 
 The forwarded invocation runs through the installed bootstrap rather than
 starting `cargo dylint` directly. The bootstrap exports the verified Clippy

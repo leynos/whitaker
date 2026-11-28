@@ -44,9 +44,11 @@ $ whitaker check --all
 warning: --all is deprecated in favour of --workspace
 ```
 
-The last line is Cargo's own warning: Whitaker forwards `--all` rather than
-translating it, so the wording and status match `cargo clippy --all`. The
-legacy forwarding path (`whitaker --all ...`) is untouched.
+The last line is Whitaker's notice: Whitaker forwards `--all` rather than
+translating it, and Cargo 1.98 emits no runtime warning of its own, so Whitaker
+states the alias in Cargo's own words. The legacy forwarding path
+(`whitaker --all ...`) keeps its arguments and exit status, and prints a notice
+that names the different meaning there.
 
 ## Constraints
 
@@ -171,6 +173,30 @@ integration target with fixtures, and documentation updates.
 - [ ] Delivery: push, draft PR, assessments, formal review, merge.
 - [ ] Delivery: push, draft PR, CodeRabbit loop, merge.
 
+Assessment round (2026-11-28): the ExecPlan and original-issue assessments
+returned findings rather than clearance. Repaired and verified:
+
+- A feature selector forwarded after `--` can enable a target whose
+  `required-features` the native model leaves out, so the suffix guard now
+  suppresses the listing for `--features`, `-F`, `--all-features` and
+  `--no-default-features` too.
+- Cargo's package-qualified feature spelling (`pkg/feature`) is resolved
+  against the selected package.
+- A named `--test` or `--bench` selector now matches its own target kind
+  rather than the aggregate eligibility predicate, so a library is never
+  matched by a test or benchmark name.
+- Grouped short options that carry a value (`-vp`, `-vF`) are split by the
+  shared-option extractor, as the pinned Cargo accepts them.
+- The legacy route prints a notice naming the selection difference when it
+  carries `--all`, suppressed by `-q`, with its arguments and status unchanged.
+- The plan's `--all` attribution and file-count disposition were corrected.
+
+Two assessment points are recorded as conflicts rather than repairs: arguments
+after `check --` reach Cargo through Dylint 6.3.0, which is the landed 3.5.2
+contract and is what lets `check -- --message-format=json` pipe Cargo's JSON;
+the issue's sentence about the lint driver contradicts that contract.
+`--target-dir` remains the documented Dylint limitation (D6).
+
 Fourth review round (2026-11-28): the local review reported 7 findings. Five
 produced changes: the target test harness flag and required features now gate
 eligibility (with Cargo's feature-resolution rules), a percent-encoded path URL
@@ -288,6 +314,15 @@ a code change and a reversed test expectation.
   the option before the separator when the manifest carries metadata. Dylint
   also adds it to `cargo check`, so repeating it in the suffix would be a
   duplicate. The Verus lemma is unaffected: the prefix is still separator-free.
+- D10. Keep the landed after-`--` contract (Cargo arguments) rather than
+  redirecting the suffix to the lint driver. Rationale:
+  `whitaker check -- --message-format=json` needs the suffix to reach
+  `cargo check`, the design document and e2e suites assert it, and Dylint
+  6.3.0's CLI forwards trailing arguments to `cargo check` with no
+  driver-argument seam. The issue sentence that says the suffix goes to the
+  lint driver contradicts its own landed dependency (3.5.2). The conflict was
+  raised in the original-issue assessment reply for the issue owner to
+  reconcile; this PR does not change the contract.
 - D9. Continue past the code and configuration budgets, and record why.
   Measured at the final tree: 4,155 added and 272 deleted Rust lines (3,883 net
   against a 1,600 net budget), and 127 added configuration lines (against 40).

@@ -209,6 +209,7 @@ fn a_workspace_honours_target_eligibility(#[case] case: Case<'_>) {
 #[rstest]
 #[case::disabled(scenario("features", ".", &["--workspace"]))]
 #[case::named(scenario("features", ".", &["--workspace", "--features", "cli"]))]
+#[case::qualified(scenario("features", ".", &["--workspace", "--features", "gated/cli"]))]
 #[case::all_features(scenario("features", ".", &["--workspace", "--all-features"]))]
 fn required_features_gate_coverage(#[case] case: Case<'_>) {
     let observed = observe(case).expect("the differential case should run");

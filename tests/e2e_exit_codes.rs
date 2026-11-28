@@ -207,6 +207,33 @@ fn legacy_dylint_invocations_forward_arguments_and_exit_status() {
         stdout.contains("whitaker-common"),
         "cargo arguments should reach the fake process"
     );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("legacy `whitaker --all` loads every lint library"),
+        "the legacy route must name the selection difference: {stderr}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_quiet_legacy_invocation_omits_the_selection_notice() {
+    let bin_dir = fake_cargo_dir("#!/bin/sh\nprintf '%s\\n' \"$@\"\nexit 0\n")
+        .expect("fake cargo directory should be created");
+    let data_home = isolated_data_home().expect("temporary data directory should be created");
+
+    let output = run_with_fake_cargo(&bin_dir, &data_home, &["-q", "--all"])
+        .expect("whitaker forwarding process should start");
+
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "the forwarded status must pass through"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !stderr.contains("loads every lint library"),
+        "`-q` must suppress the notice: {stderr}"
+    );
 }
 
 #[cfg(unix)]

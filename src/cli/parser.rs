@@ -277,6 +277,9 @@ pub(super) fn is_common_cluster(value: &str) -> bool {
 }
 
 /// Extracts leading shared flags and leaves any attached value option intact.
+///
+/// A remainder beginning a value-taking option Cargo accepts — `-j`, `-l`,
+/// `-t`, `-p` or `-F` — stays attached so clap parses it as that option.
 fn common_short_cluster(value: &str) -> Option<(CommonOption, Option<&str>)> {
     let short_options = value.strip_prefix('-')?;
     if short_options.starts_with('-') {
@@ -293,7 +296,7 @@ fn common_short_cluster(value: &str) -> Option<(CommonOption, Option<&str>)> {
     if remainder
         .chars()
         .next()
-        .is_some_and(|option| !matches!(option, 'j' | 'l' | 't'))
+        .is_some_and(|option| !matches!(option, 'j' | 'l' | 't' | 'p' | 'F'))
     {
         return None;
     }
