@@ -21,7 +21,9 @@ use std::{
 use cargo_metadata::Message;
 
 mod smoke_consumers;
+
 mod smoke_diagnostics;
+
 mod smoke_state;
 
 use smoke_consumers::{CONSUMER_MANIFEST, CONSUMER_SOURCE, OptIn};
@@ -44,8 +46,10 @@ impl<T> OrPanic<T> for io::Result<T> {
 
 /// Package providing the aggregated lint library.
 const SUITE_PACKAGE: &str = "whitaker_suite";
+
 /// Lint exercised by this smoke test.
 const LINT_NAME: &str = "macro_aware_cognitive_complexity";
+
 /// Stable lint that proves the staged library loaded a real driver.
 const STABLE_LINT: &str = "bumpy_road_function";
 
@@ -93,10 +97,10 @@ fn pinned_toolchain() -> String {
         .ok()
         .or_else(|| option_env!("RUSTUP_TOOLCHAIN").map(String::from))
     else {
-        panic!(
-            "cannot determine the pinned toolchain: run this test through rustup's Cargo proxy so \
-             it selects the toolchain from `rust-toolchain.toml`"
-        );
+        panic!(concat!(
+            "cannot determine the pinned toolchain: run this test through rustup's Cargo proxy so ",
+            "it selects the toolchain from `rust-toolchain.toml`"
+        ));
     };
     toolchain
 }
