@@ -46,12 +46,13 @@ fn build_lint_library() -> anyhow::Result<PathBuf> {
     let output = run_lint_crate_build(metadata.workspace_root.as_std_path())?;
     let package_id = find_package_id(&metadata, LINT_CRATE_NAME)?;
     let cdylib_path = find_cdylib_in_artefacts(&output, &package_id)?;
+    let toolchain = pinned_toolchain()?;
 
     let directory = metadata
         .workspace_root
         .as_std_path()
         .join("target/emission-count")
-        .join(format!("{}-{}", pinned_toolchain(), std::process::id()));
+        .join(format!("{}-{}", toolchain, std::process::id()));
     Dir::create_ambient_dir_all(&directory, ambient_authority())
         .context("failed to create the staged lint directory")?;
 
@@ -61,8 +62,8 @@ fn build_lint_library() -> anyhow::Result<PathBuf> {
         .to_string_lossy();
     let suffix = env::consts::DLL_SUFFIX;
     let target_name = file_name.strip_suffix(suffix).map_or_else(
-        || format!("{file_name}@{}", pinned_toolchain()),
-        |stripped| format!("{stripped}@{}{suffix}", pinned_toolchain()),
+        || format!("{file_name}@{toolchain}"),
+        |stripped| format!("{stripped}@{toolchain}{suffix}"),
     );
 
     let source_directory = cdylib_path
@@ -153,9 +154,66 @@ fn find_cdylib_in_artefacts(
 }
 
 /// Returns the toolchain the lint library is built with.
-pub(super) fn pinned_toolchain() -> String {
-    env::var("RUSTUP_TOOLCHAIN")
-        .ok()
-        .or_else(|| option_env!("RUSTUP_TOOLCHAIN").map(String::from))
-        .unwrap_or_else(|| "unknown-toolchain".to_owned())
+///
+/// # Errors
+///
+/// Returns an error when neither the runtime `RUSTUP_TOOLCHAIN` variable nor
+/// its compile-time value is available. That means the test is not running
+/// under rustup; set `RUSTUP_TOOLCHAIN` or run the suite through the toolchain
+/// pinned in `rust-toolchain.toml`.
+pub(super) fn pinned_toolchain() -> anyhow::Result<String> {
+    resolve_toolchain(
+        env::var("RUSTUP_TOOLCHAIN").ok(),
+        option_env!("RUSTUP_TOOLCHAIN").map(String::from),
+    )
+}
+
+/// Resolves a toolchain from its runtime and compile-time sources.
+fn resolve_toolchain(
+    runtime: Option<String>,
+    compile_time: Option<String>,
+) -> anyhow::Result<String> {
+    runtime.or(compile_time).context(concat!(
+        "no toolchain for the generated emission tests: set RUSTUP_TOOLCHAIN ",
+        "or run the tests through the toolchain pinned in rust-toolchain.toml"
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    //! Tests for the toolchain lookup.
+
+    use super::resolve_toolchain;
+
+    /// Asserts a missing toolchain names the variable and the remedy.
+    #[test]
+    fn a_missing_toolchain_is_an_error() {
+        let error =
+            resolve_toolchain(None, None).expect_err("a missing toolchain must not resolve");
+        let message = error.to_string();
+
+        assert!(
+            message.contains("RUSTUP_TOOLCHAIN"),
+            "the error should name RUSTUP_TOOLCHAIN: {message}"
+        );
+        assert!(
+            message.contains("rust-toolchain.toml"),
+            "the error should name the pinned toolchain file: {message}"
+        );
+    }
+
+    /// Asserts the runtime source takes precedence over the compile-time one.
+    #[test]
+    fn the_runtime_toolchain_wins() {
+        let toolchain = resolve_toolchain(
+            Some(String::from("runtime-toolchain")),
+            Some(String::from("compile-time-toolchain")),
+        )
+        .expect("a provided runtime toolchain must resolve");
+
+        assert_eq!(
+            toolchain, "runtime-toolchain",
+            "the runtime toolchain must take precedence"
+        );
+    }
 }

@@ -175,7 +175,7 @@ fn run_cargo_dylint(fixture: &Path, library_path: &Path) -> anyhow::Result<Cargo
         .arg("json")
         .current_dir(fixture)
         .env("DYLINT_LIBRARY_PATH", library_path)
-        .env("RUSTUP_TOOLCHAIN", pinned_toolchain())
+        .env("RUSTUP_TOOLCHAIN", pinned_toolchain()?)
         .env("CARGO_NET_OFFLINE", "true")
         .env("CARGO_TARGET_DIR", target_dir)
         .env_remove("RUSTFLAGS")
