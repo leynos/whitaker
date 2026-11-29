@@ -81,6 +81,7 @@ clippy_utils = { path = "crates/clippy_utils", version = "0.3.0" }
 rustc_ast = { path = "crates/rustc_ast", version = "0.3.0" }
 rustc_attr_data_structures = { path = "crates/rustc_attr_data_structures", version = "0.3.0" }
 rustc_hir = { path = "crates/rustc_hir", version = "0.3.0" }
+rustc_hir_typeck = { path = "crates/rustc_hir_typeck", version = "0.3.0" }
 rustc_lint = { path = "crates/rustc_lint", version = "0.3.0" }
 rustc_middle = { path = "crates/rustc_middle", version = "0.3.0" }
 rustc_session = { path = "crates/rustc_session", version = "0.3.0" }

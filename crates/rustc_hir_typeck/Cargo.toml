@@ -1,0 +1,11 @@
+[package]
+name = "rustc_hir_typeck"
+version = "0.3.0"
+edition = "2024"
+publish = false
+
+[lib]
+test = false
+
+[lints]
+workspace = true

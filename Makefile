@@ -35,8 +35,9 @@ CARGO_FLAGS ?= --workspace --all-targets --all-features
 # The patched UI helper has a `deny_warnings` feature that changes fixture
 # diagnostics, so exercise its parser tests separately without all features.
 TEST_EXCLUDES ?= --exclude rustc_ast --exclude rustc_attr_data_structures \
-	--exclude rustc_hir --exclude rustc_lint --exclude rustc_middle \
-	--exclude rustc_session --exclude rustc_span --exclude whitaker_lint_core \
+	--exclude rustc_hir --exclude rustc_hir_typeck --exclude rustc_lint \
+	--exclude rustc_middle --exclude rustc_session --exclude rustc_span \
+	--exclude whitaker_lint_core \
 	--exclude function_attrs_follow_docs --exclude module_max_lines \
 	--exclude no_expect_outside_tests --exclude dylint_testing
 TEST_CARGO_FLAGS ?= $(CARGO_FLAGS) $(TEST_EXCLUDES)
@@ -62,7 +63,8 @@ DOCTEST_EXCLUDES ?= --exclude clippy_utils \
 	--exclude no_expect_outside_tests --exclude no_std_fs_operations \
 	--exclude no_unwrap_or_else_panic --exclude rstest_helper_should_be_fixture \
 	--exclude rustc_ast --exclude rustc_attr_data_structures --exclude rustc_hir \
-	--exclude rustc_lint --exclude rustc_middle --exclude rustc_session \
+	--exclude rustc_hir_typeck --exclude rustc_lint --exclude rustc_middle \
+	--exclude rustc_session \
 	--exclude rustc_span --exclude test_must_not_have_example \
 	--exclude whitaker_lint_core --exclude whitaker_suite
 DOCTEST_CARGO_FLAGS ?= --workspace --all-features $(DOCTEST_EXCLUDES)

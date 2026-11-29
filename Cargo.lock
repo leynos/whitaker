@@ -2739,6 +2739,10 @@ name = "rustc_hir"
 version = "0.3.0"
 
 [[package]]
+name = "rustc_hir_typeck"
+version = "0.2.12"
+
+[[package]]
 name = "rustc_lexer"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
