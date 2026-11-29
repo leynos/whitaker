@@ -23,4 +23,5 @@ ignore = [
     "crates/no_expect_outside_tests/examples",
     "crates/no_unwrap_or_else_panic/examples",
     "crates/rstest_helper_should_be_fixture/examples",
+    "crates/single_binding_paragraph/examples",
 ]

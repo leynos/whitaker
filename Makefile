@@ -65,7 +65,8 @@ DOCTEST_EXCLUDES ?= --exclude clippy_utils \
 	--exclude rustc_ast --exclude rustc_attr_data_structures --exclude rustc_hir \
 	--exclude rustc_hir_typeck --exclude rustc_lint --exclude rustc_middle \
 	--exclude rustc_session \
-	--exclude rustc_span --exclude test_must_not_have_example \
+	--exclude rustc_span --exclude single_binding_paragraph \
+	--exclude test_must_not_have_example \
 	--exclude whitaker_lint_core --exclude whitaker_suite
 DOCTEST_CARGO_FLAGS ?= --workspace --all-features $(DOCTEST_EXCLUDES)
 NEXTEST_PROFILE ?=
