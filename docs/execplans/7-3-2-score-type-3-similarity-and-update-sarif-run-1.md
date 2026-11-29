@@ -2033,6 +2033,26 @@ recorded here with what changed.
   ExecPlan now agree that roadmap item 7.3.2 is implemented but deliberately
   left open pending the calibration decision.
 
+### Third review round (2026-11-29)
+
+Three findings, all valid, all corrected.
+
+- **The feature-vector metric was double counted.** `lower_fragment` still
+  called `record_feature_vector` after the reporting boundary took ownership of
+  the count, so a production run would have counted every lowered fragment
+  twice. The call is gone, `record_feature_vector` is removed because nothing
+  else used it, and `metrics.rs`'s recorder test now drives `record_refinement`
+  and asserts exact counts. The refinement tests run the pass *and* the
+  reporting inside one recorder scope, which a discrimination probe confirmed:
+  re-adding a stray write inside the pass fails five of them.
+- **The developers' guide still described `refine_with_lowering` as
+  crate-private.** It is public and re-exported from `run1`, so the guide now
+  describes it as the public injection seam and states the contract a caller
+  must accept.
+- **The guide attributed the SARIF mappings to `outcome.rs`.** They live in
+  `emit.rs` as `baseline_state` and `refinement_kind`; the guide now says so,
+  and records that `outcome.rs` carries no SARIF vocabulary.
+
 ### Seeded-fault and red-green records
 
 - EP-M2 red: `error[E0432]: unresolved import crate::run1::cosine` before the

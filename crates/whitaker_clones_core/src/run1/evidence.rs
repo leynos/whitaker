@@ -8,7 +8,6 @@
 use super::{
     cosine::CosineMicros,
     error::{Run1Error, Run1Result},
-    metrics,
     outcome::AstEvidence,
     tables::{AstVerdict, Disposition, lowering_disposition},
 };
@@ -56,10 +55,10 @@ where
 {
     let span = fragment_span(fragment)?;
     match lower(fragment.source_text(), span) {
-        Ok(tree) => {
-            metrics::record_feature_vector();
-            Ok(Some(tree))
-        }
+        // The refinement pass reports its own counts through
+        // `record_refinement_metrics`, so lowering must not also record one:
+        // doing both made every feature vector count twice.
+        Ok(tree) => Ok(Some(tree)),
         Err(error) => match lowering_disposition(&error) {
             Disposition::AbortPass => Err(abort_error(fragment, error)),
             Disposition::Inconclusive => Ok(None),

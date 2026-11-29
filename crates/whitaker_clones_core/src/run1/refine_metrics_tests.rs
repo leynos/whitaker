@@ -138,12 +138,16 @@ fn pair_counts(scenario: &Scenario) -> BTreeMap<String, u64> {
         &token_config,
     );
     let trees = &scenario.trees;
-    // The pass is a pure query; reporting is the explicit call the boundary
-    // makes, so the recorder sees exactly the counts the pass returned.
-    let refined =
-        refine_with_lowering(&input, &ast_config(), |_text, span| lower_with(trees, span))
-            .expect("refinement must succeed");
-    metrics::with_local_recorder(&recorder, || record_refinement_metrics(&refined));
+    // Refinement and reporting both run inside the recorder, so a metric write
+    // left inside the pass would show up as an extra event rather than being
+    // attributed to the ambient no-op recorder and going unnoticed.
+    let refined = metrics::with_local_recorder(&recorder, || {
+        let refined =
+            refine_with_lowering(&input, &ast_config(), |_text, span| lower_with(trees, span))
+                .expect("refinement must succeed");
+        record_refinement_metrics(&refined);
+        refined
+    });
 
     assert!(
         !refined.pairs().is_empty() || scenario.expected.0 == run1_metrics::REJECTED,
@@ -249,11 +253,14 @@ fn feature_vectors_are_counted_once_per_fragment() {
         &token_config,
     );
     let trees = &scenario.trees;
-    let refined =
-        refine_with_lowering(&input, &ast_config(), |_text, span| lower_with(trees, span))
-            .expect("refinement must succeed");
+    let refined = metrics::with_local_recorder(&recorder, || {
+        let refined =
+            refine_with_lowering(&input, &ast_config(), |_text, span| lower_with(trees, span))
+                .expect("refinement must succeed");
+        record_refinement_metrics(&refined);
+        refined
+    });
     assert_eq!(refined.pairs().len(), 1, "the fixture refines one pair");
-    metrics::with_local_recorder(&recorder, || record_refinement_metrics(&refined));
 
     let feature_vectors = snapshotter
         .snapshot()
@@ -294,10 +301,12 @@ fn the_pass_emits_no_lowering_metrics() {
         &token_config,
     );
     let trees = &scenario.trees;
-    let refined =
-        refine_with_lowering(&input, &ast_config(), |_text, span| lower_with(trees, span))
-            .expect("refinement must succeed");
-    metrics::with_local_recorder(&recorder, || record_refinement_metrics(&refined));
+    metrics::with_local_recorder(&recorder, || {
+        let refined =
+            refine_with_lowering(&input, &ast_config(), |_text, span| lower_with(trees, span))
+                .expect("refinement must succeed");
+        record_refinement_metrics(&refined);
+    });
 
     let snapshot = snapshotter.snapshot().into_vec();
     for metric in [

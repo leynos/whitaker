@@ -2801,9 +2801,17 @@ has one job:
   dispositions. Keep the tables exhaustive: a new variant must break the
   compile rather than fall through a wildcard.
 - `refine.rs` groups accepted pairs and candidates by physical location,
-  memoizes lowering by physical location, applies the tables and returns
-  `RefinedPair` values. `refine_with_lowering` is the test seam for injected
-  lowering results; it is crate-private, so it adds no public API.
+  memoizes lowering by physical location, applies the tables and returns a
+  `Refinement`.
+- `refinement.rs` owns `Refinement` — the results, one `PairClassification` per
+  physical pair and the lowered-fragment count — and
+  `record_refinement_metrics`, the only call that reports those counts. The
+  pass itself records nothing, so a caller that wants metrics asks for them.
+  `refine_with_lowering` is **public** and re-exported from `run1`: it is the
+  injection seam, so a caller can supply any
+  `Fn(&str, ByteSpan) -> AstResult<NormalizedTree>` and must accept that
+  contract. `refine_candidate_pairs` is the convenience form that supplies
+  `lower_span`.
 - `refine_labels.rs` holds the pure helpers the pass applies to its grouped
   state: the physical-location index, the per-pair result builder and the two
   metric labels. Split out so `refine.rs` keeps only the pass.
@@ -2811,8 +2819,11 @@ has one job:
   `(location, location)` key that makes one code region count once however many
   normalization profiles propose it.
 - `evidence.rs` lowers one fragment, summarizes the tree into `FragmentFacts`
-  and scores a pair. `outcome.rs` owns `RefinedPair`, `AstEvidence` and the
-  baseline-state and refinement mappings the emitter reads.
+  and scores a pair. It records no metrics: the pass counts its own lowerings
+  and reports them through `record_refinement_metrics`.
+- `outcome.rs` owns `RefinedPair`, `AstEvidence` and `PairClassification`. It
+  carries no SARIF vocabulary; `emit.rs` maps an outcome to `BaselineState` and
+  `RefinementKind` through its own `baseline_state` and `refinement_kind`.
 - `error.rs` owns `Run1Error` and its `Run0Error` conversions.
 - `emit.rs` turns `RefinedPair` values into SARIF results.
 - `metrics.rs` owns the two run-1 metric names and their bounded labels.

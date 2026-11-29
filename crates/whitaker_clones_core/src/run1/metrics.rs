@@ -32,12 +32,6 @@ pub(crate) const REJECTED: &str = "rejected";
 /// The evidence was inconclusive, so the token verdict stands.
 pub(crate) const INCONCLUSIVE: &str = "inconclusive";
 
-/// Record that one feature vector was built for a physical fragment.
-pub(crate) fn record_feature_vector() {
-    describe_metrics();
-    metrics::counter!(FEATURE_VECTOR_TOTAL).increment(1);
-}
-
 /// Record one pair classification under its bounded label.
 pub(crate) fn record_pair_classification(classification: &'static str) {
     describe_metrics();
@@ -123,34 +117,63 @@ mod tests {
         );
     }
 
-    /// Check that a recorded classification reaches the active recorder with
-    /// its label, and that the feature-vector counter increments once.
+    /// Build a refinement with the given counts, for the recorder tests.
+    fn refinement(lowered: usize, classifications: &[PairClassification]) -> Refinement {
+        Refinement {
+            pairs: Vec::new(),
+            classifications: classifications.to_vec(),
+            lowered_fragments: lowered,
+        }
+    }
+
+    /// Check that reporting a refinement reaches the active recorder.
+    ///
+    /// Both counters must be exact: one feature-vector event with the pass's
+    /// own count, and one pair event per classification. A second writer
+    /// anywhere in the refinement path would show up here as an inflated
+    /// total, which is why this asserts counts rather than presence.
     #[test]
-    fn metrics_reach_the_active_recorder() {
+    fn reporting_a_refinement_reaches_the_active_recorder() {
         let recorder = DebuggingRecorder::new();
         let snapshotter = recorder.snapshotter();
-        metrics::with_local_recorder(&recorder, || {
-            record_feature_vector();
-            record_pair_classification(ADDED);
-        });
+        let reported = refinement(3, &[PairClassification::Added, PairClassification::Carried]);
+        metrics::with_local_recorder(&recorder, || record_refinement(&reported));
 
         let snapshot = snapshotter.snapshot().into_vec();
-        assert!(
-            snapshot.iter().any(|(key, _, _, value)| {
-                key.key().name() == FEATURE_VECTOR_TOTAL && matches!(value, DebugValue::Counter(1))
-            }),
-            "the feature-vector counter must increment once"
+        let feature_vectors = snapshot
+            .iter()
+            .filter(|(key, ..)| key.key().name() == FEATURE_VECTOR_TOTAL)
+            .map(|(_, _, _, value)| match value {
+                DebugValue::Counter(count) => *count,
+                _ => 0,
+            })
+            .sum::<u64>();
+        assert_eq!(
+            feature_vectors, 3,
+            "the feature-vector counter must carry the pass's own count once"
         );
-        assert!(
-            snapshot.iter().any(|(key, _, _, value)| {
-                key.key().name() == PAIR_TOTAL
-                    && key
-                        .key()
-                        .labels()
-                        .any(|label| label.key() == CLASSIFICATION_LABEL && label.value() == ADDED)
-                    && matches!(value, DebugValue::Counter(1))
-            }),
-            "the pair counter must carry the classification label"
+
+        let mut pairs = snapshot
+            .iter()
+            .filter(|(key, ..)| key.key().name() == PAIR_TOTAL)
+            .filter_map(|(key, _, _, value)| {
+                let DebugValue::Counter(count) = value else {
+                    return None;
+                };
+                let label = key
+                    .key()
+                    .labels()
+                    .find(|label| label.key() == CLASSIFICATION_LABEL)?
+                    .value()
+                    .to_owned();
+                Some((label, *count))
+            })
+            .collect::<Vec<_>>();
+        pairs.sort();
+        assert_eq!(
+            pairs,
+            vec![(ADDED.to_owned(), 1), (CARRIED.to_owned(), 1),],
+            "one pair event must be recorded per classification"
         );
     }
 }
