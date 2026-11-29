@@ -14,6 +14,7 @@ use run1_pipeline_support::{
     CARRIED_B,
     Fixture,
     NEAR_MISS_A,
+    SupportError,
     UNRELATED,
     assert_single_near_miss,
     assert_unrelated_is_not_reported,
@@ -25,6 +26,7 @@ use run1_pipeline_support::{
     round_trip_fixtures,
     run_named_pipeline,
     run_pipeline,
+    support_error,
 };
 use whitaker_clones_core::{
     AstPassConfig,
@@ -40,10 +42,22 @@ use whitaker_clones_core::{
 };
 use whitaker_sarif::{AST_HASH_KEY, SarifLog, WHITAKER_FRAGMENT_KEY, WHK003_ID, merge_runs};
 
+/// Unwrap a fixture result at the test boundary.
+///
+/// The support helpers return `Result` rather than panicking, but the lints
+/// forbid asserting inside a `Result`-returning function, so each test keeps a
+/// unit return and reports a fixture failure here instead.
+fn or_fail<T>(result: Result<T, SupportError>) -> T {
+    match result {
+        Ok(value) => value,
+        Err(error) => panic!("fixture plumbing failed: {error}"),
+    }
+}
+
 /// Check the whole pipeline from source files to a serialized SARIF log.
 #[test]
 fn pipeline_produces_run_one_with_an_added_near_miss() {
-    let (run0, run1, accepted) = run_pipeline();
+    let (run0, run1, accepted) = or_fail(run_pipeline());
     let was_accepted = near_miss_was_accepted(&accepted);
 
     assert!(
@@ -92,13 +106,13 @@ fn pipeline_produces_run_one_with_an_added_near_miss() {
 /// profiles and the AST pass carries each one.
 #[test]
 fn run_one_covers_every_run_zero_result() {
-    let sources = round_trip_fixtures(&[
+    let sources = or_fail(round_trip_fixtures(&[
         ("carried_a", CARRIED_A),
         ("carried_b", CARRIED_B),
         ("unrelated", UNRELATED),
-    ]);
+    ]));
     let (token_config, ast_config) = configs();
-    let (run0, run1) = run_named_pipeline(&sources, &token_config, &ast_config);
+    let (run0, run1) = or_fail(run_named_pipeline(&sources, &token_config, &ast_config));
 
     assert!(
         !run0.results.is_empty(),
@@ -169,7 +183,7 @@ fn run_one_covers_every_run_zero_result() {
 /// otherwise leave the shape unchecked.
 #[test]
 fn ast_hash_fingerprint_is_a_sixty_four_digit_digest() {
-    let (_run0, run1, _accepted) = run_pipeline();
+    let (_run0, run1, _accepted) = or_fail(run_pipeline());
 
     let hashes = run1
         .results
@@ -192,7 +206,7 @@ fn ast_hash_fingerprint_is_a_sixty_four_digit_digest() {
 /// Check that a merged log keeps Run 1's refinements when Run 1 comes first.
 #[test]
 fn merged_log_keeps_run_one_first() {
-    let (run0, run1, _accepted) = run_pipeline();
+    let (run0, run1, _accepted) = or_fail(run_pipeline());
     let merged = merge_runs(&[run1, run0]).expect("the runs must merge");
 
     assert_eq!(
@@ -216,7 +230,7 @@ fn merged_log_keeps_run_one_first() {
 /// states, provenance, regions and scores — is pinned.
 #[test]
 fn run_one_json_snapshot() {
-    let (_run0, run1, _accepted) = run_pipeline();
+    let (_run0, run1, _accepted) = or_fail(run_pipeline());
     let value = serde_json::to_value(&run1).expect("Run 1 must serialize");
     let mut redacted = value;
     redact(&mut redacted);
@@ -270,7 +284,7 @@ fn redact_fingerprints(result: &mut serde_json::Value) {
 /// trigram feature is least discriminating.
 #[test]
 fn fixtures_are_at_least_one_hundred_and_fifty_tokens() {
-    let sources = read_fixtures_back();
+    let sources = or_fail(read_fixtures_back());
     for (name, text) in &sources {
         let tokens = normalize(text, NormProfile::T1).expect("the fixture must normalize");
         assert!(
@@ -288,17 +302,22 @@ fn fixtures_are_at_least_one_hundred_and_fifty_tokens() {
 /// propose it — must get the same log.
 #[test]
 fn run_one_is_deterministic_under_input_permutation() {
-    let sources = read_fixtures_back();
-    let fragments = fragments_from(&sources);
-    let candidates = candidates(&fragments);
+    let sources = or_fail(read_fixtures_back());
+    let fragments = or_fail(fragments_from(&sources));
+    let candidates = or_fail(candidates(&fragments));
     let (token_config, ast_config) = configs();
 
     let mut doubled = candidates.clone();
     doubled.extend(candidates.iter().cloned());
     doubled.reverse();
 
-    let forward = emit_for(&fragments, &candidates, &token_config, &ast_config);
-    let shuffled = emit_for(&fragments, &doubled, &token_config, &ast_config);
+    let forward = or_fail(emit_for(
+        &fragments,
+        &candidates,
+        &token_config,
+        &ast_config,
+    ));
+    let shuffled = or_fail(emit_for(&fragments, &doubled, &token_config, &ast_config));
 
     let forward_json = serde_json::to_string(&forward).expect("Run 1 must serialize");
     let shuffled_json = serde_json::to_string(&shuffled).expect("Run 1 must serialize");
@@ -309,28 +328,29 @@ fn run_one_is_deterministic_under_input_permutation() {
 }
 
 /// Refine and emit Run 1 for a given candidate set.
-#[expect(
-    clippy::expect_used,
-    reason = "test-support helper outside a #[test] function; the crate's "
-)]
+///
+/// # Errors
+///
+/// Returns a [`SupportError`] when acceptance, refinement or emission fails.
 fn emit_for(
     fragments: &[TokenFragment],
     candidates: &[CandidatePair],
     token_config: &TokenPassConfig,
     ast_config: &AstPassConfig,
-) -> whitaker_sarif::Run {
+) -> Result<whitaker_sarif::Run, SupportError> {
     let accepted = accept_candidate_pairs(fragments, candidates, token_config)
-        .expect("token-pass acceptance must succeed");
+        .map_err(|error| support_error(error.to_string()))?;
     let input = RefinementInput::new(fragments, candidates, &accepted, token_config);
-    let refined = refine_candidate_pairs(&input, ast_config).expect("refinement must succeed");
-    emit_run1(&input, refined.pairs(), ast_config).expect("Run 1 must emit")
+    let refined = refine_candidate_pairs(&input, ast_config)
+        .map_err(|error| support_error(error.to_string()))?;
+    emit_run1(&input, refined.pairs(), ast_config).map_err(|error| support_error(error.to_string()))
 }
 
 /// Check that an empty candidate set still emits a well-formed Run 1.
 #[test]
 fn empty_candidates_still_emit_a_run() {
-    let sources = read_fixtures_back();
-    let fragments = fragments_from(&sources);
+    let sources = or_fail(read_fixtures_back());
+    let fragments = or_fail(fragments_from(&sources));
     let (token_config, ast_config) = configs();
     let input = RefinementInput::new(&fragments, &[], &[], &token_config);
     let refined = refine_candidate_pairs(&input, &ast_config).expect("refinement must succeed");
@@ -360,13 +380,15 @@ fn identical_functions_score_a_whole_cosine() {
     let left = Fixture::new("twin_left", NEAR_MISS_A);
     let right = Fixture::new("twin_right", NEAR_MISS_A);
     let fragments = vec![
-        left.fragment(NormProfile::T1),
-        right.fragment(NormProfile::T1),
+        or_fail(left.fragment(NormProfile::T1)),
+        or_fail(right.fragment(NormProfile::T1)),
     ];
-    let candidates = candidates(&fragments);
+    let candidates = or_fail(candidates(&fragments));
     let (token_config, ast_config) = configs();
-    let accepted = accept_candidate_pairs(&fragments, &candidates, &token_config)
-        .expect("the identical pair must be accepted");
+    let accepted = or_fail(
+        accept_candidate_pairs(&fragments, &candidates, &token_config)
+            .map_err(|error| support_error(error.to_string())),
+    );
     assert!(
         !accepted.is_empty(),
         "identical functions must be accepted by the token pass"

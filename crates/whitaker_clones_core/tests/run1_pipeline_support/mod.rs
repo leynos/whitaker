@@ -2,10 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use cap_std::{ambient_authority, fs_utf8::Dir};
+pub(crate) use pipeline::{configs, round_trip_fixtures, run_named_pipeline, run_pipeline};
 use whitaker_clones_core::{
     AcceptedPair,
-    AstPassConfig,
     CandidatePair,
     Fingerprint,
     FragmentId,
@@ -15,20 +14,28 @@ use whitaker_clones_core::{
     MINHASH_SIZE,
     MinHasher,
     NormProfile,
-    RefinementInput,
     ShingleSize,
     TokenFragment,
-    TokenPassConfig,
     WinnowWindow,
-    accept_candidate_pairs,
-    emit_run0,
-    emit_run1,
     hash_shingles,
     normalize,
-    refine_candidate_pairs,
     winnow,
 };
 use whitaker_sarif::{AST_HASH_KEY, BaselineState, WHK003_ID};
+
+mod pipeline;
+
+/// A failure in the fixture plumbing, reported to the calling test.
+///
+/// Test helpers return this instead of panicking so a broken fixture fails the
+/// test that owns it with the underlying error, rather than aborting from a
+/// helper where the cause is harder to see.
+pub(super) type SupportError = Box<dyn std::error::Error + Send + Sync>;
+
+/// Report a fixture failure as a [`SupportError`].
+pub(super) fn support_error(message: impl Into<String>) -> SupportError {
+    Box::<dyn std::error::Error + Send + Sync>::from(message.into())
+}
 
 /// Shingle width used for the pipeline fixtures.
 pub(super) const K: usize = 5;
@@ -78,7 +85,11 @@ impl<'a> Fixture<'a> {
     const fn span(&self) -> std::ops::Range<usize> { 0..self.text.len() }
 
     /// Build the fragment for one normalization profile.
-    pub(super) fn fragment(&self, profile: NormProfile) -> TokenFragment {
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`SupportError`] when the fixture cannot be normalized.
+    pub(super) fn fragment(&self, profile: NormProfile) -> Result<TokenFragment, SupportError> {
         let id = FragmentId::from(format!(
             "{}:{}",
             self.name,
@@ -87,29 +98,33 @@ impl<'a> Fixture<'a> {
                 NormProfile::T2 => "T2",
             }
         ));
-        let retained = retained_fingerprints(self.text, profile);
-        TokenFragment::new(
+        let retained = retained_fingerprints(self.text, profile)?;
+        Ok(TokenFragment::new(
             id,
             profile,
             FragmentLocation::new(format!("src/{}.rs", self.name), self.span()),
             self.text,
         )
-        .with_retained_fingerprints(retained)
+        .with_retained_fingerprints(retained))
     }
 }
 
 /// Normalize, shingle and winnow one source under a profile.
-#[expect(
-    clippy::expect_used,
-    reason = "test-support helper outside a #[test] function; the crate's "
-)]
-fn retained_fingerprints(text: &str, profile: NormProfile) -> Vec<Fingerprint> {
-    let tokens = normalize(text, profile).expect("the fixture must normalize");
-    let shingles = hash_shingles(&tokens, ShingleSize::try_from(K).expect("k is non-zero"));
-    winnow(
-        &shingles,
-        WinnowWindow::try_from(WINDOW).expect("window is non-zero"),
-    )
+///
+/// # Errors
+///
+/// Returns a [`SupportError`] when the fixture does not normalize or when the
+/// shingle or window width is unusable.
+fn retained_fingerprints(
+    text: &str,
+    profile: NormProfile,
+) -> Result<Vec<Fingerprint>, SupportError> {
+    let tokens = normalize(text, profile).map_err(|error| support_error(error.to_string()))?;
+    let shingle = ShingleSize::try_from(K).map_err(|error| support_error(error.to_string()))?;
+    let window =
+        WinnowWindow::try_from(WINDOW).map_err(|error| support_error(error.to_string()))?;
+    let shingles = hash_shingles(&tokens, shingle);
+    Ok(winnow(&shingles, window))
 }
 
 /// Build the candidate pairs for a fragment set through `MinHash` and LSH.
@@ -120,41 +135,49 @@ fn retained_fingerprints(text: &str, profile: NormProfile) -> Vec<Fingerprint> {
 /// would abort these helpers instead of letting refinement run. Profiles are
 /// scored separately everywhere else, so separate indexes also match how the
 /// passes are configured.
-#[expect(
-    clippy::expect_used,
-    reason = "test-support helper outside a #[test] function; the crate's "
-)]
-pub(super) fn candidates(fragments: &[TokenFragment]) -> Vec<CandidatePair> {
+///
+/// # Errors
+///
+/// Returns a [`SupportError`] when the LSH configuration is invalid or a
+/// fragment retains no fingerprints.
+pub(super) fn candidates(fragments: &[TokenFragment]) -> Result<Vec<CandidatePair>, SupportError> {
     let hasher = MinHasher::new();
-    let config = LshConfig::new(BANDS, ROWS).expect("bands times rows is the sketch width");
+    let config = LshConfig::new(BANDS, ROWS).map_err(|error| support_error(error.to_string()))?;
     let mut pairs = Vec::new();
     for profile in [NormProfile::T1, NormProfile::T2] {
         let mut index = LshIndex::new(config);
         for fragment in fragments.iter().filter(|f| f.profile() == profile) {
             let signature = hasher
                 .sketch(fragment.retained_fingerprints())
-                .expect("the fixtures retain fingerprints");
+                .map_err(|error| support_error(error.to_string()))?;
             index.insert(fragment.id(), &signature);
         }
         pairs.extend(index.candidate_pairs());
     }
-    pairs
+    Ok(pairs)
 }
 
 /// The whole fixture set, with both profiles for each source.
-pub(super) fn fragments_from(sources: &BTreeMap<&'static str, String>) -> Vec<TokenFragment> {
-    sources
-        .iter()
-        .flat_map(|(name, text)| {
-            [NormProfile::T1, NormProfile::T2].map(|profile| {
+///
+/// # Errors
+///
+/// Returns a [`SupportError`] when a fixture cannot be normalized.
+pub(super) fn fragments_from(
+    sources: &BTreeMap<&'static str, String>,
+) -> Result<Vec<TokenFragment>, SupportError> {
+    let mut fragments = Vec::new();
+    for (name, text) in sources {
+        for profile in [NormProfile::T1, NormProfile::T2] {
+            fragments.push(
                 Fixture {
                     name,
                     text: text.as_str(),
                 }
-                .fragment(profile)
-            })
-        })
-        .collect()
+                .fragment(profile)?,
+            );
+        }
+    }
+    Ok(fragments)
 }
 
 /// Write the three shipped fixtures to a temporary directory and read them back.
@@ -162,7 +185,12 @@ pub(super) fn fragments_from(sources: &BTreeMap<&'static str, String>) -> Vec<To
 /// Reading the sources back through `cap_std` keeps the pipeline honest about
 /// where its text comes from; the test never scores a literal it did not first
 /// round-trip through the filesystem.
-pub(super) fn read_fixtures_back() -> BTreeMap<&'static str, String> {
+///
+/// # Errors
+///
+/// Returns a [`SupportError`] when the temporary directory cannot be written
+/// or read back.
+pub(super) fn read_fixtures_back() -> Result<BTreeMap<&'static str, String>, SupportError> {
     round_trip_fixtures(&[
         ("near_miss_a", NEAR_MISS_A),
         ("near_miss_b", NEAR_MISS_B),
@@ -170,116 +198,33 @@ pub(super) fn read_fixtures_back() -> BTreeMap<&'static str, String> {
     ])
 }
 
-/// Token-pass and AST-pass configurations for the pipeline.
-pub(super) fn configs() -> (TokenPassConfig, AstPassConfig) {
-    (
-        TokenPassConfig::new("whitaker_clones_cli@token", "0.3.0")
-            .with_shingle_size(K)
-            .with_winnow_window(WINDOW),
-        AstPassConfig::new("0.3.0"),
-    )
-}
-
-/// Run the full pipeline and return both runs plus the accepted pairs.
-///
-/// This fixes the shipped fixtures and default configs; `run_named_pipeline`
-/// is the general form. Keeping the fixture round-trip assertions here means
-/// every test that calls this one also proves its text came from a file.
-#[expect(
-    clippy::expect_used,
-    reason = "test-support helper outside a #[test] function; the crate's "
-)]
-pub(super) fn run_pipeline() -> (whitaker_sarif::Run, whitaker_sarif::Run, Vec<AcceptedPair>) {
-    let sources = read_fixtures_back();
-    for (name, text) in &sources {
-        let expected = match *name {
-            "near_miss_a" => NEAR_MISS_A,
-            "near_miss_b" => NEAR_MISS_B,
-            _ => UNRELATED,
-        };
-        assert_eq!(text, expected, "fixture `{name}` must round-trip unchanged");
-    }
-
-    let fragments = fragments_from(&sources);
-    let candidates = candidates(&fragments);
-    assert_pair_is_a_candidate(&candidates, "near_miss_a", "near_miss_b");
-    let (token_config, ast_config) = configs();
-    let (run0, run1) = run_named_pipeline(&sources, &token_config, &ast_config);
-    let accepted = accept_candidate_pairs(&fragments, &candidates, &token_config)
-        .expect("token-pass acceptance must succeed");
-    (run0, run1, accepted)
-}
-
-/// Run both passes over a caller-supplied fixture set and configuration.
-///
-/// `run_pipeline` fixes the three shipped fixtures and the default thresholds.
-/// This variant exists so the Run 0 preservation test can use fixtures the
-/// token pass actually accepts: with the shipped fixtures Run 0 is empty, so a
-/// coverage loop over its results would check nothing.
-#[expect(
-    clippy::expect_used,
-    reason = "test-support helper outside a #[test] function; the crate's "
-)]
-pub(super) fn run_named_pipeline(
-    sources: &BTreeMap<&'static str, String>,
-    token_config: &TokenPassConfig,
-    ast_config: &AstPassConfig,
-) -> (whitaker_sarif::Run, whitaker_sarif::Run) {
-    let fragments = fragments_from(sources);
-    let candidates = candidates(&fragments);
-    let accepted = accept_candidate_pairs(&fragments, &candidates, token_config)
-        .expect("token-pass acceptance must succeed");
-    let run0 = emit_run0(&fragments, &accepted, token_config).expect("Run 0 must emit");
-    let input = RefinementInput::new(&fragments, &candidates, &accepted, token_config);
-    let refined = refine_candidate_pairs(&input, ast_config).expect("refinement must succeed");
-    let run1 = emit_run1(&input, refined.pairs(), ast_config).expect("Run 1 must emit");
-    (run0, run1)
-}
-
-/// Write the given fixtures to a temporary directory and read them back.
-#[expect(
-    clippy::expect_used,
-    reason = "test-support helper outside a #[test] function; the crate's "
-)]
-pub(super) fn round_trip_fixtures(
-    fixtures: &[(&'static str, &str)],
-) -> BTreeMap<&'static str, String> {
-    let temp = tempfile::tempdir().expect("a temporary directory");
-    let root =
-        camino::Utf8Path::from_path(temp.path()).expect("the temporary path must be valid UTF-8");
-    let dir = Dir::open_ambient_dir(root, ambient_authority())
-        .expect("the temporary directory must open");
-    for (name, text) in fixtures {
-        dir.write(format!("{name}.rs"), text)
-            .expect("the fixture must write");
-    }
-    fixtures
-        .iter()
-        .map(|(name, _)| {
-            let text = dir
-                .read_to_string(format!("{name}.rs"))
-                .expect("the fixture must read back");
-            (*name, text)
-        })
-        .collect()
-}
-
-/// Assert that LSH surfaced the named pair as a candidate.
+/// Require LSH to have surfaced the named pair as a candidate.
 ///
 /// A pair that Run 0 never sees cannot be reported by either pass, so the
 /// pipeline's "added by the AST pass" claim only means something once the
 /// index has proposed the pair.
-fn assert_pair_is_a_candidate(candidates: &[CandidatePair], left: &str, right: &str) {
+///
+/// # Errors
+///
+/// Returns a [`SupportError`] naming the pair when the index did not propose
+/// it.
+fn check_pair_is_a_candidate(
+    candidates: &[CandidatePair],
+    left: &str,
+    right: &str,
+) -> Result<(), SupportError> {
     let proposed = candidates.iter().any(|pair| {
         let sides = [pair.left().as_str(), pair.right().as_str()];
         sides.iter().any(|side| side.starts_with(left))
             && sides.iter().any(|side| side.starts_with(right))
     });
-    assert!(
-        proposed,
+    if proposed {
+        return Ok(());
+    }
+    Err(support_error(format!(
         "LSH must propose the {left}/{right} pair, got {} candidates",
         candidates.len()
-    );
+    )))
 }
 
 /// Report whether the token pass accepted the near-miss pair.
@@ -297,10 +242,10 @@ pub(super) fn near_miss_was_accepted(accepted: &[AcceptedPair]) -> bool {
 }
 
 /// Assert that Run 1 holds exactly one `WHK003` result for the near-miss pair.
-#[expect(
-    clippy::expect_used,
-    reason = "test-support assertion helper outside a #[test] function; the crate's "
-)]
+///
+/// Assertions belong in a unit-returning function here: the lints forbid both
+/// `expect` outside a `#[test]` and asserting inside a `Result`, so a missing
+/// property is reported with an explicit `panic!` naming it.
 pub(super) fn assert_single_near_miss(run1: &whitaker_sarif::Run, was_accepted: bool) {
     let type3 = run1
         .results
@@ -330,15 +275,15 @@ pub(super) fn assert_single_near_miss(run1: &whitaker_sarif::Run, was_accepted: 
         near_miss.partial_fingerprints.contains_key(AST_HASH_KEY),
         "a WHK003 result records its astHash"
     );
-    let properties = near_miss
-        .properties
-        .as_ref()
-        .expect("every result carries Whitaker properties");
-    let extracted =
-        whitaker_sarif::WhitakerProperties::try_from(properties).expect("properties extract");
-    let cosine = extracted
-        .cosine
-        .expect("conclusive evidence records a cosine");
+    let Some(properties) = near_miss.properties.as_ref() else {
+        panic!("every result carries Whitaker properties");
+    };
+    let Ok(extracted) = whitaker_sarif::WhitakerProperties::try_from(properties) else {
+        panic!("the result's Whitaker properties must extract");
+    };
+    let Some(cosine) = extracted.cosine else {
+        panic!("conclusive evidence records a cosine");
+    };
     assert!(
         cosine >= 0.85,
         "the near-miss must reach the threshold, got {cosine}"
