@@ -156,7 +156,8 @@ BROAD_UI_FILTER: typ.Final[str] = (
     "& not package(rstest_helper_should_be_fixture)) | "
     "test(acquire_uses_the_effective_target_directory) | "
     "test(cross_process_lock_contention_and_release) | "
-    "test(exported_entry_point_registers_suite_lints)"
+    "test(exported_entry_point_registers_suite_lints) | "
+    "binary(emission_count)"
 )
 
 

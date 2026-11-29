@@ -18,8 +18,11 @@ use super::numeric::predicate_segment_weight;
 use crate::analysis::Settings;
 
 mod for_loop;
+
 mod match_arms;
+
 mod predicate;
+
 mod try_desugar;
 
 /// Describe a fixed or branch-scaled contribution to a line segment.
@@ -241,9 +244,11 @@ impl<'a, 'tcx> SegmentBuilder<'a, 'tcx> {
             self.cx.tcx.sess.dcx().span_delayed_bug(
                 span,
                 format!(
-                    "bumpy-road segment lines lie outside function range \
-                     (segment={segment_start}..={segment_end}, \
-                     function={function_start}..={function_end})",
+                    concat!(
+                        "bumpy-road segment lines lie outside function range ",
+                        "(segment={segment_start}..={segment_end}, ",
+                        "function={function_start}..={function_end})",
+                    ),
                     segment_start = lines.start(),
                     segment_end = lines.end(),
                     function_start = self.function_lines.start(),
