@@ -6,10 +6,10 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Conformance basis`, and `Verification plan` must be kept up to date as work
 proceeds.
 
-Status: DRAFT
+Status: APPROVED
 
 This document must be maintained in accordance with `AGENTS.md`. Implementation
-must not begin until a human reviewer explicitly approves this plan.
+began on 2026-11-29 after the plan owner approved it.
 
 ## Purpose / big picture
 
@@ -282,9 +282,18 @@ conflict in `Decision log`, and escalate.
 - [x] (2026-11-11T00:00Z) Community-of-experts review (structure and
   contracts; failure modes and operations; alternatives and rigour). Verdict:
   proceed with conditions. Plan revised; see `Revision note`.
-- [ ] Plan approved by a human reviewer.
-- [ ] EP-M1: pure statement I/O model and paragraph algebra in
-  `whitaker_common::paragraph`.
+- [x] (2026-11-29T00:00Z) Plan approved by a human reviewer; implementation
+  began.
+- [x] (2026-11-29T00:00Z) EP-M1: pure statement I/O model and paragraph
+  algebra in `whitaker_common::paragraph`. 55 focused tests pass (unit,
+  property, and the 4 BDD scenarios). Negative controls reproduced: a stubbed
+  `build` and a `modify` without its implied read both fail
+  `build_matches_the_reference_model` as designed. Gates: `make check-fmt`
+  passed; `make lint-clippy` (rustdoc and Clippy) passed; `make test` passed
+  (2502, 128, 61, and 44 tests across its lanes); `make test-doc` passed,
+  including all 10 new `paragraph` doctests. `make lint`'s `lint-whitaker` half
+  is blocked by the stale installed suite recorded in
+  `Surprises & discoveries`, not by this change.
 - [ ] EP-M2: shared summary writer refactor, proxy crate, lint crate
   bootstrap, and nextest wiring.
 - [ ] EP-M3: HIR adapter and environment-gated summary snapshot.
@@ -312,11 +321,22 @@ conflict in `Decision log`, and escalate.
   toolchain. Impact: the delegate overrides `bind` to do nothing, so binding
   events are not mistaken for modifications.
 
-- Observation: the next free ADR number is 0014. Evidence: `docs/adrs/` on
-  `main` ends at 0012, and remote branch
-  `6-1-3-adr-formalizing-the-brain-trust-lint-driver-interfaces` already
-  allocates `adr-0013`. Impact: allocate 0014, re-checking all fetched remote
-  branches immediately before committing the ADR.
+- Observation: the planned ADR number 0014 is now taken. Evidence:
+  `docs/adrs/adr-0014-per-lint-experimental-opt-in.md` is on `origin/main`, and
+  a scan of every local and remote ref (2026-11-29) finds allocated numbers
+  through `adr-0022-policy-and-adapter-boundaries-for-the-clippy-snapshot.md`,
+  with two branches each allocating 0021. Impact: allocate **ADR-0023**, and
+  re-check every fetched ref immediately before committing it.
+
+- Observation: the locally installed Whitaker suite is stale. Evidence: the
+  suite library at `~/.local/share/dylint/lib/nightly-2026-05-28/release/` was
+  built on 2026-11-28 from the checkout at `~/.local/share/whitaker`
+  (`e893bd96`, an older branch), and it reports `bumpy_road_function` findings
+  in `common/src/decomposition_advice/graph.rs`, which this branch never
+  touches, while `origin/main`'s CI (run 46241596055) is green. Impact: a bare
+  `make lint` fails in `lint-whitaker` for a reason unrelated to the candidate;
+  the candidate-scoped `lint-whitaker` evidence is taken with the repository
+  default suite instead (see `Artefacts and notes`).
 
 - Observation: the `AGENTS.md` doctest command has already drifted from
   `Makefile` `DOCTEST_EXCLUDES` (each lists crates the other omits). Impact:
@@ -461,6 +481,24 @@ conflict in `Decision log`, and escalate.
   additive fields recorded from the same `Delegate` (`consume`) or from type
   queries, so adding them later does not disturb the algebra. Date/Author:
   2026-11-11, decided after expert review.
+
+- Decision: split the Verus sidecar across modules under
+  `verus/paragraph_io_*.rs`, with `paragraph_io_summary.rs` declaring
+  `paragraph_io_model`, `paragraph_io_compose`, `paragraph_io_fold`,
+  `paragraph_io_scoping`, and `paragraph_io_witnesses` and holding only the
+  entry point. Rationale: the proved algebra, its append lemmas, the membership
+  characterizations, and the non-vacuity witnesses exceed the 400-line file
+  budget when kept in one file. Verus verifies the whole module crate from the
+  root file, so `run-verus.sh paragraph` names only that root. Date/Author:
+  2026-11-29, implementation.
+
+- Decision: enable the new lint crate's lib test target (omit the sibling's
+  `test = false`). Rationale: the adapter's classification helpers are
+  crate-private, and their `rstest` tables must actually run;
+  `no_expect_outside_tests` proves a `rustc_private` lint crate's lib test
+  binary builds under `make test`'s `-C prefer-dynamic` flags. Keeping the
+  helpers private is preferable to widening the crate's public surface for an
+  integration test. Date/Author: 2026-11-29, implementation.
 
 - Decision: leave `docs/users-guide.md` unchanged in 8.3.1. Rationale: the lint
   is not installable, emits nothing, and has no configuration; there is no
@@ -1241,6 +1279,21 @@ Record here, during implementation, the red and green transcripts, the Verus
 summary line, the `rg` zero count for proof shortcuts, the negative-control
 outcomes, and the final snapshot excerpts for `items.push(seed);` and
 `total = compute(seed);`.
+
+- EP-M1 green (focused): `cargo nextest run -p whitaker-common paragraph`
+  reported `55 tests run: 55 passed`; `--test paragraph_io_behaviour` reported
+  `4 tests run: 4 passed`.
+- EP-M1 negative control 1 (stubbed `build`):
+  `build_matches_the_reference_model` failed with `0 passed, 1 failed`, so the
+  property detects empty facts.
+- EP-M1 negative control 2 (`modify` without its implied read): the same
+  property failed, so the `WF-1` mutation-read invariant is load-bearing.
+- The pinned toolchain rejects `u16::from` inside a `const fn` (`From` is not
+  yet a const trait), so `GuardKind::bit` and `MutationKind::bit` use a `u8`
+  shift on `#[repr(u8)]` enums.
+- Clippy's `missing_const_for_fn` requires the accessor methods that return
+  references to be `const fn`, and `double_must_use` forbids `#[must_use]` on
+  the set iterators, whose `impl Iterator` return type is already must-use.
 
 ## Interfaces and dependencies
 
