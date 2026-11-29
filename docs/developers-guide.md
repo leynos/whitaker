@@ -6492,9 +6492,10 @@ Whitaker categorizes lints into two tiers:
   suite with all of them enabled.
 
 The current experimental set contains `macro_aware_cognitive_complexity`,
-`rstest_helper_should_be_fixture` and `string_continuation_style`. All three
-are compiled into every suite through its `dylint-driver` feature and run only
-when a repository lists them under `[whitaker] experimental` in `dylint.toml`
+`missing_docs_in_test_functions`, `rstest_helper_should_be_fixture` and
+`string_continuation_style`. All four are compiled into every suite through its
+`dylint-driver` feature and run only when a repository lists them under
+`[whitaker] experimental` in `dylint.toml`, each behind its own opt-in
 ([ADR 0014](adrs/adr-0014-per-lint-experimental-opt-in.md)). The set is
 declared in `whitaker_common::experimental::EXPERIMENTAL_LINTS`, which the
 suite reads (`LintDescriptor::is_experimental`) and the installer's
@@ -6620,8 +6621,13 @@ described under [Lint lifecycle](#lint-lifecycle)):
    the suite's `dylint-driver` feature in `suite/Cargo.toml`. Do not add a
    per-lint feature flag: the lint is compiled in and gated at run time
 4. Add its `LintDescriptor` and lint declaration to the suite tables, and an
-   `ExperimentalPass` entry (built with `late_pass::<P>` or `early_pass::<P>`)
-   to `experimental_passes()` in `suite/src/driver.rs`
+   `ExperimentalPass` entry to `experimental_passes()` in
+   `suite/src/driver.rs`. Build the entry with `late_pass::<P>`,
+   `early_pass::<P>`, or `pre_expansion_pass::<P>`, and tag the
+   `LintDescriptor` with the matching `PassKind` — `Late`, `Early`, or
+   `PreExpansion`. The tag and the helper must agree: a `PreExpansion`
+   descriptor with no table entry is a lint the suite promises to run and
+   silently never does, and a test asserts the two sets are equal.
 
 ### Promoting to standard
 
@@ -6658,11 +6664,12 @@ declares every suite lint, registers the fused pass of the always-on lints, and
 registers one pass per experimental lint whose name the selection contains.
 Each experimental lint is one `ExperimentalPass` entry of
 `experimental_passes()` (name, phase, registration function, declared lints),
-built from one pass type by `late_pass::<P>` or `early_pass::<P>`, so the name
-a repository lists and the pass it gets are bound in one place and a test can
-check, without a `TyCtxt`, that an entry declares the lint it is named for. See
-[ADR 0014](adrs/adr-0014-per-lint-experimental-opt-in.md)
-and [Experimental opt-in APIs](#experimental-opt-in-apis).
+built from one pass type by `late_pass::<P>`, `early_pass::<P>`, or
+`pre_expansion_pass::<P>`, so the name a repository lists and the pass it gets
+are bound in one place and a test can check, without a `TyCtxt`, that an entry
+declares the lint it is named for. See
+[ADR 0014](adrs/adr-0014-per-lint-experimental-opt-in.md) and
+[Experimental opt-in APIs](#experimental-opt-in-apis).
 
 ## Creating a New Lint
 
