@@ -6494,11 +6494,12 @@ Whitaker categorizes lints into two tiers:
 The current experimental set contains `macro_aware_cognitive_complexity`,
 `missing_docs_in_test_functions`, `rstest_helper_should_be_fixture` and
 `string_continuation_style`. All four are compiled into every suite through its
-`dylint-driver` feature and run only when a repository lists them under
-`[whitaker] experimental` in `dylint.toml`, each behind its own opt-in
-([ADR 0014](adrs/adr-0014-per-lint-experimental-opt-in.md)). The set is
-declared in `whitaker_common::experimental::EXPERIMENTAL_LINTS`, which the
-suite reads (`LintDescriptor::is_experimental`) and the installer's
+`dylint-driver` feature. Each runs only behind its own opt-in
+([ADR 0014](adrs/adr-0014-per-lint-experimental-opt-in.md)): a repository
+lists the ones it wants under `[whitaker] experimental` in `dylint.toml`, and an
+`--experimental` build enables all four without that list. The set is declared
+in `whitaker_common::experimental::EXPERIMENTAL_LINTS`, which the suite reads
+(`LintDescriptor::is_experimental`) and the installer's
 `EXPERIMENTAL_LINT_CRATES` must equal; a test pins the equality. The suite's
 `experimental-*` per-lint features are deprecated aliases of `dylint-driver`,
 kept for one release.
