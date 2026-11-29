@@ -305,10 +305,11 @@ let result = ResultBuilder::new("WHK002")
     .build();
 ```
 
-`SarifResult.partial_fingerprints` becomes a `BTreeMap`, so a serialized log is
-byte-identical across runs. Code that inserted into the map keeps working; code
-that relied on `HashMap` iteration order does not, and that order was never
-stable.
+`SarifResult.partial_fingerprints` becomes a `BTreeMap`, so the fingerprint
+keys serialize in a deterministic order. Code that inserted into the map keeps
+working; code that relied on `HashMap` iteration order does not, and that order
+was never stable. The guarantee covers key ordering only: two logs whose
+results or other fields differ are still different documents.
 
 `WhitakerProperties.cosine` becomes `Option<f64>`, because `0.0` is a
 meaningful cosine and an absent score needed a representation of its own:
@@ -327,15 +328,19 @@ producer names, and the `AST_HASH_KEY`, `TOKEN_HASH_KEY` and
 `WHITAKER_FRAGMENT_KEY` fingerprint keys. All are additive.
 
 In `whitaker_clones_core`, `NormalizedTree::new` takes both the parsed span and
-the covering span, and exposes `covering_span()`; `TokenFragment::new` takes a
-`FragmentLocation` instead of a separate file URI and span. `AstPassConfig` no
-longer exposes `tool_name()`: the emitter always labels Run 1 with
+the covering span, and exposes `covering_span()`. `TokenFragment::new` takes a
+`FragmentLocation`: the previous constructor accepted a file URI and did not
+take a span at all, and a token fragment recorded no byte extent, so
+`FragmentLocation` is what adds that span to the constructor. `AstPassConfig`
+no longer exposes `tool_name()`: the emitter always labels Run 1 with
 `AST_PASS_TOOL_NAME`, so the producer name is not configuration.
 
-The refinement query is now side-effect free. `refine_candidate_pairs` returns a
-`Refinement` holding the pairs, one `PairClassification` per physical pair and
-the number of fragments lowered, and it records no metrics. Reporting is a
-separate, explicit call:
+The refinement query no longer records the Run 1 counters. It still reaches
+lowering telemetry, because `refine_candidate_pairs` lowers through
+`lower_span` and that function records its own `lower_span` metrics on every
+call. `refine_candidate_pairs` returns a `Refinement` holding the pairs, one
+`PairClassification` per physical pair and the number of fragments lowered, and
+it records no metrics. Reporting is a separate, explicit call:
 
 ```rust
 // Before: refinement recorded its own counters.

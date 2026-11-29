@@ -2715,8 +2715,9 @@ tests and Kani:
   justification for widening two `usize` operands to `u128`, and carries eight
   concrete `rstest` rows over the contract at its boundaries. `BigUint`-oracle
   property tests in `run1::classify` cover the comparison itself, and the Verus
-  proofs cover the arithmetic. `scripts/run-kani.sh` reports the omitted
-  harness by name so a green run does not read as a proof of it.
+  proofs cover the arithmetic. No harness covers it, and a normal group run
+  says nothing about it; `scripts/run-kani.sh` explains the omission only when
+  a harness matching `verify_threshold_order*` is requested by name.
 - Kani checks the empty-input error through `MinHasher::sketch`, the lane
   minimum for the fixed mixed hashes of `0` and `u64::MAX` through
   `minimum_mixed_hash`, and sorting/deduplication of four fixed fingerprints
@@ -2806,9 +2807,12 @@ has one job:
 - `refinement.rs` owns `Refinement` — the results, one `PairClassification` per
   physical pair and the lowered-fragment count — and
   `record_refinement_metrics`, the only call that reports those counts. The
-  pass itself records nothing, so a caller that wants metrics asks for them.
-  `refine_with_lowering` is **public** and re-exported from `run1`: it is the
-  injection seam, so a caller can supply any
+  pass records none of the Run 1 counters itself, so a caller that wants them
+  asks for them. It does still reach lowering telemetry indirectly:
+  `refine_candidate_pairs` lowers through `lower_span`, which records its own
+  `lower_span` metrics on every call. That ownership is deliberate — Run 1 must
+  never emit lowering metrics itself. `refine_with_lowering` is **public** and
+  re-exported from `run1`: it is the injection seam, so a caller can supply any
   `Fn(&str, ByteSpan) -> AstResult<NormalizedTree>` and must accept that
   contract. `refine_candidate_pairs` is the convenience form that supplies
   `lower_span`.
@@ -3049,8 +3053,9 @@ For the current clone-detector constructors, the split is:
   justification for widening two `usize` operands to `u128`, and carries eight
   concrete `rstest` rows over the contract at its boundaries. `BigUint`-oracle
   property tests in `run1::classify` cover the comparison itself, and the Verus
-  proofs cover the arithmetic. `scripts/run-kani.sh` reports the omitted
-  harness by name so a green run does not read as a proof of it.
+  proofs cover the arithmetic. No harness covers it, and a normal group run
+  says nothing about it; `scripts/run-kani.sh` explains the omission only when
+  a harness matching `verify_threshold_order*` is requested by name.
 - Kani checks the empty-input error through `MinHasher::sketch`, the lane
   minimum for fixed mixed hashes through `minimum_mixed_hash`, and sorting and
   deduplication of fixed fingerprints through `unique_hashes`. These bounded

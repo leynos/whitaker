@@ -1834,8 +1834,11 @@ typed error and no Run 1 at all. **Inconclusive evidence** affects one pair and
 leaves the token verdict standing: a span the parser cannot reduce to a tree, a
 tree above the node or depth budget, a tree below the minimum node count, or a
 covering node far larger than the fragment. Recovering from the first means
-fixing the input; recovering from the second means nothing, because Run 1
-already reports the token result. The default `type3` threshold is `17/20`.
+fixing the input. Recovering from the second depends on which pass reported the
+pair: an **accepted** token pair is carried forward unchanged, so its token
+result still appears in Run 1, but a candidate the token pass did **not**
+accept produces no Run 1 result at all, because there is no token result to
+carry. The default `type3` threshold is `17/20`.
 
 Run 1's producer name is `whitaker_clones_cli@ast`, and it records one
 successful invocation. A merged log must place Run 1 first: `merge_runs` keeps

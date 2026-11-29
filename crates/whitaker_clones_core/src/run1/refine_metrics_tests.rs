@@ -114,12 +114,14 @@ fn scenarios() -> Vec<(&'static str, Scenario)> {
         ("added", added),
         (
             "rejected",
+            // Candidate-only, so table B runs: a conclusive pair it rejects
+            // must record `rejected`, not `carried`.
             fixture(
                 trees_at(
                     synthetic_tree(1, NODES, fixture_span(0, 10)),
                     synthetic_tree(100, NODES, fixture_span(10, 20)),
                 ),
-                true,
+                false,
             ),
         ),
         ("inconclusive", inconclusive),

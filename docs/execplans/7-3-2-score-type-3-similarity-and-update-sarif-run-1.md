@@ -1127,13 +1127,17 @@ Verification evidence for the whole file:
     rationals by a different expression: `BigUint` cross-multiplication.
   - `rstest` rows cover equal neighbours (rejected), `usize::MAX` operands,
     the defaults (accepted), `1/3` (not decimal) and `17/20` (decimal).
-  - Kani harness `verify_threshold_order_matches_rational_order` in
+  - ~~Kani harness `verify_threshold_order_matches_rational_order` in
     `crates/whitaker_clones_core/src/run1/kani.rs` checks the loop-free
-    widened comparison over the entire `usize` domain. It is parser-free and
-    must be added to the allowlist in `scripts/run-kani.sh`. Evidence:
-    `make kani-clone-detector` passes the harness. Non-vacuity: a seeded
-    version using a non-widened `saturating_mul` must produce a
-    counterexample.
+    widened comparison over the entire `usize` domain.~~ **Superseded, and the
+    substitution is unapproved.** The harness was never written: CBMC cannot
+    discharge a symbolic 128-bit product at Kani 0.67, so a minimal probe of
+    two 8-bit symbolic operands multiplied as `u128` also missed a 600 s
+    budget under 400 MiB (see `Kani coverage of the threshold comparison`).
+    The property is covered instead by the compile-time widening bound, the
+    eight boundary rows above, and the `BigUint`-oracle property tests. This
+    deviation from the written criterion needs the same maintainer approval as
+    the K1 calibration deviation, and is recorded as open beside it.
 - K1 (calibration gate, the first red test of EP-M4).
   - An `rstest` table of at least six pairs of unrelated functions with the
     same signature shape and similar size, drawn from realistic Rust:
@@ -1486,7 +1490,8 @@ Milestone summary:
 - Requirements: `TDD-SCORE-T3`, `TDD-METRICS-FV`, `TDD-CONFIG`, D4, D5, D10,
   D11, D13 and D14.
 - Acceptance evidence: the tests above pass; `make kani-clone-detector`
-  passes the new harness; all gates pass after each commit.
+  passes the group (the C2 harness itself is superseded, see above); all gates
+  pass after each commit.
 - Conformance:
   - the tables match D5 exactly (C1);
   - `ast_boundary` passes;
@@ -1750,7 +1755,8 @@ Quality criteria:
 - Verification:
   - P1 to P6 are verified with no trusted shortcuts, or P5 is escalated per
     its tolerance;
-  - the C2 Kani harness passes;
+  - the C2 Kani harness is superseded by the compile-time bound and the
+    oracle-backed rows, a substitution that remains unapproved;
   - R1 to R3, C1, C2, K1, M1 and E1 to E4 pass, with non-vacuity evidence
     recorded.
 - Lint and type checks: `make check-fmt`, `make typecheck` and `make lint`
@@ -2053,6 +2059,41 @@ Three findings, all valid, all corrected.
   `emit.rs` as `baseline_state` and `refinement_kind`; the guide now says so,
   and records that `outcome.rs` carries no SARIF vocabulary.
 
+### Fourth review round (2026-11-29)
+
+Eight findings, all valid, all corrected. Two were defects in tests or
+documents that claimed more than the code did.
+
+- **The `rejected` metrics scenario never rejected anything.** Its row passed
+  `was_accepted = true`, so it exercised the carried path and expected
+  `carried`; the `REJECTED` label was never asserted. It now selects the
+  candidate-only path.
+- **The Kani omission is reported only on request.** The guide implied a normal
+  run names the missing harness. `scripts/run-kani.sh` explains it only when a
+  harness matching `verify_threshold_order*` is asked for by name.
+- **The refinement query is not entirely side-effect free.** It records none of
+  the Run 1 counters, but it lowers through `lower_span`, which records its own
+  metrics. The developers' guide and the migration guide now say exactly that
+  instead of claiming the call has no side effects.
+- **The C2 acceptance criterion is now recorded as superseded and
+  unapproved.** The plan required a passing
+  `verify_threshold_order_matches_rational_order` harness; it cannot exist at
+  Kani 0.67, and the substitute evidence needs the same maintainer approval as
+  K1. The criterion, the milestone summary and the verification list now say so
+  rather than reading as met.
+- **The interface inventory matches the delivered API.** It showed
+  `Run1Result<Vec<RefinedPair>>`, a `baseline_state()` accessor and a
+  crate-private `refine_with_lowering`; it now shows `Run1Result<Refinement>`,
+  the public seam, `record_refinement_metrics`, `PairClassification` and the
+  accessors that exist.
+- **An unaccepted candidate with inconclusive evidence yields no result.** The
+  users' guide said Run 1 already reports the token result, which is true only
+  for accepted pairs.
+- **The `BTreeMap` claim was narrowed** to deterministic fingerprint-key order;
+  the whole serialized log is not byte-identical when results differ.
+- **The `TokenFragment::new` history was wrong.** The previous constructor took
+  a file URI and no span; `FragmentLocation` is what adds the span.
+
 ### Seeded-fault and red-green records
 
 - EP-M2 red: `error[E0432]: unresolved import crate::run1::cosine` before the
@@ -2130,8 +2171,21 @@ pub enum RefinedPair {
 }
 impl RefinedPair {
     pub const fn rule(&self) -> CloneRule;
-    pub const fn baseline_state(&self) -> BaselineState;
     pub const fn ast(&self) -> Option<&AstEvidence>;
+    pub const fn token_rule(&self) -> Option<CloneRule>;
+    pub const fn jaccard(&self) -> SimilarityRatio;
+    pub const fn pair(&self) -> &CandidatePair;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PairClassification { Carried, Reclassified, Added, Rejected, Inconclusive }
+
+pub struct Refinement { /* results, classifications, lowered count */ }
+impl Refinement {
+    pub fn pairs(&self) -> &[RefinedPair];
+    pub fn classifications(&self) -> &[PairClassification];
+    pub const fn lowered_fragment_count(&self) -> usize;
+    pub fn into_pairs(self) -> Vec<RefinedPair>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -2141,7 +2195,11 @@ pub enum CloneRule { Type1, Type2, Type3 }       // rule_id(), label(), type_num
 pub enum ThresholdKind { Type1, Type2, Type3 }
 
 pub fn refine_candidate_pairs(input: &RefinementInput<'_>, config: &AstPassConfig)
-    -> Run1Result<Vec<RefinedPair>>;             // sorted and deduplicated
+    -> Run1Result<Refinement>;                   // sorted and deduplicated; records nothing
+pub fn refine_with_lowering<F>(input: &RefinementInput<'_>, config: &AstPassConfig, lower: F)
+    -> Run1Result<Refinement>                    // F: Fn(&str, ByteSpan) -> AstResult<NormalizedTree>
+where F: Fn(&str, ByteSpan) -> AstResult<NormalizedTree>;
+pub fn record_refinement_metrics(refinement: &Refinement);   // the explicit reporting call
 pub fn emit_run1(input: &RefinementInput<'_>, refined: &[RefinedPair], config: &AstPassConfig)
     -> Run1Result<whitaker_sarif::Run>;
 
@@ -2183,7 +2241,6 @@ Crate-private additions:
 - `pair_result::*`;
 - `run1::cosine::CosineScore`;
 - `run1::classify::*`;
-- `run1::refine::refine_with_lowering`;
 - `run1::metrics`;
 - `test_support` (test-only).
 
