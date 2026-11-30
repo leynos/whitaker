@@ -3,10 +3,9 @@
 //! `collect_rstest_companion_test_functions` depends on a real
 //! `rustc_lint::LateContext`, which is only available while rustc is walking
 //! fully lowered HIR for an actual compilation session. The helper inspects
-//! sibling HIR items, parent-module relationships, and harness-generated
-//! companion modules, so there is no stable, lightweight unit-test seam that
-//! can construct the required `LateContext` and HIR in isolation inside this
-//! crate.
+//! sibling HIR items and harness-generated companion modules, so there is no
+//! stable, lightweight unit-test seam that can construct the required
+//! `LateContext` and HIR in isolation inside this crate.
 //!
 //! Coverage therefore lives in the no-expect lint's UI/example harness
 //! regressions, which exercise this detection path end-to-end with real rstest
