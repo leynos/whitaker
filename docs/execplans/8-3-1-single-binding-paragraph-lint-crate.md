@@ -910,10 +910,17 @@ Paragraph-algebra obligations, stated now and proved in EP-M4:
     `(needed ∪ U) \ (D ∪ K)` drops `x`). `lemma_naive_union_disagrees` keeps
     the red-stage mutant as a standing negative control. `rg` confirms zero
     occurrences of `assume`, `admit`, and `external_body` in the file.
-  - Non-vacuity (tests): the conformance generator plants a later read of an
-    earlier def and an earlier kill, so the subtraction of `P(p)` matters in
-    every planted case. Negative control: replacing `q.I \ P(p)` with
-    `q.I \ p.D` must fail conformance on a kill-then-read case.
+  - Non-vacuity (tests): the well-scoped generator plants a later read of an
+    earlier def, an external read (local 6), and a *kill-then-read* pair
+    (statement 0 kills local 7 without reading it; the last statement reads
+    it), so the subtraction of `P(p)` matters in every planted case. The
+    planted sequence feeds `fold_agrees_with_the_declarative_specification`
+    as well as the well-scoped property, and
+    `the_slice_update_rule_keeps_a_read_and_kill` pins the OB-C6
+    operand-order case directly. Negative control, run 2026-11-30: replacing
+    `q.I \ P(p)` with `q.I \ p.D` (subtracting definitions but not kills)
+    fails `fold_agrees_with_the_declarative_specification` and
+    `the_slice_update_rule_holds`; the source was restored afterwards.
 
 Lemma statements are hypotheses about the proof structure. Implementation may
 show that `OB-C3` needs a helper lemma about `spec_I` of a sequence extended by

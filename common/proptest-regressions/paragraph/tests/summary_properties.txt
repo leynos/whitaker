@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 75456ca96dda650068ca08d4cc43b190b68c9af18025383a0baeef5f5ebb9c83 # shrinks to len = 4, assignment = [None, None, None, None, None, None, Some(0), None], seed = 0
+cc 1704db2439f8db3d4f165db5ec57d0b7fa63e533937781b7835ec41123e8b630 # shrinks to paragraph = ParagraphIo { defs: {}, kills: {}, inputs: {2}, external_muts: {}, guards: GuardSet(0) }, statement = StmtIo { form: Expr, defs: {}, kills: {2}, uses: {}, muts: {}, guards: GuardSet(0) }

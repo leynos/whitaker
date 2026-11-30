@@ -17,6 +17,7 @@ use crate::paragraph::{
     ParagraphIo,
     StmtForm,
     StmtIo,
+    StmtIoBuilder,
     stmt_io::StmtIoParts,
 };
 
@@ -134,15 +135,17 @@ fn next_bit(state: &mut u64) -> bool {
     *state & 1 == 1
 }
 
-/// Pins identifier 0 to a definition at statement 0 and identifier 7 to an
-/// external local, so generated summaries have non-empty defs and inputs.
+/// Pins identifier 0 to a definition at statement 0, identifier 6 to an
+/// external read, and identifier 7 to an external kill, so generated
+/// summaries have non-empty defs and inputs and the planted kill can
+/// suppress a later read.
 fn effective_assignment(assignment: &[Option<usize>], len: usize) -> Vec<Option<usize>> {
     assignment
         .iter()
         .enumerate()
         .map(|(id, defined_at)| match id {
             0 => Some(0),
-            7 => None,
+            6 | 7 => None,
             _ => defined_at.filter(|defined| *defined < len),
         })
         .collect()
@@ -182,15 +185,17 @@ fn well_scoped_sequence(len: usize, assignment: &[Option<usize>], seed: u64) -> 
             .map(|local| (local, MutationKinds::empty().with(MutationKind::MutBorrow)))
             .collect();
         if index == 0 {
-            uses.insert(7);
+            // Local 6 is read but never defined or killed, so the summary
+            // always has an external input to observe.
+            uses.insert(6);
         }
         if len > 1 && index + 1 == len {
             uses.insert(0);
         }
-        // Plant a kill-then-read pair: statement 0 kills local 7, and the last
-        // statement reads it. Neither is ever defined locally, so the read is
-        // an external input and the `OB-C6` operand-order case (a statement
-        // that both reads and kills) occurs by construction.
+        // Plant a kill-then-read pair: statement 0 kills local 7 without
+        // reading it, and the last statement reads it. Because the kill
+        // produces 7, the later read must NOT become an input — that is the
+        // subtraction the `OB-C3` and `OB-C6` specifications must perform.
         if index == 0 {
             kills.insert(7);
         }
@@ -238,7 +243,13 @@ proptest! {
 
     /// OB-C3: the incremental fold equals the declarative specification.
     #[test]
-    fn fold_agrees_with_the_declarative_specification(stmts in arb_sequence()) {
+    fn fold_agrees_with_the_declarative_specification(
+        stmts in prop_oneof![
+            arb_sequence(),
+            (1_usize..=12, prop::collection::vec(prop::option::of(0_usize..12), 8), any::<u64>())
+                .prop_map(|(len, assignment, seed)| well_scoped_sequence(len, &assignment, seed)),
+        ],
+    ) {
         let summary = ParagraphIo::summarize(stmts.iter());
 
         prop_assert_eq!(summary.defs(), &spec_defs(&stmts));
@@ -304,5 +315,23 @@ proptest! {
 
         let updated = paragraph.preceded_by(&statement);
         prop_assert_eq!(updated.inputs(), &expected_inputs);
+    }
+
+    /// OB-C6 for the read-and-kill operand order: a statement that both reads
+    /// and kills a local must keep it, which subtracting first would lose.
+    #[test]
+    fn the_slice_update_rule_keeps_a_read_and_kill(
+        paragraph in arb_paragraph(),
+        local in 0_u8..8,
+    ) {
+        let mut builder = StmtIoBuilder::new(StmtForm::Semi);
+        builder.kill(local);
+        builder.read(local);
+        let statement = builder
+            .build()
+            .expect("a read and kill of the same local is well formed");
+
+        let updated = paragraph.preceded_by(&statement);
+        prop_assert!(updated.inputs().contains(&local), "a read-and-kill local is an input");
     }
 }
