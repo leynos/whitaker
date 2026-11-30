@@ -67,11 +67,13 @@ fn assert_member_facts(member: &PackageFacts) {
     );
     assert_eq!(
         member.dependency_features.as_ref(),
-        Some(&BTreeMap::from([(
-            "rootpkg".to_owned(),
-            vec!["default".to_owned()]
-        )])),
-        "an activated dependency must carry its resolved features"
+        Some(&BTreeMap::from([
+            ("hyphen-dep".to_owned(), vec!["extra".to_owned()]),
+            ("hyphen_dep".to_owned(), vec!["extra".to_owned()]),
+            ("rootpkg".to_owned(), vec!["default".to_owned()]),
+        ])),
+        "an activated dependency must carry its resolved features under both spellings a \
+         qualifier may use"
     );
 }
 
@@ -158,7 +160,6 @@ fn stub_cargo(dir: &TempDir, body: &str, message: &str, status: i32) -> CargoMet
 }
 
 /// Build the request the adapter tests use.
-#[cfg(unix)]
 fn request(dir: &TempDir) -> WorkspaceQueryRequest<'_> {
     WorkspaceQueryRequest {
         current_dir: Utf8Path::from_path(dir.path()).expect("the path is UTF-8"),

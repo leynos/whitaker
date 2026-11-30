@@ -1,0 +1,13 @@
+[package]
+name = "app_hyphen"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+lib-dep = { path = "../lib-dep" }
+
+[[bin]]
+name = "app_hyphen"
+path = "src/main.rs"
+required-features = ["lib-dep/extra"]

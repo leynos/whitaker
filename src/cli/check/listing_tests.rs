@@ -5,7 +5,7 @@ use std::{ffi::OsString, io};
 use camino::Utf8Path;
 use rstest::rstest;
 
-use super::{ListingRequest, is_requested, suffix_selects, write_listing};
+use super::{ListingRequest, is_requested, suffix_forbids_metadata, suffix_selects, write_listing};
 use crate::{
     cli::check::CargoOptions,
     ports::{
@@ -157,6 +157,60 @@ fn forwarded_selectors_are_recognized(#[case] suffix: &[&str], #[case] expected:
     let arguments: Vec<OsString> = suffix.iter().map(OsString::from).collect();
 
     assert_eq!(suffix_selects(&arguments), expected, "suffix {suffix:?}");
+}
+
+/// Recognize the forwarded modes that also shape the metadata query.
+#[rstest]
+#[case::offline(&["--offline"], true)]
+#[case::locked(&["--locked"], true)]
+#[case::frozen(&["--frozen"], true)]
+#[case::quiet(&["-q"], false)]
+#[case::message_format(&["--message-format=json"], false)]
+#[case::none(&[], false)]
+fn a_forwarded_mode_restricts_the_query(#[case] suffix: &[&str], #[case] expected: bool) {
+    let arguments: Vec<OsString> = suffix.iter().map(OsString::from).collect();
+
+    assert_eq!(
+        suffix_forbids_metadata(&arguments),
+        expected,
+        "suffix {suffix:?}"
+    );
+}
+
+/// Decline the listing when the suffix restricts the query.
+///
+/// The query resolves the dependency graph, so running it after a forwarded
+/// `--locked` could create the lockfile the child was told to require. The
+/// listing is reported unavailable instead, and the child arguments stay
+/// untouched.
+#[rstest]
+#[case::locked(&["--locked"])]
+#[case::offline(&["--offline"])]
+fn a_forwarded_mode_hides_the_listing(#[case] suffix: &[&str]) {
+    let query = FakeQuery {
+        answer: Ok(facts()),
+    };
+    let mut stderr = Vec::new();
+    let arguments: Vec<OsString> = suffix.iter().map(OsString::from).collect();
+    write_listing(
+        &query,
+        &mut ListingRequest {
+            options: &CargoOptions::default(),
+            suffix: &arguments,
+            current_dir: Utf8Path::new("/work/app"),
+            stderr: &mut stderr,
+        },
+    );
+    let shown = String::from_utf8(stderr).expect("the notice is UTF-8");
+
+    assert!(
+        shown.contains("`--offline`, `--locked` or `--frozen` after `--` also governs the query"),
+        "the reason must name the forwarded mode, got {shown:?}"
+    );
+    assert!(
+        !shown.contains("Checking"),
+        "no selection may be printed under a forwarded restriction, got {shown:?}"
+    );
 }
 
 /// Report the listing unavailable when the suffix selects packages or targets.

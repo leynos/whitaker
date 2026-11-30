@@ -112,3 +112,23 @@ fn a_grouped_short_option_reaches_the_subcommand(
     );
     assert_eq!(cli.verbosity, 1, "the shared flag must still be read");
 }
+
+/// Cargo's `-r` alias survives a shared short-option group.
+///
+/// Cargo accepts `-vr` as `-v -r`, so Whitaker must read the `-v` and leave
+/// `-r` for the release flag rather than rejecting the group.
+#[test]
+fn a_grouped_release_alias_reaches_the_subcommand() {
+    let cli =
+        Cli::try_parse_localized_from(["whitaker", "check", "-vr"].to_vec(), &NoOpLocalizer::new())
+            .expect("the grouped release alias should parse");
+    let Command::Check(check) = cli.command else {
+        panic!("the fixed command line must select `check`");
+    };
+
+    assert!(
+        check.cargo.release,
+        "the `-r` remainder must set release mode"
+    );
+    assert_eq!(cli.verbosity, 1, "the shared `-v` must still be read");
+}

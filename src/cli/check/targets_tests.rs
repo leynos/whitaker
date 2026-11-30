@@ -286,3 +286,29 @@ fn a_confirmed_miss_outranks_an_unresolved_requirement() {
         "the missing own feature is enough to know Cargo skips the target"
     );
 }
+
+/// A build script alone is not `--all-targets` coverage.
+///
+/// Cargo always runs the build script for a package rather than selecting it,
+/// so a package whose only enabled target is `build.rs` has no work under
+/// `--all-targets` — its binary was excluded by `required-features`.
+#[test]
+fn a_lone_build_script_is_not_all_targets_coverage() {
+    let mut package = package(&[("build-script-build", "custom-build"), ("tool", "bin")]);
+    if let Some(target) = package.targets.get_mut(1) {
+        target.required_features = vec!["cli".to_owned()];
+    }
+    package.resolved_features = Some(Vec::new());
+
+    assert_eq!(
+        is_checked(
+            &package,
+            &CargoOptions {
+                all_targets: true,
+                ..CargoOptions::default()
+            }
+        ),
+        Some(false),
+        "a build script must not stand in for the target Cargo skipped"
+    );
+}

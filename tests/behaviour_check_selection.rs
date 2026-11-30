@@ -235,6 +235,11 @@ fn required_features_gate_coverage(#[case] case: Case<'_>) {
     ".",
     &["--workspace", "--bins", "--features", "lib_dep/extra"]
 ))]
+#[case::hyphenated(scenario(
+    "dependency_features",
+    ".",
+    &["--workspace", "--bins", "--features", "lib-dep/extra"]
+))]
 fn a_dependency_qualified_feature_gates_coverage(#[case] case: Case<'_>) {
     let observed = observe(case).expect("the differential case should run");
 

@@ -89,9 +89,7 @@ pub fn write_listing(services: &dyn WorkspaceQuery, request: &mut ListingRequest
         current_dir,
         stderr,
     } = request;
-    if suffix_selects(suffix) {
-        tracing::debug!("skipping the check listing: the forwarded suffix selects packages");
-        write_notice(stderr, SUFFIX_NOTICE);
+    if decline_for_suffix(suffix, &mut **stderr) {
         return;
     }
     let Some(facts) = workspace(services, options, current_dir, &mut **stderr) else {
@@ -108,6 +106,28 @@ pub fn write_listing(services: &dyn WorkspaceQuery, request: &mut ListingRequest
         return;
     };
     write_lines(&selected, &mut **stderr);
+}
+
+/// Report whether a forwarded suffix makes the listing untrustworthy.
+///
+/// A selector changes the set Cargo will check, so the listing's model no
+/// longer describes the run. A lockfile or network mode is different: the
+/// query resolves the dependency graph, which writes `Cargo.lock` when it is
+/// missing or stale and reaches the network unless told not to, so running it
+/// would step outside the restriction the child is bound by.
+fn decline_for_suffix(suffix: &[OsString], stderr: &mut dyn Write) -> bool {
+    let reason = [
+        (suffix_selects(suffix), SUFFIX_NOTICE),
+        (suffix_forbids_metadata(suffix), SUFFIX_MODE_NOTICE),
+    ]
+    .into_iter()
+    .find_map(|(applies, notice)| applies.then_some(notice));
+    let Some(notice) = reason else {
+        return false;
+    };
+    tracing::debug!("skipping the check listing: the forwarded suffix changes the run");
+    write_notice(stderr, notice);
+    true
 }
 
 /// Read the workspace facts, or note why they are unavailable.
@@ -180,6 +200,13 @@ const SUFFIX_NOTICE: &str = concat!(
     "put it before `--` to see the listing"
 );
 
+/// Say why a forwarded lockfile or network mode hides the listing.
+const SUFFIX_MODE_NOTICE: &str = concat!(
+    "whitaker: cannot list the packages Cargo will check: ",
+    "`--offline`, `--locked` or `--frozen` after `--` also governs the query; ",
+    "put it before `--` to see the listing"
+);
+
 /// Tell the user the listing is missing while the run continues.
 fn write_notice(stderr: &mut dyn Write, notice: &str) {
     if let Err(error) = writeln!(stderr, "{notice}") {
@@ -246,6 +273,22 @@ const ATTACHED_SELECTORS: &[&str] = &[
     "--bench=",
     "--features=",
 ];
+
+/// Report whether the forwarded suffix restricts the metadata query.
+///
+/// These modes apply to every Cargo invocation, so a forwarded one must shape
+/// the query too. The query cannot accept them without a native option for
+/// them here, so the listing is reported unavailable instead.
+fn suffix_forbids_metadata(suffix: &[OsString]) -> bool {
+    suffix.iter().any(|argument| {
+        argument
+            .to_str()
+            .is_some_and(|text| MODE_FLAGS.contains(&text))
+    })
+}
+
+/// The Cargo flags that restrict the metadata query's writes and network use.
+const MODE_FLAGS: &[&str] = &["--offline", "--locked", "--frozen"];
 
 /// Report whether a short-option group carries a selector.
 ///

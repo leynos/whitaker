@@ -385,9 +385,15 @@ coverage can be seen without waiting for a build. The listing applies the
 target selectors too: a library-only member is not named under `--bins`, and a
 target gated by `required-features` follows Cargo's resolved feature set,
 including features unified through dependencies and requirements that name a
-dependency's feature, such as `lib_dep/extra`. A package, target or feature
-selector written after `--` is not modelled, so the listing reports itself
-unavailable instead of showing a set that differs from the run:
+dependency's feature, such as `lib_dep/extra`. Two limits remain, both in the
+direction of overstating coverage: `cargo metadata` resolves features for the
+whole workspace and every target kind, so a feature enabled only through an
+unselected member's dependency or through a dev-dependency can make the listing
+name a package a narrower run skips; and it reports no target `bench` flag, so
+a manifest's `bench = false` is invisible to `--benches`. A package, target or
+feature selector written after `--` is not modelled, and neither is a lockfile
+or network mode there, so the listing reports itself unavailable instead of
+showing a set that differs from the run:
 
 ```text
 $ whitaker check -v --workspace

@@ -91,6 +91,9 @@ impl SelectionFixture {
     ///
     /// `-q` is passed after the separator so Cargo's own progress lines are
     /// suppressed and every `Checking` line in stderr is Whitaker's listing.
+    /// `--offline` travels before the separator: it is Whitaker's own Cargo
+    /// flag there, so the metadata query and the child share it, and a
+    /// forwarded mode would deliberately hide the listing.
     ///
     /// # Errors
     ///
@@ -110,7 +113,8 @@ impl SelectionFixture {
             .env("STUB_REAL_CARGO", real_cargo()?)
             .args(["check", "-v"])
             .args(flags)
-            .args(["--", "-q", "--message-format=json", "--offline"]);
+            .arg("--offline")
+            .args(["--", "-q", "--message-format=json"]);
         let output = run(&mut command, "whitaker check")?;
         let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
         Ok(WhitakerRun {

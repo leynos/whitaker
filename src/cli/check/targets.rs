@@ -83,7 +83,13 @@ pub fn is_checked(package: &PackageFacts, options: &CargoOptions) -> Option<bool
         })
         .collect();
     let selected = if options.all_targets {
-        !enabled.is_empty()
+        // Cargo's `--all-targets` means library, binary, test, benchmark and
+        // example targets. A `custom-build` target is the build script, which
+        // Cargo always runs for the package rather than selecting it, so a
+        // package whose only enabled target is `build.rs` has no work here.
+        enabled
+            .iter()
+            .any(|target| !target.kinds.iter().any(|kind| kind == "custom-build"))
     } else if any_selector(options) {
         selector_matches(&enabled, options)
     } else {

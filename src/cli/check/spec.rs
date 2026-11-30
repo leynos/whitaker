@@ -116,13 +116,28 @@ fn split_source(spec: &PackageSpec) -> Option<(&str, &str)> {
 /// too, because both spellings occur in handwritten specifications. Percent
 /// escapes are compared literally, so an escaped path may fail to resolve and
 /// leave the listing unavailable rather than guess.
+///
+/// A Windows file URL spells the drive as `/C:/work/app`, which no native
+/// path equals, so that slash is stripped there before the comparison. On
+/// Unix the same text denotes a literal `C:` directory and is left alone.
 fn source_matches(source: &str, package: &PackageFacts) -> Option<bool> {
     let source_path = source
         .strip_prefix("path+file://")
         .or_else(|| source.strip_prefix("file://"))?;
     let trimmed = source_path.strip_suffix('/').unwrap_or(source_path);
     let decoded = percent_decode(trimmed)?;
-    Some(decoded == package.directory().as_str() || decoded == package.manifest_path.as_str())
+    let bytes = decoded.as_bytes();
+    let is_drive = cfg!(windows)
+        && bytes.len() >= 3
+        && bytes.first() == Some(&b'/')
+        && bytes.get(1).is_some_and(u8::is_ascii_alphabetic)
+        && bytes.get(2) == Some(&b':');
+    let normalized = if is_drive {
+        decoded.strip_prefix('/').unwrap_or(&decoded)
+    } else {
+        decoded.as_str()
+    };
+    Some(normalized == package.directory().as_str() || normalized == package.manifest_path.as_str())
 }
 
 /// Decode the percent escapes Cargo uses in a path URL.
@@ -180,16 +195,36 @@ fn fragment_matches(fragment: &str, package: &PackageFacts) -> bool {
 /// `1`, `1.2` and `1.2.3` all match `1.2.3`; the comparison is component-wise
 /// so a partial specification cannot match a different minor or patch. A
 /// pre-release suffix stays attached to its component, so `0.1.0` does not
-/// match `0.1.0-alpha`.
+/// match `0.1.0-alpha`. Build metadata is different: a selector that omits it
+/// leaves it unconstrained, as Cargo's own partial-version matching does, so
+/// `0.1.0` matches `0.1.0+build.5` and `0.1.0-alpha.1` matches
+/// `0.1.0-alpha.1+build.5`, while an explicit `+build.5` must appear.
 fn version_matches(spec: VersionSpec<'_>, version: &str) -> bool {
-    let spec_text = spec.as_str();
-    if spec_text.contains(['-', '+']) || version.contains(['-', '+']) {
-        // A prerelease or build identifier is compared whole, so a dotted
-        // prerelease such as `0.1.0-alpha.1` matches itself and nothing else.
-        return spec_text == version;
+    // A selector without build metadata constrains only the core; an
+    // explicit `+build` must appear in the package version too.
+    let (spec_core, spec_build) = spec
+        .as_str()
+        .split_once('+')
+        .map_or((spec.as_str(), None), |(core, build)| (core, Some(build)));
+    let (version_core, version_build) = version
+        .split_once('+')
+        .map_or((version, None), |(core, build)| (core, Some(build)));
+    let core_matches = core_matches(spec_core, version_core);
+    // A selector without build metadata constrains only the core.
+    spec_build.map_or(core_matches, |build| {
+        core_matches && Some(build) == version_build
+    })
+}
+
+/// Compare a selector's core version against a version's core, component-wise.
+fn core_matches(spec_core: &str, version_core: &str) -> bool {
+    if spec_core.contains('-') || version_core.contains('-') {
+        // A prerelease is matched whole, so a dotted identifier such as
+        // `0.1.0-alpha.1` matches itself and nothing else.
+        return spec_core == version_core;
     }
-    let spec_parts: Vec<&str> = spec_text.split('.').collect();
-    let version_parts: Vec<&str> = version.split('.').collect();
+    let spec_parts: Vec<&str> = spec_core.split('.').collect();
+    let version_parts: Vec<&str> = version_core.split('.').collect();
     spec_parts.len() <= 3
         && spec_parts.len() <= version_parts.len()
         && spec_parts
@@ -275,6 +310,68 @@ mod tests {
             matches(&PackageSpec::from(spec), &package()),
             Some(expected),
             "selector {spec:?}"
+        );
+    }
+
+    /// Leave build metadata unconstrained unless the selector names it.
+    ///
+    /// Cargo's partial-version matching treats `0.1.0` as `0.1.0+*`, including
+    /// for a prerelease core, while an explicit `+build.5` must appear.
+    #[rstest]
+    #[case::core_omits_build("0.1.0+build.5", "0.1.0", true)]
+    #[case::core_names_build("0.1.0+build.5", "0.1.0+build.5", true)]
+    #[case::core_other_build("0.1.0+build.5", "0.1.0+build.6", false)]
+    #[case::prerelease_omits_build("0.1.0-alpha.1+build.5", "0.1.0-alpha.1", true)]
+    #[case::prerelease_names_build("0.1.0-alpha.1+build.5", "0.1.0-alpha.1+build.5", true)]
+    #[case::prerelease_other_core("0.1.0-alpha.1+build.5", "0.1.0-alpha.2", false)]
+    fn build_metadata_is_unconstrained_unless_named(
+        #[case] package_version: &str,
+        #[case] spec: &str,
+        #[case] expected: bool,
+    ) {
+        let mut package = package();
+        package.version = package_version.to_owned();
+
+        assert_eq!(
+            matches(&PackageSpec::new(format!("member_a@{spec}")), &package),
+            Some(expected),
+            "selector {spec:?} against {package_version}"
+        );
+    }
+
+    /// Compare a drive-letter file URL against the native path it names.
+    ///
+    /// The URL spelling is `/C:/work/app`; the native path is `C:\\work\\app`.
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_file_url_matches_its_native_path() {
+        let mut package = package();
+        package.manifest_path = "C:\\work\\app\\member_a\\Cargo.toml".into();
+
+        assert_eq!(
+            matches(
+                &PackageSpec::from("path+file:///C:/work/app/member_a"),
+                &package
+            ),
+            Some(true),
+            "a drive-letter file URL must name the directory it denotes"
+        );
+    }
+
+    /// Keep a Unix path that begins with a drive-like component intact.
+    ///
+    /// `file:///C:/work/app` denotes a directory literally named `C:` under
+    /// the root on Unix, so no normalization may strip the slash there.
+    #[cfg(not(windows))]
+    #[test]
+    fn a_unix_path_with_a_drive_like_name_is_not_rewritten() {
+        let mut package = package();
+        package.manifest_path = "/C:/work/app/Cargo.toml".into();
+
+        assert_eq!(
+            matches(&PackageSpec::from("path+file:///C:/work/app"), &package),
+            Some(true),
+            "the Unix path must compare verbatim"
         );
     }
 }

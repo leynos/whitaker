@@ -191,6 +191,11 @@ struct Resolution<'a> {
 impl<'a> Resolution<'a> {
     /// Read the resolve section into per-package lookups.
     fn read(metadata: &'a Metadata) -> Self {
+        let by_id: BTreeMap<&str, &cargo_metadata::Package> = metadata
+            .packages
+            .iter()
+            .map(|package| (package.id.repr.as_str(), package))
+            .collect();
         let Some(resolve) = metadata.resolve.as_ref() else {
             return Self {
                 features: BTreeMap::new(),
@@ -210,7 +215,12 @@ impl<'a> Resolution<'a> {
         let dependencies = resolve
             .nodes
             .iter()
-            .map(|node| (node.id.repr.as_str(), dependency_features(node, &features)))
+            .map(|node| {
+                (
+                    node.id.repr.as_str(),
+                    dependency_features(node, &features, &by_id),
+                )
+            })
             .collect();
         Self {
             features,
@@ -219,24 +229,32 @@ impl<'a> Resolution<'a> {
     }
 }
 
-/// Collect one package's activated dependency features by manifest name.
+/// Collect one package's activated dependency features under every name a
+/// `required-features` qualifier may use.
 ///
-/// Cargo reports a dependency under the name the manifest uses, including a
-/// rename, and lists only the dependencies it activated in the resolution; an
-/// optional dependency that nothing enabled is absent, which is exactly what
-/// the target-eligibility check needs.
+/// Cargo lists only the dependencies it activated, so an optional dependency
+/// that nothing enabled is absent — exactly what the eligibility check needs.
+/// The node's `deps[].name` is the dependency's library target name: a rename
+/// appears as itself, while an unrenamed hyphenated package appears with
+/// underscores (`my-dep` becomes `my_dep`). A qualifier may name the package
+/// instead, so the package's own name is registered beside it.
 fn dependency_features(
     node: &cargo_metadata::Node,
     features: &BTreeMap<&str, Vec<String>>,
+    by_id: &BTreeMap<&str, &cargo_metadata::Package>,
 ) -> BTreeMap<String, Vec<String>> {
-    node.deps
-        .iter()
-        .filter_map(|dependency| {
-            features
-                .get(dependency.pkg.repr.as_str())
-                .map(|enabled| (dependency.name.clone(), enabled.clone()))
-        })
-        .collect()
+    let mut map = BTreeMap::new();
+    for dependency in &node.deps {
+        let Some(enabled) = features.get(dependency.pkg.repr.as_str()) else {
+            continue;
+        };
+        map.insert(dependency.name.clone(), enabled.clone());
+        if let Some(package) = by_id.get(dependency.pkg.repr.as_str()) {
+            map.entry(package.name.to_string())
+                .or_insert_with(|| enabled.clone());
+        }
+    }
+    map
 }
 
 /// Look up every package id in the order the id list gives.
