@@ -1,0 +1,148 @@
+"""Shared loaders and doubles for the Clippy nightly-gap checker tests.
+
+The suite spans three modules: the pure assessment, the bounded fetch, and
+the real subprocess. Keeping the module loader, the toolchain documents, the
+``urlopen`` stand-ins and the loopback server here stops each test module
+from restating them.
+
+Run with ``make test-clippy-nightly-gap``.
+"""
+
+from __future__ import annotations
+
+import collections.abc as cabc
+import contextlib
+import http.server
+import importlib.util
+import subprocess
+import sys
+import threading
+import types
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parents[1]
+REPOSITORY_ROOT = SCRIPTS.parent
+SCRIPT = SCRIPTS / "check_clippy_nightly_gap.py"
+LIVE_TOOLCHAIN = REPOSITORY_ROOT / "rust-toolchain.toml"
+
+
+def load_checker() -> types.ModuleType:
+    """Import the checker script as a module."""
+    spec = importlib.util.spec_from_file_location("check_clippy_nightly_gap", SCRIPT)
+    if spec is None or spec.loader is None:
+        message = "could not load the Clippy nightly-gap checker"
+        raise ImportError(message)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def document(channel: str = "nightly-2031-03-07") -> bytes:
+    """Return a minimal toolchain document naming ``channel``."""
+    return f'[toolchain]\nchannel = "{channel}"\n'.encode()
+
+
+def diagnose(error: BaseException) -> str:
+    """Return an exception's message and cause chain for a readable assertion."""
+    parts = [str(error)]
+    cause = error.__cause__
+    while cause is not None:
+        parts.append(str(cause))
+        cause = cause.__cause__
+    return " | ".join(parts)
+
+
+class Response:
+    """A minimal ``urlopen`` response carrying fixed bytes."""
+
+    def __init__(self, data: bytes) -> None:
+        """Store the bytes the response will return."""
+        self._data = data
+        self.read_sizes: list[int] = []
+
+    def __enter__(self) -> Response:
+        """Enter the response context."""
+        return self
+
+    def __exit__(self, *error: object) -> None:
+        """Leave the response context."""
+        del error
+
+    def read(self, amount: int = -1) -> bytes:
+        """Return at most ``amount`` bytes, recording the bound requested."""
+        self.read_sizes.append(amount)
+        return self._data if amount < 0 else self._data[:amount]
+
+
+class Recorder:
+    """A ``urlopen`` stand-in that records its calls and returns a response."""
+
+    def __init__(self, response: Response) -> None:
+        """Store the response to return."""
+        self._response = response
+        self.calls: list[tuple[object, int]] = []
+
+    def __call__(self, request: object, *, timeout: int) -> Response:
+        """Record the call and return the prepared response."""
+        self.calls.append((request, timeout))
+        return self._response
+
+
+class Raiser:
+    """A ``urlopen`` stand-in that raises one prepared error."""
+
+    def __init__(self, error: BaseException) -> None:
+        """Store the error to raise."""
+        self._error = error
+
+    def __call__(self, request: object, *, timeout: int) -> Response:
+        """Raise the prepared error."""
+        del request, timeout
+        raise self._error
+
+
+@contextlib.contextmanager
+def serve(body: bytes, status: int = 200) -> cabc.Iterator[str]:
+    """Serve one toolchain document on loopback and yield its URL."""
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        """Answer every GET with the prepared body and status."""
+
+        def do_GET(self) -> None:
+            """Write the prepared response."""
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:
+            """Keep the test output quiet."""
+            del format, args
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address[:2]
+        yield f"http://{host}:{port}/rust-toolchain.toml"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def write_toolchain(path: Path, channel: str) -> Path:
+    """Write a minimal toolchain file naming ``channel``."""
+    path.write_text(f'[toolchain]\nchannel = "{channel}"\n', encoding="utf-8")
+    return path
+
+
+def run_script(*arguments: str) -> subprocess.CompletedProcess[str]:
+    """Run the checker as a real subprocess with the test interpreter."""
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), *arguments],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )

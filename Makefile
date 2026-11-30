@@ -600,6 +600,8 @@ test-clippy-nightly-gap: ## Validate the scheduled Clippy nightly-gap checker
 		--with pytest==9.0.2 --with hypothesis==6.151.9 \
 		--with cyclopts==$(CYCLOPTS_VERSION) \
 		python -m pytest scripts/tests/test_check_clippy_nightly_gap.py \
+		scripts/tests/test_check_clippy_nightly_gap_fetch.py \
+		scripts/tests/test_check_clippy_nightly_gap_cli.py \
 		-c /dev/null --rootdir=. -p no:cacheprovider --doctest-modules \
 		scripts/check_clippy_nightly_gap.py
 

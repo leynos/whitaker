@@ -1,0 +1,99 @@
+"""Test the nightly-gap checker as the scheduled workflow runs it.
+
+The unit tests exercise the boundaries in-process; this module runs the real
+script with the test interpreter against a loopback server, so the annotations,
+summaries and exit status are the ones a workflow would see. No test reaches
+the live network.
+
+Run with ``make test-clippy-nightly-gap``.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from clippy_nightly_gap_support import document, run_script, serve, write_toolchain
+
+
+@pytest.mark.parametrize(
+    ("local_channel", "upstream_channel", "status", "annotation"),
+    [
+        pytest.param(
+            "nightly-2031-01-01", "nightly-2031-01-01", 0, None, id="gap-zero"
+        ),
+        pytest.param(
+            "nightly-2031-01-01",
+            "nightly-2031-02-15",
+            0,
+            "::warning::",
+            id="warn-45",
+        ),
+        pytest.param(
+            "nightly-2031-01-01", "nightly-2031-03-03", 1, "::error::", id="fail-61"
+        ),
+    ],
+)
+def test_the_script_reports_the_verdict_it_earns(
+    tmp_path: Path,
+    local_channel: str,
+    upstream_channel: str,
+    status: int,
+    annotation: str | None,
+) -> None:
+    """A real run prints the summary and annotation a workflow reads."""
+    toolchain = write_toolchain(tmp_path / "rust-toolchain.toml", local_channel)
+    with serve(document(upstream_channel)) as url:
+        result = run_script("--toolchain", str(toolchain), "--clippy-url", url)
+    output = result.stdout
+    assert result.returncode == status, (result.stdout, result.stderr)
+    assert local_channel in output, output
+    assert upstream_channel in output, output
+    assert annotation is None or annotation in output, output
+
+
+def test_a_failing_gap_states_the_limits_of_the_signal(tmp_path: Path) -> None:
+    """Failure names lag only, refuses to prove a move safe, and cites #561."""
+    toolchain = write_toolchain(tmp_path / "rust-toolchain.toml", "nightly-2031-01-01")
+    with serve(document("nightly-2031-03-03")) as url:
+        result = run_script("--toolchain", str(toolchain), "--clippy-url", url)
+    output = result.stdout
+    assert result.returncode == 1, (result.stdout, result.stderr)
+    assert "lag only" in output, output
+    assert "does not prove a move is safe" in output, output
+    assert "#561" in output, output
+
+
+def test_an_upstream_error_fails_with_a_clear_message(tmp_path: Path) -> None:
+    """A 500 is reported with its status, never read as a pass."""
+    toolchain = write_toolchain(tmp_path / "rust-toolchain.toml", "nightly-2031-01-01")
+    with serve(document(), status=500) as url:
+        result = run_script("--toolchain", str(toolchain), "--clippy-url", url)
+    output = result.stdout
+    assert result.returncode == 1, (result.stdout, result.stderr)
+    assert "::error::" in output, output
+    assert "HTTP 500" in output, output
+    assert "re-run" in output, output
+
+
+def test_malformed_upstream_content_fails_closed(tmp_path: Path) -> None:
+    """An upstream file without a dated nightly is an error."""
+    toolchain = write_toolchain(tmp_path / "rust-toolchain.toml", "nightly-2031-01-01")
+    with serve(b'[toolchain]\nchannel = "stable"\n') as url:
+        result = run_script("--toolchain", str(toolchain), "--clippy-url", url)
+    output = result.stdout
+    assert result.returncode == 1, (result.stdout, result.stderr)
+    assert "::error::" in output, output
+    assert "dated nightly" in output, output
+
+
+def test_a_missing_local_file_fails_closed(tmp_path: Path) -> None:
+    """A missing Whitaker pin is an error naming the path."""
+    missing = tmp_path / "absent.toml"
+    with serve(document()) as url:
+        result = run_script("--toolchain", str(missing), "--clippy-url", url)
+    output = result.stdout
+    assert result.returncode == 1, (result.stdout, result.stderr)
+    assert "::error::" in output, output
+    assert str(missing) in output, output
