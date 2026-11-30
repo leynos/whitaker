@@ -35,12 +35,8 @@ from tests.workflows.rolling_release_workflow_test_support import (
     _get_job_dict,
     _load_workflow_mapping,
 )
-from tests.workflows.workflow_test_helpers import (
-    REPO_ROOT,
-    WORKFLOW_PATH,
-    run_act_job,
-    workflow_runtime_is_ready,
-)
+from tests.workflows.act_runtime import run_act_job, workflow_runtime_is_ready
+from tests.workflows.workflow_paths import REPO_ROOT, WORKFLOW_PATH
 
 GUARD_STEP = "Check the archives against the oldest installer's behaviour"
 PUBLISH_STEP = "Republish the rolling release in place"

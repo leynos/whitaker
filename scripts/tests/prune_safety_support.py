@@ -10,6 +10,7 @@ import importlib.util
 import json
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -35,33 +36,42 @@ TARGET = "x86_64-unknown-linux-gnu"
 ARCHIVE = f"whitaker-lints-abc1234-nightly-2026-05-28-{TARGET}.tar.zst"
 
 
-def _publish(
-    directory: Path,
-    libraries: list[str],
-    manifest: list[str] | None = None,
-    toolchain: str = "nightly-2026-05-28",
-    target: str = TARGET,
-    archive_name: str | None = None,
-    members: list[str] | None = None,
-) -> None:
-    """Write an archive holding ``libraries`` and its sidecar manifest.
+@dataclass(frozen=True)
+class ArchiveSpec:
+    """The target-specific parts of a staged archive fixture.
 
     ``members`` overrides the staged library file names for tests about names
     the target cannot produce; the manifest defaults to the same names.
     """
+
+    toolchain: str = "nightly-2026-05-28"
+    target: str = TARGET
+    name: str | None = None
+    members: tuple[str, ...] | None = None
+
+
+def _publish(
+    directory: Path,
+    libraries: list[str],
+    manifest: list[str] | None = None,
+    spec: ArchiveSpec | None = None,
+) -> None:
+    """Write an archive holding ``libraries`` and its sidecar manifest."""
+    chosen = spec or ArchiveSpec()
     directory.mkdir(exist_ok=True)
-    prefix, extension = rules.library_affixes(target)
+    prefix, extension = rules.library_affixes(chosen.target)
     staging = directory / "staging"
     staging.mkdir()
     names = (
-        members
-        if members is not None
+        list(chosen.members)
+        if chosen.members is not None
         else [f"{prefix}{crate}{extension}" for crate in libraries]
     )
     for name in names:
         (staging / name).write_bytes(b"x")
     archive = directory / (
-        archive_name or f"whitaker-lints-abc1234-{toolchain}-{target}.tar.zst"
+        chosen.name
+        or f"whitaker-lints-abc1234-{chosen.toolchain}-{chosen.target}.tar.zst"
     )
     subprocess.run(
         ["tar", "--zstd", "-cf", str(archive), "-C", str(staging), "."],
@@ -71,13 +81,13 @@ def _publish(
         (staging / name).unlink()
     staging.rmdir()
     files = names if manifest is None else manifest
-    (directory / f"manifest-{target}.json").write_text(
+    (directory / f"manifest-{chosen.target}.json").write_text(
         json.dumps(
             {
                 "files": files,
-                "toolchain": toolchain,
+                "toolchain": chosen.toolchain,
                 "git_sha": "abc1234",
-                "target": target,
+                "target": chosen.target,
             }
         ),
         encoding="utf-8",

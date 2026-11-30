@@ -14,7 +14,7 @@ import typing as typ
 
 import pytest
 
-from tests.workflows.publish_release_support import PublishFixture
+from tests.workflows.publish_release_support import PublishFixture, PublishOptions
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -74,7 +74,7 @@ def test_a_failed_leg_keeps_the_archive_its_old_manifest_still_names(
     run = publish(
         local_assets=[NEW_LINUX, LINUX_MANIFEST],
         published=[OLD_LINUX, OLD_DARWIN, LINUX_MANIFEST, DARWIN_MANIFEST],
-        release_manifests=_manifests(),
+        options=PublishOptions(release_manifests=_manifests()),
     )
 
     assert run.returncode == 0, run.stdout
@@ -90,43 +90,45 @@ def test_a_failed_leg_keeps_the_archive_its_old_manifest_still_names(
     }, f"the partial publication left an unexpected state: {run.release['assets']}"
 
 
-def test_cleanup_fails_closed_when_the_download_fails(
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param(
+            PublishOptions(release_manifests=_manifests(), download_fails=True),
+            id="download-fails",
+        ),
+        pytest.param(
+            PublishOptions(release_manifests={DARWIN_MANIFEST: {}}),
+            id="empty-object",
+        ),
+        pytest.param(
+            PublishOptions(
+                release_manifests={
+                    DARWIN_MANIFEST: {
+                        "git_sha": "old1234",
+                        "toolchain": "nightly-2026-05-28",
+                        "target": "",
+                    }
+                }
+            ),
+            id="empty-target",
+        ),
+    ],
+)
+def test_cleanup_fails_closed_on_an_unusable_reference_set(
     publish: PublishFixture,
+    options: PublishOptions,
 ) -> None:
-    """An incomplete reference list must never let cleanup delete an archive."""
+    """An incomplete or unusable reference list must never delete an archive."""
     run = publish(
         local_assets=[NEW_LINUX, LINUX_MANIFEST],
         published=[OLD_DARWIN, DARWIN_MANIFEST],
-        release_manifests=_manifests(),
-        download_fails=True,
+        options=options,
     )
 
     assert run.returncode != 0, run.stdout
     assert not run.matching("delete-asset", "whitaker-lints-"), (
         "a lint archive was deleted although the manifests could not be read"
-    )
-    assert OLD_DARWIN in run.release["assets"]
-
-
-def test_cleanup_fails_closed_when_a_manifest_lacks_required_fields(
-    publish: PublishFixture,
-) -> None:
-    """An archive name cannot be derived from missing or empty fields."""
-    run = publish(
-        local_assets=[NEW_LINUX, LINUX_MANIFEST],
-        published=[OLD_DARWIN, DARWIN_MANIFEST],
-        release_manifests={
-            DARWIN_MANIFEST: {
-                "git_sha": "old1234",
-                "toolchain": "nightly-2026-05-28",
-                "target": "",
-            }
-        },
-    )
-
-    assert run.returncode != 0, run.stdout
-    assert not run.matching("delete-asset", "whitaker-lints-"), (
-        "a lint archive was deleted although a manifest could not be parsed"
     )
     assert OLD_DARWIN in run.release["assets"]
 
@@ -143,8 +145,10 @@ def test_cleanup_fails_closed_when_a_manifest_download_is_silently_omitted(
     run = publish(
         local_assets=[NEW_LINUX, LINUX_MANIFEST],
         published=[OLD_LINUX, OLD_DARWIN, LINUX_MANIFEST, DARWIN_MANIFEST],
-        release_manifests=_manifests(),
-        omitted_downloads=[DARWIN_MANIFEST],
+        options=PublishOptions(
+            release_manifests=_manifests(),
+            omitted_downloads=(DARWIN_MANIFEST,),
+        ),
     )
 
     assert run.returncode != 0, run.stdout
@@ -170,13 +174,15 @@ def test_an_unexpected_manifest_is_retained_not_deleted(
     run = publish(
         local_assets=[NEW_LINUX, LINUX_MANIFEST],
         published=[OLD_LINUX, OLD_DARWIN, LINUX_MANIFEST],
-        release_manifests=_manifests(),
-        extra_manifests={
-            extra_manifest: (
-                '{"git_sha": "old1234", "toolchain": "nightly-2026-05-28", '
-                '"target": "aarch64-apple-darwin"}'
-            )
-        },
+        options=PublishOptions(
+            release_manifests=_manifests(),
+            extra_manifests={
+                extra_manifest: (
+                    '{"git_sha": "old1234", "toolchain": "nightly-2026-05-28", '
+                    '"target": "aarch64-apple-darwin"}'
+                )
+            },
+        ),
     )
 
     assert run.returncode == 0, run.stdout

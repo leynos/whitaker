@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.workflows.workflow_test_helpers import WORKFLOW_PATH
+from tests.workflows.workflow_paths import WORKFLOW_PATH
 
 
 def load_script_module(script_name: str) -> types.ModuleType:

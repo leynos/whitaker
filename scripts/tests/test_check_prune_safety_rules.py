@@ -13,6 +13,7 @@ import pytest
 from prune_safety_support import (
     OLD_CRATES,
     TARGET,
+    ArchiveSpec,
     _check,
     _check_snapshots,
     _publish,
@@ -225,26 +226,22 @@ def test_non_producer_archive_names_are_refused(name: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("target", "members"),
+    "case",
     [
         pytest.param(
-            "x86_64-unknown-linux-gnu",
-            ["whitaker_suite.so", "alpha.so"],
+            ("x86_64-unknown-linux-gnu", ["whitaker_suite.so", "alpha.so"]),
             id="linux-missing-lib-prefix",
         ),
         pytest.param(
-            "x86_64-unknown-linux-gnu",
-            ["libwhitaker_suite.dylib", "libalpha.dylib"],
+            ("x86_64-unknown-linux-gnu", ["libwhitaker_suite.dylib", "libalpha.dylib"]),
             id="linux-dylib-extension",
         ),
         pytest.param(
-            "x86_64-pc-windows-msvc",
-            ["whitaker_suite.so", "alpha.so"],
+            ("x86_64-pc-windows-msvc", ["whitaker_suite.so", "alpha.so"]),
             id="windows-so-extension",
         ),
         pytest.param(
-            "aarch64-apple-darwin",
-            ["libwhitaker_suite.so", "libalpha.so"],
+            ("aarch64-apple-darwin", ["libwhitaker_suite.so", "libalpha.so"]),
             id="darwin-so-extension",
         ),
     ],
@@ -253,15 +250,14 @@ def test_members_with_another_targets_affixes_are_reported(
     repository: Path,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
-    target: str,
-    members: list[str],
+    case: tuple[str, list[str]],
 ) -> None:
     """Target-specific names are checked against the archive's own target."""
+    target, members = case
     _publish(
         tmp_path / "dist",
         [],
-        target=target,
-        members=members,
+        spec=ArchiveSpec(target=target, members=tuple(members)),
     )
     status = _check(repository, tmp_path / "dist")
     assert status == 1
@@ -275,5 +271,9 @@ def test_a_cross_target_archive_passes_with_its_own_affixes(
 ) -> None:
     """A Darwin archive with Darwin names is safe even on a Linux runner."""
     target = "aarch64-apple-darwin"
-    _publish(tmp_path / "dist", [*OLD_CRATES, "whitaker_suite"], target=target)
+    _publish(
+        tmp_path / "dist",
+        [*OLD_CRATES, "whitaker_suite"],
+        spec=ArchiveSpec(target=target),
+    )
     assert _check(repository, tmp_path / "dist") == 0

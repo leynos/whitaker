@@ -1,23 +1,18 @@
 """Shared helper utilities for rolling-release workflow tests.
 
-This module centralizes helpers used by workflow contract and smoke tests,
-including workflow parsing utilities, workspace metadata lookups, and `act`
-runtime execution helpers.
-
-Main utilities provided:
-- Crate-list extraction and normalization helpers for workflow/config checks.
-- Subprocess-backed helpers for Cargo metadata and `act` invocation.
-- Reusable workflow fixture paths/constants consumed by test modules.
+This module centralizes the workflow parsing, Cargo-metadata and lint-crate
+helpers. The `act` execution helpers live in ``act_runtime`` so each module
+stays inside the repository's file-size limit.
 
 Typical usage:
-Tests import these helpers to assert workflow contracts and optionally run
-`build-lints` through `act` with deterministic matrix inputs.
+Tests import these helpers to read the workflow's crate list, compare it with
+Cargo metadata, and inspect the install-components step.
 
 Examples
 --------
->>> from tests.workflows.workflow_test_helpers import workflow_runtime_is_ready
->>> isinstance(workflow_runtime_is_ready(), bool)
-True
+>>> from tests.workflows.workflow_test_helpers import _normalize_lint_crates_value
+>>> _normalize_lint_crates_value("alpha  beta")
+['alpha', 'beta']
 """
 
 from __future__ import annotations
@@ -26,20 +21,16 @@ import json
 import re
 import shutil
 import subprocess
-from pathlib import Path
 
 from ruamel.yaml import YAML
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-WORKFLOW_PATH = REPO_ROOT / ".github/workflows/rolling-release.yml"
-RESOLUTION_PATH = REPO_ROOT / "installer/src/resolution.rs"
-EVENT_PATH = (
-    REPO_ROOT / "tests/workflows/fixtures/workflow_dispatch.rolling-release.event.json"
+from tests.workflows.workflow_paths import (
+    REPO_ROOT,
+    RESOLUTION_PATH,
+    WORKFLOW_PATH,
 )
-MATRIX = {"os": "ubuntu-latest", "target": "x86_64-unknown-linux-gnu"}
+
 CARGO_METADATA_TIMEOUT_SECONDS = 30
-ACT_LIST_TIMEOUT_SECONDS = 60
-ACT_RUN_TIMEOUT_SECONDS = 900
 
 
 def _cargo_metadata() -> dict[str, object]:
@@ -281,165 +272,3 @@ def package_binary_target_names(package_name: str) -> set[str]:
         and isinstance(target.get("name"), str)
         and target.get("kind") == ["bin"]
     }
-
-
-def run_act_job(
-    *,
-    workflow_path: Path,
-    job_id: str,
-    workdir: Path = REPO_ROOT,
-    artefact_dir: Path | None = None,
-    event_path: Path | None = None,
-    matrix: dict[str, str] | None = None,
-    env: dict[str, str] | None = None,
-) -> tuple[int, str]:
-    """Run one workflow job through `act` from a chosen checkout.
-
-    Parameters
-    ----------
-    workflow_path : Path
-        Workflow file to run. It may sit outside ``.github/workflows`` and
-        outside the checkout, as the generated rehearsal workflow does.
-    job_id : str
-        Job id to run.
-    workdir : Path, optional
-        Checkout `act` bind-mounts as the workspace, by default this
-        repository.
-    artefact_dir : Path, optional
-        Directory where `act` exports build artefacts.
-    event_path : Path, optional
-        Event payload; when given it is resolved relative to ``workdir``
-        because `act` reads it from the mounted checkout.
-    matrix : dict[str, str], optional
-        Matrix values to select one leg.
-    env : dict[str, str], optional
-        Extra environment entries passed one by one with `--env`.
-
-    Returns
-    -------
-    tuple[int, str]
-        A pair of `(return_code, logs)` containing the process exit status and
-        combined standard output/error text.
-
-    Raises
-    ------
-    subprocess.TimeoutExpired
-        Raised if `act` does not complete within `ACT_RUN_TIMEOUT_SECONDS`.
-    OSError
-        Raised when the subprocess cannot be started (for example if `act` is
-        unavailable).
-    """
-    command = [
-        "act",
-        "workflow_dispatch",
-        "-W",
-        str(workflow_path.relative_to(workdir)),
-        "-j",
-        job_id,
-        "-P",
-        "ubuntu-latest=catthehacker/ubuntu:act-latest",
-        "--json",
-        "--bind",
-    ]
-    if artefact_dir is not None:
-        artefact_dir.mkdir(parents=True, exist_ok=True)
-        command.extend(["--artifact-server-path", str(artefact_dir)])
-    if event_path is not None:
-        command.extend(["-e", str(event_path.relative_to(workdir))])
-    for key, value in (matrix or {}).items():
-        command.extend(["--matrix", f"{key}:{value}"])
-    for key, value in (env or {}).items():
-        command.extend(["--env", f"{key}={value}"])
-    completed = subprocess.run(  # noqa: S603,S607  # FIXME: https://github.com/leynos/whitaker/issues/101 uses trusted test-only PATH-resolved tool
-        command,
-        cwd=workdir,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=ACT_RUN_TIMEOUT_SECONDS,
-    )
-    logs = f"{completed.stdout}\n{completed.stderr}"
-    return completed.returncode, logs
-
-
-def run_act_build_lints(*, artefact_dir: Path) -> tuple[int, str]:
-    """Run the workflow `build-lints` job through `act`.
-
-    Parameters
-    ----------
-    artefact_dir : Path
-        Directory where `act` exports build artefacts.
-
-    Returns
-    -------
-    tuple[int, str]
-        A pair of `(return_code, logs)` containing the process exit status and
-        combined standard output/error text.
-
-    Raises
-    ------
-    AssertionError
-        Propagated when `lint_crates_from_workflow()` cannot extract
-        `LINT_CRATES`.
-    subprocess.TimeoutExpired
-        Raised if `act` does not complete within
-        `ACT_RUN_TIMEOUT_SECONDS`.
-    OSError
-        Raised when the subprocess cannot be started (for example if `act` is
-        unavailable).
-    """
-    return run_act_job(
-        workflow_path=WORKFLOW_PATH,
-        job_id="build-lints",
-        artefact_dir=artefact_dir,
-        event_path=EVENT_PATH,
-        matrix=MATRIX,
-        env={"LINT_CRATES": " ".join(lint_crates_from_workflow())},
-    )
-
-
-def workflow_runtime_is_ready(
-    *,
-    workflow_path: Path = WORKFLOW_PATH,
-    job_id: str | None = None,
-    workdir: Path = REPO_ROOT,
-) -> bool:
-    """Return whether `act --list` can run for a workflow.
-
-    Parameters
-    ----------
-    workflow_path : Path, optional
-        Workflow file to list; the rolling-release workflow by default.
-    job_id : str, optional
-        Job id to name alongside the listing. `act --list` does not filter by
-        it, but naming it keeps the readiness probe aligned with the run.
-    workdir : Path, optional
-        Checkout `act` runs from, which resolves ``workflow_path``.
-
-    Returns
-    -------
-    bool
-        `True` when `act` is available and can list the workflow, otherwise
-        `False`.
-    """
-    if shutil.which("act") is None:
-        return False
-
-    command = [
-        "act",
-        "workflow_dispatch",
-        "-W",
-        str(workflow_path.relative_to(workdir)),
-        "--list",
-    ]
-    if job_id is not None:
-        command.extend(["-j", job_id])
-    completed = subprocess.run(  # noqa: S603,S607  # FIXME: https://github.com/leynos/whitaker/issues/101 uses trusted test-only PATH-resolved tool
-        command,
-        cwd=workdir,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=ACT_LIST_TIMEOUT_SECONDS,
-    )
-    return completed.returncode == 0

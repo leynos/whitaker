@@ -264,9 +264,12 @@ referenced_archives() {
 # Cleanup fails closed: if any expected manifest cannot be downloaded, parsed,
 # or held to non-empty string fields, nothing is deleted, because an incomplete
 # reference list could remove an archive a retained manifest still names.
-# `set -e` stops the script at this assignment. Uploads already made are not
-# rolled back; they leave a superset of one generation, which is safe because
-# manifests are replaced last and the clean-up is last.
+# `set -e` stops the script at this assignment. Uploads of new asset names are
+# not rolled back; they stay for the next successful publish to reconcile. A
+# replacement can be worse: `gh release upload --clobber` deletes the old asset
+# before it uploads, so a failure here can leave that asset absent until a later
+# publish uploads it again. That is why replacements are confined to assets
+# that genuinely changed and are attempted only after the reference set exists.
 referenced_output=$(referenced_archives)
 referenced=()
 if [[ -n "${referenced_output}" ]]; then

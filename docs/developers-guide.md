@@ -3947,9 +3947,10 @@ The guard and publisher guarantees are described in the
 [publishing guide](publishing.md#rolling-release-publication): the guard runs
 before any upload and exits non-zero on a target-grammar, prune, manifest or
 toolchain problem; the publisher fails closed when an expected manifest is
-missing from its download; the publish job serializes writers of `rolling`; and
-a failure after an upload leaves a superset that the next successful publish
-cleans up. Run the rehearsal with:
+missing from its download; the publish job serializes writers of `rolling`; a
+failure after uploading new asset names leaves them for the next successful
+publish to reconcile; and a failed replacement can leave the replaced asset
+absent until a later publish uploads it again. Run the rehearsal with:
 
 ```sh
 ACT_WORKFLOW_TESTS=1 make workflow-test

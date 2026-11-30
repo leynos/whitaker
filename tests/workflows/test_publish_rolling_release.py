@@ -21,7 +21,11 @@ import typing as typ
 
 import pytest
 
-from tests.workflows.publish_release_support import RELEASE_SHA, PublishFixture
+from tests.workflows.publish_release_support import (
+    RELEASE_SHA,
+    PublishFixture,
+    PublishOptions,
+)
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -196,7 +200,11 @@ def test_an_absent_release_is_created_whole_at_the_published_commit(
 ) -> None:
     """With nothing published there is no interval to protect."""
     assets = [NEW_LINUX, MANIFEST]
-    run = publish(local_assets=assets, published=[], release_exists=False)
+    run = publish(
+        local_assets=assets,
+        published=[],
+        options=PublishOptions(release_exists=False),
+    )
 
     assert run.returncode == 0, run.stdout
     creations = [record for record in run.mutations() if record["kind"] == "create"]

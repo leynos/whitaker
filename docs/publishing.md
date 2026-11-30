@@ -208,11 +208,14 @@ ones are removed. Four rules protect the result.
   not promise to start pending runs in trigger order, so publication makes no
   commit-order promise. Cancellation stays off because a cancelled run would
   abandon its upload part-way.
-- **A late failure leaves a superset.** Uploads already made are not rolled
-  back. Because manifests are replaced after the archives they name and
-  clean-up runs last, a failure after an upload still leaves every consumer
-  able to read one complete generation; the next successful publish removes the
-  superseded assets.
+- **A late failure does not roll back earlier uploads.** Uploading a new asset
+  name is additive, so a failure after that upload leaves the asset in place
+  and the next successful publish reconciles the superseded ones. A replacement
+  is different: `gh release upload --clobber` deletes the existing asset before
+  it uploads the new bytes, so a failure during a manifest or rebuilt-archive
+  replacement can leave that asset absent until a later successful publish
+  uploads it again. The publisher does not claim a complete generation across a
+  failed replacement.
 
 ## Clippy snapshot assets
 
