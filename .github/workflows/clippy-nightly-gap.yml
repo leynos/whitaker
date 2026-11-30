@@ -1,0 +1,46 @@
+name: Clippy nightly gap
+
+# Whitaker's lints build against Clippy's internals through Dylint, so its
+# pinned nightly can only move to one Clippy's main supports. This monitor
+# measures that distance and fails once it grows past the threshold.
+#
+# It deliberately stays outside the pull-request lane: the gap is already
+# wider than the failure threshold, so a PR-blocking check would redden every
+# pull request until the coordinated move lands, and an external fetch would
+# add a network dependency to unrelated work. See
+# docs/developers-guide.md, "Clippy nightly-gap monitor".
+
+on:
+  schedule:
+    # Weekly, Monday 04:17 UTC. The gap moves slowly, so one run a week keeps
+    # the signal fresh without polling on every push.
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+# The check reads two public files and writes nothing.
+permissions:
+  contents: read
+
+# A manual run during a scheduled one waits rather than cancelling it.
+concurrency:
+  group: clippy-nightly-gap-${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Compare the pinned nightlies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+        with:
+          version: '0.11.19'
+
+      - name: Check the Clippy nightly gap
+        run: scripts/check_clippy_nightly_gap.py
