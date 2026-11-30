@@ -59,8 +59,21 @@ pub(crate) fn cargo_test_targets(
     package_root: &str,
 ) -> Result<Vec<TestTarget>, String> {
     let tests_directory = format!("{package_root}/tests");
+    discover_test_targets(root, &tests_directory)
+}
+
+/// Discover the test targets under a `tests` directory inside `root`.
+///
+/// Split from [`cargo_test_targets`] so discovery itself, rather than a
+/// hand-built target list, can be exercised against a fixture tree. A direct
+/// construction would still pass if directory discovery stopped working, which
+/// is the case the regression test exists to catch.
+pub(crate) fn discover_test_targets(
+    root: &Dir,
+    tests_directory: &str,
+) -> Result<Vec<TestTarget>, String> {
     let entries = root
-        .read_dir(&tests_directory)
+        .read_dir(tests_directory)
         .map_err(|error| format!("cannot read {tests_directory}: {error}"))?;
 
     let mut targets = Vec::new();

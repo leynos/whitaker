@@ -36,7 +36,7 @@ use cap_std::{ambient_authority, fs_utf8::Dir};
 
 use self::{
     classifier::{convention_violations, precedence_violation},
-    discovery::{TestTarget, cargo_test_targets},
+    discovery::{TestTarget, cargo_test_targets, discover_test_targets},
     manifest::{declared_test_targets, declared_test_targets_from},
     markers::{
         Classification,
@@ -277,27 +277,71 @@ fn a_directory_target_without_the_prefix_is_reported() {
 
 /// The discovery regression: an undeclared `tests/*/main.rs` split is found.
 ///
-/// This is the case a root-level `*.rs` scan misses. A split part at
-/// `tests/extra_part/main.rs` is a real Cargo target named after its directory,
-/// so [`TestTarget::directory`] must model it and the classifier must reject it
-/// for declaring nothing. The directory branch in [`cargo_test_targets`] pairs
-/// this model with the same rule, so the pure case and the real scan cannot
-/// drift apart.
+/// This is the case a root-level `*.rs` scan misses, and it drives the real
+/// [`discover_test_targets`] over a fixture tree rather than constructing a
+/// list. If directory discovery stopped working, only `slow_extra.rs` would be
+/// reported and the split would pass unremarked.
 #[test]
-fn an_undeclared_directory_target_main_rs_is_reported() {
-    let targets = [
-        TestTarget::relative("slow_extra", Classification::Slow),
-        TestTarget::directory("extra_part", Classification::Undeclared),
-    ];
+fn an_undeclared_directory_target_main_rs_is_discovered_and_reported() {
+    let (_directory, root) = fixture_root().expect("the fixture root must open");
+    write_fixture(
+        &root,
+        "pkg/tests/slow_extra.rs",
+        "//! Declared slow.\n//! nextest-slow\n",
+    )
+    .expect("the slow fixture source must be written");
+    write_fixture(
+        &root,
+        "pkg/tests/extra_part/main.rs",
+        "//! A split part that declares nothing.\n",
+    )
+    .expect("the split fixture source must be written");
+    write_fixture(
+        &root,
+        "pkg/tests/support_module/mod.rs",
+        "//! A support module.\n",
+    )
+    .expect("the support fixture source must be written");
+
+    let targets = discover_test_targets(&root, "pkg/tests")
+        .expect("the fixture tests directory must be discoverable");
+    let names: Vec<&str> = targets.iter().map(TestTarget::name).collect();
+    assert_eq!(
+        names,
+        vec!["extra_part", "slow_extra"],
+        "discovery must report the directory target by its directory name and ignore a module \
+         directory with no main.rs"
+    );
+
     let violations = convention_violations(&targets, REQUIRED_DEFAULT_FILTER);
     let violation = single_violation(
         &violations,
         "the undeclared directory split must be reported",
     );
     assert!(
-        violation.contains("extra_part") && violation.contains("tests/extra_part/main.rs"),
+        violation.contains("extra_part") && violation.contains("pkg/tests/extra_part/main.rs"),
         "the failure must name the directory target and its path; got {violation:?}"
     );
+}
+
+/// Build a temporary capability root for a discovery fixture.
+fn fixture_root() -> Result<(tempfile::TempDir, Dir), String> {
+    let directory = tempfile::tempdir()
+        .map_err(|error| format!("cannot create the fixture directory: {error}"))?;
+    let path = camino::Utf8Path::from_path(directory.path())
+        .ok_or_else(|| "the fixture path must be UTF-8".to_owned())?;
+    let root = open_repository(path)?;
+    Ok((directory, root))
+}
+
+/// Write one fixture source, creating its parent directories.
+fn write_fixture(root: &Dir, path: &str, contents: &str) -> Result<(), String> {
+    if let Some(parent) = camino::Utf8Path::new(path).parent() {
+        root.create_dir_all(parent)
+            .map_err(|error| format!("cannot create {parent}: {error}"))?;
+    }
+    root.write(path, contents)
+        .map_err(|error| format!("cannot write {path}: {error}"))
 }
 
 /// An explicit `[[test]]` entry is a bypass, so it is reported by name.
