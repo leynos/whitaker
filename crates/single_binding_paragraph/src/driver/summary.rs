@@ -38,14 +38,23 @@ pub(crate) fn render_body(cx: &LateContext<'_>, kind: &str, blocks: &[BlockIo]) 
     output
 }
 
-/// Renders one block and its statements.
-fn render_block(cx: &LateContext<'_>, names: &NameTable, block: &BlockIo) -> String {
-    let violations = block.violations.join(",");
-    let status = if block.violations.is_empty() {
+/// Renders a block's well-formedness status token.
+///
+/// Kept separate from [`render_block`] so the violation path can be tested
+/// without a `LateContext`. A clean block reads `ok`; otherwise the
+/// violations are joined in the order they were recorded, which keeps the
+/// rendered text deterministic.
+fn block_status(violations: &[String]) -> String {
+    if violations.is_empty() {
         String::from("ok")
     } else {
-        format!("violated({violations})")
-    };
+        format!("violated({})", violations.join(","))
+    }
+}
+
+/// Renders one block and its statements.
+fn render_block(cx: &LateContext<'_>, names: &NameTable, block: &BlockIo) -> String {
+    let status = block_status(&block.violations);
     let line = line_of(cx, block.span);
     let mut output = format!("block L{line} wf={status}\n");
     for entry in block.stmts.iter().flatten() {
@@ -237,4 +246,29 @@ fn add_entry_locals(entry: &StmtEntry, locals: &mut BTreeSet<ItemLocalId>) {
     locals.extend(io.kills().iter().copied());
     locals.extend(io.uses().iter().copied());
     locals.extend(io.muts().keys().copied());
+}
+
+#[cfg(test)]
+mod tests {
+    //! Unit tests for the renderer's pure formatting helpers.
+
+    use super::block_status;
+
+    #[test]
+    fn a_clean_block_reads_ok() {
+        assert_eq!(block_status(&[]), "ok");
+    }
+
+    #[test]
+    fn violations_are_joined_in_recorded_order() {
+        let violations = [
+            String::from("defined-and-used"),
+            String::from("use-before-def:2"),
+        ];
+
+        assert_eq!(
+            block_status(&violations),
+            "violated(defined-and-used,use-before-def:2)"
+        );
+    }
 }

@@ -126,21 +126,21 @@ fn only_normal_locals_are_user_written(#[case] source: LocalSource, #[case] expe
 }
 
 /// Returns the sink form a plain, initialized binding classifies to.
-fn plain_sink(is_ascribed: bool) -> Option<StmtForm<ItemLocalId>> {
-    Some(StmtForm::SimpleLet {
+fn plain_sink(is_ascribed: bool) -> StmtForm<ItemLocalId> {
+    StmtForm::SimpleLet {
         binding: BINDING_LOCAL,
         is_ascribed,
-    })
+    }
 }
 
 #[test]
 fn a_plain_initialized_binding_is_the_sink_form() {
     let pat = synthetic_pat(plain_binding());
 
-    assert_eq!(simple_let_form(&pat, false, true), plain_sink(false));
+    assert_eq!(simple_let_form(&pat, false, true), Some(plain_sink(false)));
     assert_eq!(
         simple_let_form(&pat, true, true),
-        plain_sink(true),
+        Some(plain_sink(true)),
         "an ascription keeps the sink form"
     );
 }

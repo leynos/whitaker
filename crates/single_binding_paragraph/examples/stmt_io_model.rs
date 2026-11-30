@@ -290,10 +290,19 @@ fn nested_block_mutation(seed: u32) -> u32 {
     total + out
 }
 
-// Plain `cargo check` does not load the lint, so naming it here is an unknown
-// lint there; the harness does load it, where `expect` would be unfulfilled.
-#[allow(unknown_lints)]
-#[allow(single_binding_paragraph)]
+// The lint is unregistered under plain `cargo check`, so it must be allowed
+// rather than expected; the harness registers it, where `expect` would be
+// unfulfilled because this milestone's pass emits no diagnostics. `allow` is
+// itself denied by the workspace's Clippy policy, hence the scoped expect.
+#[expect(
+    clippy::allow_attributes,
+    reason = "the kill-switch fixture must allow a lint that no build both registers and fires"
+)]
+#[allow(
+    unknown_lints,
+    single_binding_paragraph,
+    reason = "the lint is unregistered outside the harness and this body proves the kill switch"
+)]
 fn allow_kill_switch(seed: u32) -> u32 {
     // The allow attribute must keep this body out of the summary entirely, so
     // nothing below is rendered.
