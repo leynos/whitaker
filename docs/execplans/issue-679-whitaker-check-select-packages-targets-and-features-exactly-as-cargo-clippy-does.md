@@ -197,6 +197,27 @@ contract and is what lets `check -- --message-format=json` pipe Cargo's JSON;
 the issue's sentence about the lint driver contradicts that contract.
 `--target-dir` remains the documented Dylint limitation (D6).
 
+Fifth assessment round (2026-11-30): the ExecPlan and original-issue
+assessments accepted the `--target-dir` and after-`--` deviations and raised
+four remaining findings, all repaired:
+
+- Feature eligibility now comes from Cargo's resolved feature set. The
+  metadata query resolves the dependency graph with the invocation's feature
+  and lockfile modes (`--locked`, `--frozen`, `--offline`), and `PackageFacts`
+  carries the package's resolve-node features, so a target's
+  `required-features` is matched against Cargo's answer — including
+  dependency-unified features and `member/cli` spellings — instead of a
+  Whitaker model that treated `gated/cli` as a feature literally named
+  `gated/cli`. An unreadable feature set suppresses the listing (D12).
+- The legacy `--all` notice scans only the arguments before the first `--`;
+  a `--all` on the driver's side no longer triggers a Cargo-selection notice.
+- The Verus model's "byte for byte" phrase is qualified as an
+  argument-identity claim, and the property suite gained a manifest-present
+  case whose suffix carries native selectors and an inner `--`.
+- The design document and users' guide now say feature enablement is read
+  from Cargo's resolution, and D9/D11 record the file-count disposition and the
+  accepted `bench = false` overstatement.
+
 Fourth review round (2026-11-28): the local review reported 7 findings. Five
 produced changes: the target test harness flag and required features now gate
 eligibility (with Cargo's feature-resolution rules), a percent-encoded path URL
@@ -333,13 +354,40 @@ a code change and a reversed test expectation.
   standing instruction is to implement, validate and merge this issue, so
   stopping at the budget without direction would abandon a validated change;
   the overrun is recorded here and in the pull request instead. The remaining
-  budgets (documentation, dependencies, architecture) held.
+  budgets (documentation, dependencies, architecture) held. Full disposition:
+  at HEAD the change touches 99 paths, of which 1 is this ExecPlan, leaving 98
+  non-ExecPlan files against the 30-file tolerance — a 3.3× overrun recorded
+  rather than waived. Of those 98, 51 are the nine fixture workspaces under
+  `tests/data/cargo_selection/` (each a `Cargo.toml` plus its member and source
+  files), 5 are split test modules, and the rest are the production modules,
+  the differential harness and documentation.
 - D8. Apply target eligibility and Cargo's package-ID forms to the listing, and
   report the listing unavailable when a package selector is forwarded after
   `--`. Rationale: a listing that names a library-only member under `--bins`,
   or misses a `name@0.1` or pkgid selector, overstates or understates coverage.
   A suffix selector reaches Cargo but not Whitaker's model, so guessing is
   worse than declining.
+- D11. Accept `bench = false` as the listing's one bounded overstatement.
+  Rationale: `cargo metadata` reports a target's `test`, `doctest` and `doc`
+  flags but no `bench` flag (measured: the JSON carries only the first three),
+  so the listing cannot tell a library or binary whose benchmark harness a
+  manifest disabled from one that keeps it. `--benches` therefore follows the
+  target kinds, and a manifest that sets `bench = false` can make the `-v`
+  listing name a package Cargo skips. The alternative — dropping any package
+  whose targets might carry the flag — would understate coverage for the common
+  case, which is the worse error for a listing whose purpose is to expose gaps.
+  The limitation is stated in the design document and users' guide; the run
+  itself is unaffected because Cargo decides.
+- D12. Read feature enablement from `cargo metadata`'s resolve nodes.
+  Rationale: a target's `required-features` is matched against Cargo's own
+  resolved feature set, so dependency-unified features and package-qualified
+  selections such as `member/cli` are Cargo's answer rather than Whitaker's
+  model of feature resolution. The metadata query therefore resolves the
+  dependency graph and applies the invocation's `--features`, `--all-features`,
+  `--no-default-features`, `--offline`, `--locked` and `--frozen` flags, so an
+  advisory query cannot write a lockfile or fetch what the run was told not to.
+  When Cargo reports no resolved node for a package with a gated target, the
+  listing is suppressed rather than guessed.
 
 ## Context and orientation
 

@@ -382,9 +382,11 @@ itself a package lints only that package by default; its other members are
 never checked unless `--workspace`, `-p`, or `default-members` selects them.
 `whitaker check -v` lists the packages Cargo will check before it runs, so the
 coverage can be seen without waiting for a build. The listing applies the
-target selectors too: a library-only member is not named under `--bins`. A
-package or target selector written after `--` is not modelled, so the listing
-reports itself unavailable instead of showing a set that differs from the run:
+target selectors too: a library-only member is not named under `--bins`, and a
+target gated by `required-features` follows Cargo's resolved feature set,
+including features unified through dependencies. A package, target or feature
+selector written after `--` is not modelled, so the listing reports itself
+unavailable instead of showing a set that differs from the run:
 
 ```text
 $ whitaker check -v --workspace

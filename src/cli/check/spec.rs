@@ -45,7 +45,7 @@ impl<'a> VersionSpec<'a> {
 ///     version: "0.1.0".to_owned(),
 ///     manifest_path: "/work/app/Cargo.toml".into(),
 ///     targets: Vec::new(),
-///     features: Default::default(),
+///     resolved_features: None,
 /// };
 /// assert_eq!(matches(&PackageSpec::from("app"), &package), Some(true));
 /// assert_eq!(matches(&PackageSpec::from("app@0.1"), &package), Some(true));
@@ -218,7 +218,7 @@ mod tests {
                 required_features: Vec::new(),
                 has_test_harness: true,
             }],
-            features: std::collections::BTreeMap::default(),
+            resolved_features: None,
         }
     }
 

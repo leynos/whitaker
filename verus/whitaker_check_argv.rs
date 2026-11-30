@@ -2,7 +2,11 @@
 //!
 //! Run with `scripts/run-verus.sh cli`; default `make verus` includes it.
 //! This model mirrors `src/cli/check/argv.rs`: Whitaker's own options, then
-//! its separator, then the user's arguments byte for byte.
+//! its separator, then the user's arguments unchanged and in order. "Byte for
+//! byte" is an argument-identity claim here: the model preserves each user
+//! token's count and position but abstracts its payload, so the rendering of an
+//! option into bytes and the copying of a user token are covered by the unit
+//! and property tests rather than by this proof.
 //!
 //! The proof is stated over any sequence `W` of Whitaker-owned arguments that
 //! contains no separator, and any user sequence `U` — not only over the two

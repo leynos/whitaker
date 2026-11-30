@@ -21,7 +21,7 @@ fn package(name: &str, version: &str, root: &str) -> PackageFacts {
             required_features: Vec::new(),
             has_test_harness: true,
         }],
-        features: std::collections::BTreeMap::default(),
+        resolved_features: None,
     }
 }
 
@@ -161,6 +161,37 @@ fn invalid_selectors_are_reported(#[case] options: CargoOptions, #[case] expecte
         selected_packages(&facts(), &options).expect_err("an invalid selection must be reported");
 
     assert_eq!(error, expected, "the error must name the selector");
+}
+
+/// Suppress the listing when a gated target's feature set is unknown.
+///
+/// Cargo still decides the run; the listing declines rather than claim a
+/// package is checked or skipped on a fact it could not establish.
+#[test]
+fn unresolved_target_eligibility_is_reported() {
+    let mut gated = package("member_b", "0.1.0", "/work/app");
+    gated.targets = vec![TargetFacts {
+        name: "tool".to_owned(),
+        kinds: vec!["bin".to_owned()],
+        required_features: vec!["cli".to_owned()],
+        has_test_harness: true,
+    }];
+    let facts = WorkspaceFacts {
+        workspace_root: "/work/app".into(),
+        members: vec![gated.clone()],
+        default_members: vec![gated],
+    };
+
+    let error = selected_packages(&facts, &CargoOptions::default())
+        .expect_err("an unresolved feature set must suppress the listing");
+
+    assert_eq!(
+        error,
+        SelectionError::UnresolvedEligibility {
+            package: "member_b".to_owned(),
+        },
+        "the error must name the package whose eligibility is unknown"
+    );
 }
 
 /// Render Cargo's own progress-line shape.

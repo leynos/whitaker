@@ -44,6 +44,15 @@ pub enum SelectionError {
         /// The selector as the caller wrote it.
         spec: PackageSpec,
     },
+    /// A selected package's target eligibility could not be established.
+    ///
+    /// Cargo still decides; the listing is suppressed rather than naming a set
+    /// it cannot confirm.
+    #[error("target eligibility for `{package}` is unresolved in `cargo metadata`")]
+    UnresolvedEligibility {
+        /// The package whose required features could not be matched.
+        package: String,
+    },
 }
 
 /// Resolve the packages the options select.
@@ -72,7 +81,7 @@ pub enum SelectionError {
 ///         required_features: Vec::new(),
 ///         has_test_harness: true,
 ///     }],
-///     features: Default::default(),
+///     resolved_features: None,
 /// };
 /// let facts = WorkspaceFacts {
 ///     workspace_root: "/work/app".into(),
@@ -87,7 +96,9 @@ pub enum SelectionError {
 /// # Errors
 ///
 /// Returns [`SelectionError`] when a `-p` selector names nothing in the
-/// workspace, or when `--exclude` is given without a workspace selector.
+/// workspace, when a selector's form cannot be resolved, when `--exclude` is
+/// given without a workspace selector, or when a selected package's target
+/// eligibility cannot be established from Cargo's resolved features.
 pub fn selected_packages<'a>(
     facts: &'a WorkspaceFacts,
     options: &CargoOptions,
@@ -114,10 +125,31 @@ pub fn selected_packages<'a>(
     } else {
         facts.default_members.iter().collect()
     };
-    Ok(candidates
-        .into_iter()
-        .filter(|package| targets::is_checked(package, options))
-        .collect())
+    checked_packages(candidates, options)
+}
+
+/// Keep the packages the target selectors leave work for.
+///
+/// A package whose eligibility the facts cannot establish suppresses the whole
+/// listing, because either answer could contradict what Cargo will do; Cargo
+/// itself still decides the run.
+fn checked_packages<'a>(
+    candidates: Vec<&'a PackageFacts>,
+    options: &CargoOptions,
+) -> Result<Vec<&'a PackageFacts>, SelectionError> {
+    let mut checked = Vec::new();
+    for package in candidates {
+        match targets::is_checked(package, options) {
+            Some(true) => checked.push(package),
+            Some(false) => {}
+            None => {
+                return Err(SelectionError::UnresolvedEligibility {
+                    package: package.name.clone(),
+                });
+            }
+        }
+    }
+    Ok(checked)
 }
 
 /// Render one Cargo-style `Checking` line for a package.
@@ -136,7 +168,7 @@ pub fn selected_packages<'a>(
 ///     version: "0.1.0".to_owned(),
 ///     manifest_path: "/work/app/Cargo.toml".into(),
 ///     targets: Vec::new(),
-///     features: Default::default(),
+///     resolved_features: None,
 /// };
 /// assert_eq!(
 ///     checking_line(&package),

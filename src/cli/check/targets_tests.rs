@@ -1,7 +1,5 @@
 //! Eligibility tests for the coverage listing.
 
-use std::collections::BTreeMap;
-
 use rstest::rstest;
 
 use super::is_checked;
@@ -28,7 +26,7 @@ fn package(targets: &[(&str, &str)]) -> PackageFacts {
                 has_test_harness: true,
             })
             .collect(),
-        features: BTreeMap::new(),
+        resolved_features: None,
     }
 }
 
@@ -130,7 +128,7 @@ fn target_selectors_decide_eligibility(
 ) {
     assert_eq!(
         is_checked(&package, &options),
-        expected,
+        Some(expected),
         "eligibility for {options:?}"
     );
 }
@@ -147,8 +145,9 @@ fn a_disabled_test_harness_does_not_make_a_package_eligible() {
         ..CargoOptions::default()
     };
 
-    assert!(
-        !is_checked(&package, &options),
+    assert_eq!(
+        is_checked(&package, &options),
+        Some(false),
         "a package with no remaining test harness has no work"
     );
 }
@@ -163,59 +162,38 @@ fn missing_target_facts_do_not_hide_coverage(#[case] options: CargoOptions) {
         version: "0.1.0".to_owned(),
         manifest_path: "/work/app/Cargo.toml".into(),
         targets: Vec::new(),
-        features: BTreeMap::new(),
+        resolved_features: None,
     };
 
-    assert!(
+    assert_eq!(
         is_checked(&package, &options),
+        Some(true),
         "unknown targets must not exclude a package, got {options:?}"
     );
 }
 
 /// Required features gate a target exactly as they gate Cargo.
+///
+/// The enabled set is Cargo's resolved answer, so the options' feature flags
+/// are irrelevant here: Cargo already applied them when it resolved the graph.
 #[rstest]
-#[case::disabled(BTreeMap::new(), CargoOptions::default(), false)]
-#[case::named(
-    BTreeMap::from([("cli".to_owned(), Vec::new())]),
-    CargoOptions { features: vec!["cli".to_owned()], ..CargoOptions::default() },
-    true
-)]
-#[case::all_features(
-    BTreeMap::from([("cli".to_owned(), Vec::new())]),
-    CargoOptions { all_features: true, ..CargoOptions::default() },
-    true
-)]
-#[case::default_feature_satisfies(
-    BTreeMap::from([
-        ("default".to_owned(), vec!["cli".to_owned()]),
-        ("cli".to_owned(), Vec::new()),
-    ]),
-    CargoOptions::default(),
-    true
-)]
-#[case::default_feature_disabled(
-    BTreeMap::from([
-        ("default".to_owned(), vec!["cli".to_owned()]),
-        ("cli".to_owned(), Vec::new()),
-    ]),
-    CargoOptions { no_default_features: true, ..CargoOptions::default() },
-    false
-)]
+#[case::disabled(Some(Vec::<String>::new()), Some(false))]
+#[case::enabled(Some(vec!["cli".to_owned()]), Some(true))]
+#[case::unresolved(None, None)]
 fn required_features_gate_a_target(
-    #[case] features: BTreeMap<String, Vec<String>>,
-    #[case] options: CargoOptions,
-    #[case] expected: bool,
+    #[case] resolved: Option<Vec<String>>,
+    #[case] expected: Option<bool>,
 ) {
     let mut package = package(&[("tool", "bin")]);
-    package.features = features;
+    package.resolved_features = resolved;
     if let Some(target) = package.targets.first_mut() {
         target.required_features = vec!["cli".to_owned()];
     }
 
     assert_eq!(
-        is_checked(&package, &options),
+        is_checked(&package, &CargoOptions::default()),
         expected,
-        "a required feature must gate the target: {options:?}"
+        "a required feature must gate the target against Cargo's resolved set"
     );
 }
 
@@ -248,30 +226,7 @@ fn a_named_selector_matches_only_its_own_kind(
 ) {
     assert_eq!(
         is_checked(&package(targets), &options),
-        expected,
+        Some(expected),
         "a named selector must not reach another kind: {options:?}"
-    );
-}
-
-/// A package-qualified feature enables that package's feature.
-#[rstest]
-#[case::own_package(vec!["app/cli"], true)]
-#[case::bare(vec!["cli"], true)]
-#[case::dependency(vec!["other/cli"], false)]
-fn a_package_qualified_feature_is_resolved(#[case] features: Vec<&str>, #[case] expected: bool) {
-    let mut package = package(&[("tool", "bin")]);
-    package.features = BTreeMap::from([("cli".to_owned(), Vec::new())]);
-    if let Some(target) = package.targets.first_mut() {
-        target.required_features = vec!["cli".to_owned()];
-    }
-    let options = CargoOptions {
-        features: features.into_iter().map(str::to_owned).collect(),
-        ..CargoOptions::default()
-    };
-
-    assert_eq!(
-        is_checked(&package, &options),
-        expected,
-        "a qualified feature must name its package: {options:?}"
     );
 }

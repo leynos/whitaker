@@ -11,7 +11,7 @@
 //! workspace — so a divergence between Whitaker's idea of "the default" and
 //! Cargo's is impossible by construction.
 
-use std::{collections::BTreeMap, io};
+use std::io;
 
 use camino::{Utf8Path, Utf8PathBuf};
 use thiserror::Error;
@@ -98,13 +98,15 @@ pub struct PackageFacts {
     /// target information, and the listing then keeps the package rather than
     /// hiding coverage it cannot rule out.
     pub targets: Vec<TargetFacts>,
-    /// The package's feature definitions, as Cargo reports them.
+    /// The features Cargo resolved for this package, when it reports them.
     ///
-    /// A target's `required_features` are satisfied only through this map, so
-    /// the listing resolves them the way Cargo's feature resolution does: the
-    /// `default` feature unless `--no-default-features` is given, the features
-    /// the caller names, and every feature they imply.
-    pub features: BTreeMap<String, Vec<String>>,
+    /// `cargo metadata` answers with a resolved node per package once the
+    /// dependency graph is resolved, and that node lists the features the
+    /// invocation enables, including features unified through dependencies and
+    /// package-qualified selections. The listing uses that answer rather than
+    /// re-implementing feature resolution; `None` means the answer is
+    /// unavailable, and a target with required features is then unresolved.
+    pub resolved_features: Option<Vec<String>>,
 }
 
 impl PackageFacts {
@@ -125,7 +127,7 @@ impl PackageFacts {
     ///     version: "0.1.0".to_owned(),
     ///     manifest_path: "/work/app/Cargo.toml".into(),
     ///     targets: Vec::new(),
-    ///     features: Default::default(),
+    ///     resolved_features: None,
     /// };
     /// assert_eq!(package.directory().as_str(), "/work/app");
     /// ```
@@ -153,7 +155,7 @@ impl PackageFacts {
     ///         required_features: Vec::new(),
     ///         has_test_harness: true,
     ///     }],
-    ///     features: Default::default(),
+    ///     resolved_features: None,
     /// };
     /// assert!(package.has_library());
     /// ```
@@ -244,6 +246,13 @@ pub struct WorkspaceFacts {
 }
 
 /// What the workspace query needs from the caller.
+///
+/// The fields mirror distinct Cargo flags rather than forming a state machine;
+/// each one is independently settable, as on Cargo's own command line.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each field is an independent Cargo flag, not a state transition"
+)]
 #[derive(Debug, Clone, Copy)]
 pub struct WorkspaceQueryRequest<'a> {
     /// The directory the query runs in.
@@ -253,6 +262,21 @@ pub struct WorkspaceQueryRequest<'a> {
     pub current_dir: &'a Utf8Path,
     /// The manifest Cargo should read instead of searching `current_dir`.
     pub manifest_path: Option<&'a Utf8Path>,
+    /// The feature values the caller gave, as written.
+    pub features: &'a [String],
+    /// Whether every feature of every selected package is enabled.
+    pub all_features: bool,
+    /// Whether the default features are disabled.
+    pub no_default_features: bool,
+    /// Whether the query must not use the network.
+    pub offline: bool,
+    /// Whether the query must not update `Cargo.lock`.
+    ///
+    /// The query resolves the dependency graph, so without this it could
+    /// write a lockfile the run itself was told not to touch.
+    pub locked: bool,
+    /// Whether the query must not use the network or update `Cargo.lock`.
+    pub frozen: bool,
 }
 
 /// Why the workspace facts could not be read.
@@ -296,6 +320,12 @@ pub trait WorkspaceQuery {
     /// let facts = services.workspace_facts(&WorkspaceQueryRequest {
     ///     current_dir: Utf8Path::new("."),
     ///     manifest_path: None,
+    ///     features: &[],
+    ///     all_features: false,
+    ///     no_default_features: false,
+    ///     offline: false,
+    ///     locked: false,
+    ///     frozen: false,
     /// })?;
     /// println!("{} packages", facts.members.len());
     /// # Ok::<(), whitaker::ports::PackageQueryError>(())

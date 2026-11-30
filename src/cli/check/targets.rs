@@ -9,9 +9,10 @@
 //!
 //! A package whose facts carry no target information is kept: the listing
 //! exists to expose coverage, and hiding a package on missing data would be the
-//! worse error. Cargo remains the authority for the run itself.
-
-use std::collections::BTreeSet;
+//! worse error. Cargo remains the authority for the run itself. A target whose
+//! required features cannot be matched against Cargo's resolved feature set
+//! leaves the package's answer unknown, and the listing is suppressed rather
+//! than guessed.
 
 use super::{cargo::CargoOptions, glob};
 use crate::ports::{PackageFacts, TargetFacts};
@@ -22,6 +23,10 @@ use crate::ports::{PackageFacts, TargetFacts};
 /// it is skipped here too. Eligibility is decided over the enabled targets
 /// only; the aggregate `--tests` and `--benches` selectors follow Cargo's
 /// per-target harness flags rather than the target kind.
+///
+/// `None` means a target's requirements could not be matched against Cargo's
+/// resolved feature set, so the caller must not claim the package is either
+/// checked or skipped.
 ///
 /// # Examples
 ///
@@ -41,34 +46,57 @@ use crate::ports::{PackageFacts, TargetFacts};
 ///         required_features: Vec::new(),
 ///         has_test_harness: true,
 ///     }],
-///     features: Default::default(),
+///     resolved_features: None,
 /// };
-/// assert!(is_checked(&package, &CargoOptions::default()));
-/// assert!(!is_checked(
-///     &package,
-///     &CargoOptions {
-///         bins: true,
-///         ..CargoOptions::default()
-///     },
-/// ));
+/// assert_eq!(
+///     is_checked(&package, &CargoOptions::default()),
+///     Some(true),
+///     "a library is checked by default",
+/// );
+/// assert_eq!(
+///     is_checked(
+///         &package,
+///         &CargoOptions {
+///             bins: true,
+///             ..CargoOptions::default()
+///         },
+///     ),
+///     Some(false),
+///     "`--bins` does not reach a library target",
+/// );
 /// ```
 #[must_use]
-pub fn is_checked(package: &PackageFacts, options: &CargoOptions) -> bool {
+pub fn is_checked(package: &PackageFacts, options: &CargoOptions) -> Option<bool> {
     if package.targets.is_empty() {
-        return true;
+        return Some(true);
     }
+    let mut unresolved = false;
     let enabled: Vec<&TargetFacts> = package
         .targets
         .iter()
-        .filter(|target| features_enabled(target, package, options))
+        .filter(|target| {
+            features_enabled(target, package).unwrap_or_else(|| {
+                unresolved = true;
+                false
+            })
+        })
         .collect();
-    if options.all_targets {
-        return !enabled.is_empty();
+    let selected = if options.all_targets {
+        !enabled.is_empty()
+    } else if any_selector(options) {
+        selector_matches(&enabled, options)
+    } else {
+        default_selected(&enabled)
+    };
+    if selected {
+        Some(true)
+    } else if unresolved {
+        // A target whose features the model cannot establish may have been
+        // the one the selector reached, so the package's answer is unknown.
+        None
+    } else {
+        Some(false)
     }
-    if any_selector(options) {
-        return selector_matches(&enabled, options);
-    }
-    default_selected(&enabled)
 }
 
 /// Report whether the default selection (library and binary targets) has work.
@@ -78,62 +106,20 @@ fn default_selected(targets: &[&TargetFacts]) -> bool {
         .any(|target| target.is_library() || target.is_binary())
 }
 
-/// Report whether the caller's feature selection enables `target`.
-fn features_enabled(target: &TargetFacts, package: &PackageFacts, options: &CargoOptions) -> bool {
+/// Report whether Cargo's resolved features satisfy `target`'s requirements.
+///
+/// `None` means the metadata carried no resolved feature set for the package,
+/// so the listing cannot decide whether Cargo skips the target.
+fn features_enabled(target: &TargetFacts, package: &PackageFacts) -> Option<bool> {
     if target.required_features.is_empty() {
-        return true;
+        return Some(true);
     }
-    let enabled = enabled_features(package, options);
-    target
-        .required_features
-        .iter()
-        .all(|required| enabled.contains(required))
-}
-
-/// Resolve the features this invocation enables for `package`.
-///
-/// `--all-features` enables every declared feature. Otherwise the `default`
-/// feature is expanded unless `--no-default-features` was given, the features
-/// the caller names are added, and every implied feature is followed.
-fn enabled_features(package: &PackageFacts, options: &CargoOptions) -> BTreeSet<String> {
-    if options.all_features {
-        return package.features.keys().cloned().collect();
-    }
-    let mut pending: Vec<String> = Vec::new();
-    if !options.no_default_features && package.features.contains_key("default") {
-        pending.push("default".to_owned());
-    }
-    pending.extend(
-        options
-            .features
+    package.resolved_features.as_ref().map(|enabled| {
+        target
+            .required_features
             .iter()
-            .flat_map(|list| list.split([',', ' ']))
-            .filter(|name| !name.is_empty())
-            .filter_map(|name| explicit_feature(name, package).map(str::to_owned)),
-    );
-    let mut enabled = BTreeSet::new();
-    while let Some(name) = pending.pop() {
-        if !enabled.insert(name.clone()) {
-            continue;
-        }
-        if let Some(implied) = package.features.get(&name) {
-            pending.extend(implied.iter().cloned());
-        }
-    }
-    enabled
-}
-
-/// Resolve a feature name the caller gave against this package.
-///
-/// Cargo accepts `package/feature` on the command line, so a feature of the
-/// selected package is enabled by either its bare name or a qualifier naming
-/// the package. A qualifier naming a dependency enables that dependency's
-/// feature and cannot satisfy this package's own targets.
-fn explicit_feature<'a>(name: &'a str, package: &PackageFacts) -> Option<&'a str> {
-    match name.split_once('/') {
-        Some((qualifier, feature)) => (qualifier == package.name).then_some(feature),
-        None => Some(name),
-    }
+            .all(|required| enabled.iter().any(|feature| feature == required))
+    })
 }
 
 /// Report whether any target selector was given.

@@ -94,12 +94,7 @@ pub fn write_listing(services: &dyn WorkspaceQuery, request: &mut ListingRequest
         write_notice(stderr, SUFFIX_NOTICE);
         return;
     }
-    let Some(facts) = workspace(
-        services,
-        current_dir,
-        options.manifest_path.as_deref(),
-        &mut **stderr,
-    ) else {
+    let Some(facts) = workspace(services, options, current_dir, &mut **stderr) else {
         return;
     };
     let Some(selected) = selection::selected_packages(&facts, options)
@@ -116,15 +111,27 @@ pub fn write_listing(services: &dyn WorkspaceQuery, request: &mut ListingRequest
 }
 
 /// Read the workspace facts, or note why they are unavailable.
+///
+/// The feature options are part of the query because Cargo's resolved feature
+/// set decides whether a target with `required-features` is built at all, and
+/// therefore whether the listing may name its package. The lockfile and
+/// network modes travel with them so an advisory query cannot update
+/// `Cargo.lock` or fetch what the run was told not to.
 fn workspace(
     services: &dyn WorkspaceQuery,
+    options: &CargoOptions,
     current_dir: &Utf8Path,
-    manifest_path: Option<&Utf8Path>,
     stderr: &mut dyn Write,
 ) -> Option<WorkspaceFacts> {
     match services.workspace_facts(&WorkspaceQueryRequest {
         current_dir,
-        manifest_path,
+        manifest_path: options.manifest_path.as_deref(),
+        features: &options.features,
+        all_features: options.all_features,
+        no_default_features: options.no_default_features,
+        offline: options.offline,
+        locked: options.locked,
+        frozen: options.frozen,
     }) {
         Ok(facts) => Some(facts),
         Err(error) => {
@@ -182,11 +189,12 @@ fn write_notice(stderr: &mut dyn Write, notice: &str) {
 
 /// Report whether the forwarded suffix carries a package or target selector.
 ///
-/// Both change the set the listing names: a package selector changes which
-/// packages Cargo visits, and a target selector changes which of them have
-/// work. Feature selectors do not change the package or target set, so they
-/// leave the listing available. The spellings checked are Cargo's own,
-/// including attached and `=` forms.
+/// All three kinds change the set the listing names: a package selector
+/// changes which packages Cargo visits, a target selector changes which of
+/// them have work, and a feature selector decides whether a target with
+/// `required-features` is built at all. The listing cannot see the suffix, so
+/// it is suppressed rather than shown for the wrong set. The spellings checked
+/// are Cargo's own, including attached and `=` forms.
 fn suffix_selects(suffix: &[OsString]) -> bool {
     suffix.iter().any(|argument| is_selector(argument))
 }

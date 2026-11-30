@@ -20,8 +20,9 @@ use crate::{
 
 /// Forwards legacy lint arguments to cargo-dylint and preserves its status.
 ///
-/// The legacy route keeps its arguments and exit status unchanged. When it
-/// carries `--all`, a notice names the difference from `whitaker check --all`:
+/// The legacy route keeps its arguments and exit status unchanged. When its
+/// own arguments — those before the `--` that introduces driver arguments —
+/// carry `--all`, a notice names the difference from `whitaker check --all`:
 /// here the flag loads every lint library, while in `check` it is Cargo's
 /// workspace alias. `-q` suppresses the notice like every other Whitaker
 /// diagnostic.
@@ -79,9 +80,15 @@ pub(super) fn print_cli_error(error: &CliError, stderr: &mut dyn Write) -> Outco
 }
 
 /// Report whether the forwarded arguments contain the `--all` spelling.
+///
+/// Only the arguments before the first `--` are Dylint's own; everything after
+/// it belongs to the lint driver, where `--all` means whatever that driver
+/// says it means and not Cargo's workspace alias.
 fn forwards_all(arguments: &[OsString]) -> bool {
+    let is_separator = |argument: &OsString| argument == OsStr::new("--");
     arguments
         .iter()
+        .take_while(|argument| !is_separator(argument))
         .any(|argument| argument == OsStr::new("--all"))
 }
 
@@ -122,10 +129,11 @@ mod tests {
         );
     }
 
-    /// Recognize only the exact `--all` spelling.
+    /// Recognize only the exact `--all` spelling on Dylint's side.
     #[rstest]
     #[case::all(&["--all"], true)]
-    #[case::after_separator(&["--", "--all"], true)]
+    #[case::before_separator(&["--all", "--", "--all"], true)]
+    #[case::after_separator(&["--", "--all"], false)]
     #[case::all_targets(&["--all-targets"], false)]
     #[case::all_features(&["--all-features"], false)]
     #[case::none(&[], false)]

@@ -208,7 +208,7 @@ mod tests {
             version: "0.1.0".to_owned(),
             manifest_path: format!("/work/app/{name}/Cargo.toml").into(),
             targets: Vec::new(),
-            features: std::collections::BTreeMap::default(),
+            resolved_features: None,
         }
     }
 

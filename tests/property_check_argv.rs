@@ -431,3 +431,49 @@ fn native_selectors_precede_the_forwarded_suffix() {
         "Whitaker's prefix must still own the first separator"
     );
 }
+
+/// Put a manifest among Whitaker's options, even when the suffix splits back.
+///
+/// This is the whole vector at its most awkward: a manifest option joins the
+/// fixed prefix, native selectors follow the separator, and the user's own
+/// arguments include another `--`. Only the first separator is Whitaker's; the
+/// manifest option must still precede it, because Dylint reads it before it
+/// forwards anything to Cargo.
+#[test]
+fn a_manifest_option_precedes_the_separator_with_an_inner_one_in_the_suffix() {
+    let options = CargoOptions {
+        manifest_path: Some("app/Cargo.toml".into()),
+        packages: vec!["member_a".to_owned()],
+        features: vec!["cli".to_owned()],
+        ..CargoOptions::default()
+    };
+    let forwarded: Vec<OsString> = ["-p", "--", "-q"].map(OsString::from).to_vec();
+
+    let assembled = assemble_dylint_args(&options, &forwarded);
+
+    assert_eq!(
+        assembled,
+        [
+            "--lib=whitaker_suite",
+            "--no-metadata",
+            "--manifest-path=app/Cargo.toml",
+            "--",
+            "-p",
+            "member_a",
+            "--features",
+            "cli",
+            "-p",
+            "--",
+            "-q",
+        ],
+        "the manifest must stay on Dylint's side and the suffix must survive intact"
+    );
+    let first_separator = assembled
+        .iter()
+        .position(|argument| argument == "--")
+        .expect("the assembled vector holds a separator");
+    assert_eq!(
+        first_separator, 3,
+        "the manifest option must not move the first separator"
+    );
+}
