@@ -25,22 +25,27 @@ class _Verdict:
     local: str
     upstream: str
     status: int
-    annotation: str | None
+    annotations: tuple[str, ...]
 
 
 @pytest.mark.parametrize(
     "case",
     [
         pytest.param(
-            _Verdict("nightly-2031-01-01", "nightly-2031-01-01", 0, None),
+            _Verdict("nightly-2031-01-01", "nightly-2031-01-01", 0, ()),
             id="gap-zero",
         ),
         pytest.param(
-            _Verdict("nightly-2031-01-01", "nightly-2031-02-15", 0, "::warning::"),
+            _Verdict("nightly-2031-01-01", "nightly-2031-02-15", 0, ("::warning::",)),
             id="warn-45",
         ),
         pytest.param(
-            _Verdict("nightly-2031-01-01", "nightly-2031-03-03", 1, "::error::"),
+            _Verdict(
+                "nightly-2031-01-01",
+                "nightly-2031-03-03",
+                1,
+                ("::warning::", "::error::"),
+            ),
             id="fail-61",
         ),
     ],
@@ -48,7 +53,7 @@ class _Verdict:
 def test_the_script_reports_the_verdict_it_earns(
     tmp_path: Path, case: _Verdict
 ) -> None:
-    """A real run prints the summary and annotation a workflow reads."""
+    """A real run prints the summary and annotations a workflow reads."""
     toolchain = write_toolchain(tmp_path / "rust-toolchain.toml", case.local)
     with serve(document(case.upstream)) as url:
         result = run_script("--toolchain", str(toolchain), "--clippy-url", url)
@@ -56,11 +61,11 @@ def test_the_script_reports_the_verdict_it_earns(
     assert result.returncode == case.status, (result.stdout, result.stderr)
     assert case.local in output, output
     assert case.upstream in output, output
-    if case.annotation is None:
+    if not case.annotations:
         assert "::warning::" not in output, output
         assert "::error::" not in output, output
-    else:
-        assert case.annotation in output, output
+    for annotation in case.annotations:
+        assert annotation in output, output
 
 
 def test_a_failing_gap_states_the_limits_of_the_signal(tmp_path: Path) -> None:
@@ -70,6 +75,8 @@ def test_a_failing_gap_states_the_limits_of_the_signal(tmp_path: Path) -> None:
         result = run_script("--toolchain", str(toolchain), "--clippy-url", url)
     output = result.stdout
     assert result.returncode == 1, (result.stdout, result.stderr)
+    assert "::warning::" in output, output
+    assert "::error::" in output, output
     assert "lag only" in output, output
     assert "does not prove a move is safe" in output, output
     assert "#561" in output, output

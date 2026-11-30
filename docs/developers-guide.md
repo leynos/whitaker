@@ -3522,10 +3522,11 @@ The workflow runs weekly and on `workflow_dispatch`, on a GitHub-hosted runner
 with no Rust toolchain and no build. It reads Clippy's `rust-toolchain.toml`
 from `main` with one bounded raw request, reads Whitaker's own file the same
 way, and compares the two dates. It warns from `WARNING_THRESHOLD_DAYS` (45)
-and fails above `FAILURE_THRESHOLD_DAYS` (60); both are named constants in
-`scripts/check_clippy_nightly_gap.py`, alongside the request timeout and the
-response byte limit. Neither channel is restated in the script, so a pin change
-is read from the two files rather than from the check.
+and fails above `FAILURE_THRESHOLD_DAYS` (60); a failing gap carries both
+annotations, because the warning marks 45 days or more. Both thresholds are
+named constants in `scripts/check_clippy_nightly_gap.py`, alongside the request
+timeout and the response byte limit. Neither channel is restated in the script,
+so a pin change is read from the two files rather than from the check.
 
 The monitor stays out of the pull-request lane. The gap is already wider than
 the failure threshold, so a PR-blocking check would redden every pull request

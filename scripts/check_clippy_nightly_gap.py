@@ -126,11 +126,6 @@ class Severity(enum.Enum):
     FAILURE = "failure"
 
 
-#: The workflow command each annotated severity emits. A failing gap is an
-#: error to GitHub even though the severity's own name is "failure".
-_ANNOTATION_COMMAND = {Severity.WARNING: "warning", Severity.FAILURE: "error"}
-
-
 @dataclasses.dataclass(frozen=True)
 class Channel:
     """A dated nightly channel and the calendar date it names."""
@@ -314,19 +309,21 @@ def _summary(assessment: Assessment) -> str:
     )
 
 
-def _notice(assessment: Assessment) -> str:
-    """Explain the annotation a warning or failure earns."""
-    summary = _summary(assessment)
-    if assessment.severity is Severity.WARNING:
-        return (
-            f"{summary} This reaches the {WARNING_THRESHOLD_DAYS}-day warning "
-            "threshold, so the gap is worth planning to close."
-        )
+def _warning_notice(assessment: Assessment) -> str:
+    """Explain the early-notice annotation a gap of 45 days or more earns."""
     return (
-        f"{summary} This is above the {FAILURE_THRESHOLD_DAYS}-day failure "
-        "threshold. The gap measures lag only; it does not prove a move is "
-        "safe. Follow the coordinated toolchain runbook and the installer "
-        "rollout in #561."
+        f"{_summary(assessment)} This reaches the {WARNING_THRESHOLD_DAYS}-day "
+        "warning threshold, so the gap is worth planning to close."
+    )
+
+
+def _failure_notice(assessment: Assessment) -> str:
+    """Explain the failure annotation a gap above 60 days earns."""
+    return (
+        f"{_summary(assessment)} This is above the {FAILURE_THRESHOLD_DAYS}-day "
+        "failure threshold. The gap measures lag only; it does not prove a "
+        "move is safe. Follow the coordinated toolchain runbook and the "
+        "installer rollout in #561."
     )
 
 
@@ -453,9 +450,15 @@ def main(
     print(_summary(assessment))
     if assessment.severity is Severity.OK:
         return 0
-    command = _ANNOTATION_COMMAND[assessment.severity]
-    print(f"::{command}::{_escape_annotation(_notice(assessment))}")
-    return 1 if assessment.severity is Severity.FAILURE else 0
+    # The issue asks for early notice at 45 days or more, so a failing gap
+    # carries the warning as well as the error.
+    warning = _warning_notice(assessment)
+    print(f"::warning::{_escape_annotation(warning)}")
+    if assessment.severity is Severity.WARNING:
+        return 0
+    failure = _failure_notice(assessment)
+    print(f"::error::{_escape_annotation(failure)}")
+    return 1
 
 
 if __name__ == "__main__":
