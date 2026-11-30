@@ -472,6 +472,16 @@ jobs:
 
   publish:
     if: always()
+    # Every writer of the `rolling` release shares one stable group, so two
+    # publishes never interleave their inventory, uploads, manifest reads and
+    # clean-up; an interleaving can delete an archive a newer manifest names.
+    # The group does not cancel in progress: a cancelled run would abandon its
+    # upload part-way. A newer pending run replaces an older pending one, and
+    # GitHub does not promise to start runs in trigger order, so the job makes
+    # no commit-order promise either.
+    concurrency:
+      group: rolling-release-publish
+      cancel-in-progress: false
     needs:
       - dependency-manifest-changes
       - clippy-snapshot
