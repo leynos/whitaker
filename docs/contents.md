@@ -199,18 +199,18 @@ compatibility entry points. Local ADR filenames follow
   records why the AST pass reclassifies `WHK001` results like `WHK002` results,
   the exact cosine arithmetic and classification tables, the measured Type-3
   feature, and the follow-up that makes Type-1 acceptance exact.
-- [Architectural decision record (ADR) 0024: a pre-expansion pass for
-  `missing_docs_in_test_functions`](adrs/adr-0024-pre-expansion-pass-for-missing-docs-in-test-functions.md)
-  records the pre-expansion pass shape, the compiler-free candidate-selection
-  kernel, the balanced container stack, the documentation rule, the interim
-  path gate, the experimental registration under ADR 0014, and the
-  soft-deprecation exit plan.
 - [Architectural decision record (ADR) 0022: policy and adapter boundaries for
   the Clippy
   snapshot](adrs/adr-0022-policy-and-adapter-boundaries-for-the-clippy-snapshot.md)
   separates the snapshot acceptance rules from the Git, filesystem, and
   operational adapters, and names the ports each orchestration step observes
   through.
+- [Architectural decision record (ADR) 0024: a pre-expansion pass for
+  `missing_docs_in_test_functions`](adrs/adr-0024-pre-expansion-pass-for-missing-docs-in-test-functions.md)
+  records the pre-expansion pass shape, the compiler-free candidate-selection
+  kernel, the balanced container stack, the documentation rule, the interim
+  path gate, the experimental registration under ADR 0014, and the
+  soft-deprecation exit plan.
 
 ## Requests for comments
 
