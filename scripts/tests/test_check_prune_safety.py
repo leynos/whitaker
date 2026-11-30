@@ -161,17 +161,37 @@ def test_failed_guard_exits_non_zero_as_a_process(
     assert (safe.returncode, unsafe.returncode) == (0, 1)
 
 
-def test_missing_tar_at_process_start_is_an_error(
-    repository: Path, tmp_path: Path
-) -> None:
-    """With no ``tar`` on PATH the process exits 2 rather than raising."""
-    _publish(tmp_path / "dist", [*OLD_CRATES, "whitaker_suite"])
-    git = shutil.which("git")
-    assert git is not None
+def _system_tool(tool: str) -> Path:
+    """Resolve a host tool, preferring the system copy over session wrappers.
+
+    The test builds a minimal ``PATH`` on purpose, so the tool it links must
+    not itself need one. An agent session may put a wrapper ahead of the system
+    binary on the inherited ``PATH``; a wrapper with an ``/usr/bin/env``
+    shebang fails inside the minimal environment this test constructs.
+    """
+    for directory in (Path("/usr/bin"), Path("/bin")):
+        candidate = directory / tool
+        if candidate.is_file():
+            return candidate
+    resolved = shutil.which(tool)
+    assert resolved is not None, f"{tool} must be installed for this test"
+    return Path(resolved)
+
+
+def _tool_dir(tmp_path: Path, *tools: str) -> Path:
+    """Create a directory holding symlinks to exactly ``tools``."""
     bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "git").symlink_to(git)
-    result = subprocess.run(
+    bin_dir.mkdir(exist_ok=True)
+    for tool in tools:
+        (bin_dir / tool).symlink_to(_system_tool(tool))
+    return bin_dir
+
+
+def _run_process(
+    repository: Path, directory: Path, *, path: Path, extra: list[str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run the checker as a process with only ``path`` for tool lookup."""
+    return subprocess.run(
         [
             sys.executable,
             str(SCRIPTS / "check_prune_safety.py"),
@@ -179,15 +199,74 @@ def test_missing_tar_at_process_start_is_an_error(
             "v0.0.1",
             "--repository",
             str(repository),
-            str(tmp_path / "dist"),
+            *(extra or []),
+            str(directory),
         ],
-        env={"PATH": str(bin_dir)},
+        env={"PATH": str(path)},
         capture_output=True,
         text=True,
         check=False,
     )
+
+
+def test_missing_tar_at_process_start_is_an_error(
+    repository: Path, tmp_path: Path
+) -> None:
+    """With no ``tar`` on PATH the process exits 2 rather than raising."""
+    _publish(tmp_path / "dist", [*OLD_CRATES, "whitaker_suite"])
+    result = _run_process(
+        repository, tmp_path / "dist", path=_tool_dir(tmp_path, "git")
+    )
     assert result.returncode == 2
     assert "tar" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_missing_git_at_process_start_is_an_error(
+    repository: Path, tmp_path: Path
+) -> None:
+    """With no ``git`` on PATH the process exits 2 rather than raising."""
+    _publish(tmp_path / "dist", [*OLD_CRATES, "whitaker_suite"])
+    result = _run_process(
+        repository, tmp_path / "dist", path=_tool_dir(tmp_path, "tar")
+    )
+    assert result.returncode == 2
+    assert "git" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_invalid_utf8_in_the_snapshot_table_is_an_error(
+    repository: Path, tmp_path: Path
+) -> None:
+    """A non-UTF-8 table exits 2 naming the table, not a traceback."""
+    _publish(tmp_path / "dist", [*OLD_CRATES, "whitaker_suite"])
+    table = tmp_path / "clippy-snapshots.tsv"
+    table.write_bytes(b"# header\n0.0.1 abc 6.3.0 night\xffly\n")
+    result = _run_process(
+        repository,
+        tmp_path / "dist",
+        path=_tool_dir(tmp_path, "git", "tar", "zstd"),
+        extra=["--snapshots-tsv", str(table)],
+    )
+    assert result.returncode == 2
+    assert str(table) in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_invalid_utf8_in_tar_output_is_an_error(
+    repository: Path, tmp_path: Path
+) -> None:
+    """A tool writing a non-UTF-8 byte exits 2 rather than raising."""
+    _publish(tmp_path / "dist", [*OLD_CRATES, "whitaker_suite"])
+    bin_dir = _tool_dir(tmp_path, "git")
+    fake_tar = bin_dir / "tar"
+    fake_tar.write_text("#!/bin/sh\nprintf '\\377\\376'\nexit 0\n")
+    fake_tar.chmod(0o755)
+    result = _run_process(repository, tmp_path / "dist", path=bin_dir)
+    assert result.returncode == 2
+    assert "tar" in result.stderr
+    assert "UTF-8" in result.stderr
+    assert "Traceback" not in result.stderr
 
 
 def test_archive_without_its_manifest_fails(

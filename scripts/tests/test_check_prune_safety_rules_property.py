@@ -14,13 +14,8 @@ from prune_safety_support import rules
 
 CRATE = st.from_regex(r"[A-Za-z0-9_-]+", fullmatch=True)
 ENTRY = st.from_regex(r"[A-Za-z0-9_.@-]+", fullmatch=True)
-TARGET = st.sampled_from(
-    [
-        "x86_64-unknown-linux-gnu",
-        "aarch64-apple-darwin",
-        "x86_64-pc-windows-msvc",
-    ]
-)
+TARGET = st.sampled_from(list(rules.SUPPORTED_TARGETS))
+HOST_TRIPLE = st.sampled_from(list(rules.SUPPORTED_TARGETS))
 TOOLCHAIN = st.sampled_from(["stable", "1.88.0", "nightly-2026-05-28"])
 SHA = st.from_regex(r"[0-9a-f]{7,40}", fullmatch=True)
 
@@ -40,6 +35,24 @@ def test_names_without_the_targets_affixes_survive_whole(
     prefix, extension = rules.library_affixes(target)
     if not (entry.startswith(prefix) and entry.endswith(extension)):
         assert rules.crate_of_entry(entry, target) == entry
+
+
+@given(
+    crate=CRATE,
+    producer=TARGET,
+    consumer=TARGET,
+)
+def test_a_name_is_canonical_only_for_the_target_that_produces_it(
+    crate: str, producer: str, consumer: str
+) -> None:
+    """Another target's canonical name is not canonical for this one."""
+    if rules.library_affixes(producer) == rules.library_affixes(consumer):
+        return
+    prefix, extension = rules.library_affixes(producer)
+    name = f"{prefix}{crate}{extension}"
+    assert rules.canonical_crate(name, consumer) is None, (
+        f"{name} was accepted for {consumer}, which does not produce it"
+    )
 
 
 @given(entries=st.lists(CRATE, max_size=10), known=st.lists(CRATE, max_size=10))
@@ -69,3 +82,15 @@ def test_archive_names_round_trip(sha: str, toolchain: str, target: str) -> None
         "toolchain": toolchain,
         "target": target,
     }
+
+
+@given(sha=SHA, host=HOST_TRIPLE, target=TARGET)
+def test_host_qualified_toolchains_round_trip_against_any_target(
+    sha: str, host: str, target: str
+) -> None:
+    """The archive target is the last triple, never the host inside the pin."""
+    toolchain = f"nightly-2026-05-28-{host}"
+    name = f"whitaker-lints-{sha}-{toolchain}-{target}.tar.zst"
+    parts = rules.parse_archive_name(name)
+    assert parts["toolchain"] == toolchain
+    assert parts["target"] == target

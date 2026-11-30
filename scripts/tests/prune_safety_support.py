@@ -40,28 +40,44 @@ def _publish(
     libraries: list[str],
     manifest: list[str] | None = None,
     toolchain: str = "nightly-2026-05-28",
+    target: str = TARGET,
+    archive_name: str | None = None,
+    members: list[str] | None = None,
 ) -> None:
-    """Write an archive holding ``libraries`` and its sidecar manifest."""
+    """Write an archive holding ``libraries`` and its sidecar manifest.
+
+    ``members`` overrides the staged library file names for tests about names
+    the target cannot produce; the manifest defaults to the same names.
+    """
     directory.mkdir(exist_ok=True)
+    prefix, extension = rules.library_affixes(target)
     staging = directory / "staging"
     staging.mkdir()
-    for crate in libraries:
-        (staging / f"lib{crate}.so").write_bytes(b"x")
+    names = (
+        members
+        if members is not None
+        else [f"{prefix}{crate}{extension}" for crate in libraries]
+    )
+    for name in names:
+        (staging / name).write_bytes(b"x")
+    archive = directory / (
+        archive_name or f"whitaker-lints-abc1234-{toolchain}-{target}.tar.zst"
+    )
     subprocess.run(
-        ["tar", "--zstd", "-cf", str(directory / ARCHIVE), "-C", str(staging), "."],
+        ["tar", "--zstd", "-cf", str(archive), "-C", str(staging), "."],
         check=True,
     )
-    for crate in libraries:
-        (staging / f"lib{crate}.so").unlink()
+    for name in names:
+        (staging / name).unlink()
     staging.rmdir()
-    files = [f"lib{crate}.so" for crate in libraries] if manifest is None else manifest
-    (directory / f"manifest-{TARGET}.json").write_text(
+    files = names if manifest is None else manifest
+    (directory / f"manifest-{target}.json").write_text(
         json.dumps(
             {
                 "files": files,
                 "toolchain": toolchain,
                 "git_sha": "abc1234",
-                "target": TARGET,
+                "target": target,
             }
         ),
         encoding="utf-8",

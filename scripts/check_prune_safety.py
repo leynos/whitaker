@@ -39,6 +39,7 @@ from pathlib import Path
 from prune_safety_rules import (
     PruneSafetyError,
     SUITE_CRATE,
+    canonical_crate,
     parse_archive_name,
     parse_lint_crates,
     surviving_crates,
@@ -48,13 +49,31 @@ RESOLUTION_PATH = "installer/src/resolution.rs"
 
 
 def _run(argv: list[str]) -> subprocess.CompletedProcess[str]:
-    """Run a fixed argv without a shell; a missing tool is a checker error."""
+    """Run a fixed argv without a shell; a missing tool is a checker error.
+
+    Output is captured as bytes and decoded here rather than by
+    ``subprocess.run``. A tool that writes a non-UTF-8 byte must fail as a
+    checker error with status 2, not raise ``UnicodeDecodeError`` out of the
+    call and print a traceback. Stderr is decoded with replacement because it
+    only feeds diagnostics; a successful call's stdout is part of the contract
+    and must be valid UTF-8.
+    """
     try:
-        return subprocess.run(  # noqa: S603 - fixed argv, no shell
-            argv, capture_output=True, text=True, check=False
+        completed = subprocess.run(  # noqa: S603 - fixed argv, no shell
+            argv, capture_output=True, check=False
         )
     except OSError as error:
         raise PruneSafetyError(f"cannot run {argv[0]}: {error}") from error
+    stderr = completed.stderr.decode("utf-8", errors="replace")
+    if completed.returncode != 0:
+        return subprocess.CompletedProcess(argv, completed.returncode, "", stderr)
+    try:
+        stdout = completed.stdout.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise PruneSafetyError(
+            f"{argv[0]} wrote output that is not UTF-8: {error}"
+        ) from error
+    return subprocess.CompletedProcess(argv, completed.returncode, stdout, stderr)
 
 
 def installer_lint_crates(tag: str, repository: Path) -> list[str]:
@@ -90,10 +109,29 @@ def manifest_files(manifest: Path) -> list[str]:
 
 
 def check_archive(archive: Path, known: Sequence[str]) -> list[str]:
-    """Return the problems with one archive, empty when it is safe."""
+    """Return the problems with one archive, empty when it is safe.
+
+    Members that are not library names the target can produce (wrong prefix
+    or extension for that target, extra dots, an ``@toolchain`` suffix, a
+    stray file) are reported as problems in their own right. They are
+    excluded from the prune simulation so a non-canonical name is never
+    mistaken for a known crate or for the suite.
+    """
     problems: list[str] = []
     target = parse_archive_name(archive.name)["target"]
-    left = surviving_crates(archive_entries(archive), known, target)
+    entries = archive_entries(archive)
+    canonical = [
+        entry for entry in entries if canonical_crate(entry, target) is not None
+    ]
+    non_canonical = [
+        entry for entry in entries if canonical_crate(entry, target) is None
+    ]
+    problems.extend(
+        f"{archive.name}: member {entry!r} is not a canonical library name for "
+        f"target {target!r}; the installer never stages or prunes it"
+        for entry in non_canonical
+    )
+    left = surviving_crates(canonical, known, target)
     if left != [SUITE_CRATE]:
         problems.append(
             f"{archive.name}: after the oldest installer's prune, {left} would remain "
@@ -158,7 +196,7 @@ def snapshot_toolchain(tsv: Path, version: str) -> str:
     """
     try:
         lines = tsv.read_text(encoding="utf-8").splitlines()
-    except OSError as error:
+    except (OSError, UnicodeDecodeError) as error:
         raise PruneSafetyError(f"cannot read {tsv}: {error}") from error
     rows = [line.split() for line in lines if not line.startswith("#")]
     toolchains = {row[0]: row[3] for row in rows if len(row) >= 4}
@@ -195,7 +233,10 @@ def check_toolchain(directory: Path, expected: str) -> list[str]:
 def sidecar_manifest(archive: Path) -> Path:
     """Return the manifest path that pairs with ``archive``.
 
-    >>> name = "whitaker-lints-abc-nightly-2026-05-28-x86_64-unknown-linux-gnu.tar.zst"
+    >>> name = (
+    ...     "whitaker-lints-abc1234-nightly-2026-05-28"
+    ...     "-x86_64-unknown-linux-gnu.tar.zst"
+    ... )
     >>> sidecar_manifest(Path("d") / name).name
     'manifest-x86_64-unknown-linux-gnu.json'
     """
