@@ -3981,6 +3981,28 @@ Use `make workflow-test-deps` to create or refresh that environment, and
 `make workflow-test` to run the opt-in `act` plus `pytest` workflow smoke tests
 against it.
 
+The opt-in suite also rehearses the rolling-release guard and publisher under
+`act`. The rehearsal builds a single-job workflow from the real publish steps'
+`name`, `if`, `env` and `run`, stages a synthetic installer tag in a local bare
+origin, and installs a fail-closed `gh` fake through `$GITHUB_PATH`. It asserts
+that a failing guard skips the publisher and logs no release mutation, that a
+safe archive publishes, and that a publisher condition prefixed with
+`always() &&` (a mutation control) does mutate after the same guard failure.
+The mutation control is what proves the no-mutation assertion can fail.
+
+The guard and publisher guarantees are described in the
+[publishing guide](publishing.md#rolling-release-publication): the guard runs
+before any upload and exits non-zero on a target-grammar, prune, manifest or
+toolchain problem; the publisher fails closed when an expected manifest is
+missing from its download; the publish job serializes writers of `rolling`; a
+failure after uploading new asset names leaves them for the next successful
+publish to reconcile; and a failed replacement can leave the replaced asset
+absent until a later publish uploads it again. Run the rehearsal with:
+
+```sh
+ACT_WORKFLOW_TESTS=1 make workflow-test
+```
+
 ### Worked example: adding another packaging binary
 
 When adding a new internal helper binary, make all of the following changes in

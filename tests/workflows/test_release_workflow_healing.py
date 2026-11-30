@@ -31,7 +31,7 @@ from tests.workflows.rolling_release_workflow_test_support import (
     _get_job_dict,
     _load_workflow_mapping,
 )
-from tests.workflows.workflow_test_helpers import REPO_ROOT, WORKFLOW_PATH
+from tests.workflows.workflow_paths import REPO_ROOT, WORKFLOW_PATH
 
 RELEASE_WORKFLOW_PATH = REPO_ROOT / ".github/workflows/release.yml"
 

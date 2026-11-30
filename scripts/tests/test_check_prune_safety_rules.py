@@ -13,6 +13,7 @@ import pytest
 from prune_safety_support import (
     OLD_CRATES,
     TARGET,
+    ArchiveSpec,
     _check,
     _check_snapshots,
     _publish,
@@ -147,3 +148,132 @@ def test_archive_name_must_match_its_manifest(
     data[field] = value
     manifest.write_text(json.dumps(data), encoding="utf-8")
     assert _check(repository, tmp_path / "dist") == 1
+
+
+@pytest.mark.parametrize(
+    ("name", "toolchain", "target"),
+    [
+        pytest.param(
+            "whitaker-lints-abc1234-nightly-2026-05-28-x86_64-apple-darwin.tar.zst",
+            "nightly-2026-05-28",
+            "x86_64-apple-darwin",
+            id="qualified-none",
+        ),
+        pytest.param(
+            "whitaker-lints-abc1234-nightly-2026-05-28-x86_64-unknown-linux-gnu"
+            "-aarch64-apple-darwin.tar.zst",
+            "nightly-2026-05-28-x86_64-unknown-linux-gnu",
+            "aarch64-apple-darwin",
+            id="host-qualified-cross-target",
+        ),
+        pytest.param(
+            "whitaker-lints-abc1234-1.88.0-x86_64-apple-darwin.tar.zst",
+            "1.88.0",
+            "x86_64-apple-darwin",
+            id="version-toolchain",
+        ),
+        pytest.param(
+            "whitaker-lints-abc1234-stable-aarch64-unknown-linux-gnu.tar.zst",
+            "stable",
+            "aarch64-unknown-linux-gnu",
+            id="stable-toolchain",
+        ),
+    ],
+)
+def test_archive_names_split_off_the_archive_target_not_a_host_triple(
+    name: str, toolchain: str, target: str
+) -> None:
+    """A host triple inside the toolchain must not become the archive target."""
+    parts = rules.parse_archive_name(name)
+    assert (parts["toolchain"], parts["target"]) == (toolchain, target)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param(
+            "whitaker-lints-abc1234-nightly-2026-05-28-i686-unknown-linux-gnu.tar.zst",
+            id="unsupported-target",
+        ),
+        pytest.param(
+            "whitaker-lints-abc123-nightly-2026-05-28-x86_64-apple-darwin.tar.zst",
+            id="sha-too-short",
+        ),
+        pytest.param(
+            "whitaker-lints-"
+            + "a" * 41
+            + "-nightly-2026-05-28-x86_64-apple-darwin.tar.zst",
+            id="sha-too-long",
+        ),
+        pytest.param(
+            "whitaker-lints-ABC1234-nightly-2026-05-28-x86_64-apple-darwin.tar.zst",
+            id="uppercase-sha",
+        ),
+        pytest.param(
+            "whitaker-lints-abc1234-nightly/2026-x86_64-apple-darwin.tar.zst",
+            id="toolchain-slash",
+        ),
+        pytest.param(
+            "whitaker-lints-abc1234-nightly-2026-05-28.tar.zst",
+            id="no-target",
+        ),
+    ],
+)
+def test_non_producer_archive_names_are_refused(name: str) -> None:
+    """The guard accepts exactly the grammar the producer emits."""
+    with pytest.raises(rules.PruneSafetyError, match="target must be one of"):
+        rules.parse_archive_name(name)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(
+            ("x86_64-unknown-linux-gnu", ["whitaker_suite.so", "alpha.so"]),
+            id="linux-missing-lib-prefix",
+        ),
+        pytest.param(
+            ("x86_64-unknown-linux-gnu", ["libwhitaker_suite.dylib", "libalpha.dylib"]),
+            id="linux-dylib-extension",
+        ),
+        pytest.param(
+            ("x86_64-pc-windows-msvc", ["whitaker_suite.so", "alpha.so"]),
+            id="windows-so-extension",
+        ),
+        pytest.param(
+            ("aarch64-apple-darwin", ["libwhitaker_suite.so", "libalpha.so"]),
+            id="darwin-so-extension",
+        ),
+    ],
+)
+def test_members_with_another_targets_affixes_are_reported(
+    repository: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    case: tuple[str, list[str]],
+) -> None:
+    """Target-specific names are checked against the archive's own target."""
+    target, members = case
+    _publish(
+        tmp_path / "dist",
+        [],
+        spec=ArchiveSpec(target=target, members=tuple(members)),
+    )
+    status = _check(repository, tmp_path / "dist")
+    assert status == 1
+    err = capsys.readouterr().err
+    assert "not a canonical library name for target" in err
+    assert target in err
+
+
+def test_a_cross_target_archive_passes_with_its_own_affixes(
+    repository: Path, tmp_path: Path
+) -> None:
+    """A Darwin archive with Darwin names is safe even on a Linux runner."""
+    target = "aarch64-apple-darwin"
+    _publish(
+        tmp_path / "dist",
+        [*OLD_CRATES, "whitaker_suite"],
+        spec=ArchiveSpec(target=target),
+    )
+    assert _check(repository, tmp_path / "dist") == 0

@@ -10,6 +10,7 @@ import importlib.util
 import json
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -35,33 +36,58 @@ TARGET = "x86_64-unknown-linux-gnu"
 ARCHIVE = f"whitaker-lints-abc1234-nightly-2026-05-28-{TARGET}.tar.zst"
 
 
+@dataclass(frozen=True)
+class ArchiveSpec:
+    """The target-specific parts of a staged archive fixture.
+
+    ``members`` overrides the staged library file names for tests about names
+    the target cannot produce; the manifest defaults to the same names.
+    """
+
+    toolchain: str = "nightly-2026-05-28"
+    target: str = TARGET
+    name: str | None = None
+    members: tuple[str, ...] | None = None
+
+
 def _publish(
     directory: Path,
     libraries: list[str],
     manifest: list[str] | None = None,
-    toolchain: str = "nightly-2026-05-28",
+    spec: ArchiveSpec | None = None,
 ) -> None:
     """Write an archive holding ``libraries`` and its sidecar manifest."""
+    chosen = spec or ArchiveSpec()
     directory.mkdir(exist_ok=True)
+    prefix, extension = rules.library_affixes(chosen.target)
     staging = directory / "staging"
     staging.mkdir()
-    for crate in libraries:
-        (staging / f"lib{crate}.so").write_bytes(b"x")
+    names = (
+        list(chosen.members)
+        if chosen.members is not None
+        else [f"{prefix}{crate}{extension}" for crate in libraries]
+    )
+    for name in names:
+        (staging / name).write_bytes(b"x")
+    archive = directory / (
+        chosen.name
+        or f"whitaker-lints-abc1234-{chosen.toolchain}-{chosen.target}.tar.zst"
+    )
     subprocess.run(
-        ["tar", "--zstd", "-cf", str(directory / ARCHIVE), "-C", str(staging), "."],
+        ["tar", "--zstd", "-cf", str(archive), "-C", str(staging), "."],
         check=True,
     )
-    for crate in libraries:
-        (staging / f"lib{crate}.so").unlink()
+    for name in names:
+        (staging / name).unlink()
     staging.rmdir()
-    files = [f"lib{crate}.so" for crate in libraries] if manifest is None else manifest
-    (directory / f"manifest-{TARGET}.json").write_text(
+    files = names if manifest is None else manifest
+    (directory / f"manifest-{chosen.target}.json").write_text(
         json.dumps(
             {
                 "files": files,
-                "toolchain": toolchain,
+                "toolchain": chosen.toolchain,
                 "git_sha": "abc1234",
-                "target": TARGET,
+                "target": chosen.target,
             }
         ),
         encoding="utf-8",

@@ -15,6 +15,18 @@ from collections.abc import Sequence
 SUITE_CRATE = "whitaker_suite"
 DEFAULT_TARGET = "x86_64-unknown-linux-gnu"
 
+#: The targets the producer accepts, copied from
+#: ``installer/src/artefact/target.rs``. The archive grammar is anchored on
+#: this list: an unanchored triple pattern accepts a target-shaped prefix of a
+#: host-qualified toolchain, and the installer never stages such a name.
+SUPPORTED_TARGETS = (
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+)
+
 
 class PruneSafetyError(Exception):
     """Represent a failure to establish or check the prune contract."""
@@ -58,25 +70,39 @@ def parse_lint_crates(source: str) -> list[str]:
     return crates
 
 
+_TARGET_ALTERNATION = "|".join(re.escape(target) for target in SUPPORTED_TARGETS)
 _ARCHIVE_NAME = re.compile(
-    r"^whitaker-lints-(?P<sha>[0-9a-f]+)-(?P<toolchain>.+?)-"
-    r"(?P<target>(?:x86_64|aarch64|i686|armv7)-[A-Za-z0-9_.-]+)\.tar\.zst$"
+    r"^whitaker-lints-(?P<sha>[0-9a-f]{7,40})-"
+    rf"(?P<toolchain>[A-Za-z0-9_.-]+)-(?P<target>{_TARGET_ALTERNATION})\.tar\.zst$"
 )
 
 
 def parse_archive_name(name: str) -> dict[str, str]:
-    """Split ``whitaker-lints-<sha>-<toolchain>-<target>.tar.zst`` into parts.
+    r"""Split ``whitaker-lints-<sha>-<toolchain>-<target>.tar.zst`` into parts.
+
+    The toolchain may itself carry the host triple, as
+    ``nightly-2026-05-28-x86_64-unknown-linux-gnu`` does. Because the target is
+    one of the producer's five exact triples and the toolchain is greedy, the
+    split takes the last triples-shaped suffix: the archive target, never the
+    host inside the toolchain.
 
     >>> parts = parse_archive_name(
     ...     "whitaker-lints-abc1234-nightly-2026-05-28-x86_64-unknown-linux-gnu.tar.zst"
     ... )
     >>> parts["sha"], parts["toolchain"], parts["target"]
     ('abc1234', 'nightly-2026-05-28', 'x86_64-unknown-linux-gnu')
+    >>> cross = parse_archive_name(
+    ...     "whitaker-lints-abc1234-nightly-2026-05-28-x86_64-unknown-linux-gnu"
+    ...     "-aarch64-apple-darwin.tar.zst"
+    ... )
+    >>> cross["toolchain"], cross["target"]
+    ('nightly-2026-05-28-x86_64-unknown-linux-gnu', 'aarch64-apple-darwin')
     """
     match = _ARCHIVE_NAME.match(name)
     if match is None:
         raise PruneSafetyError(
-            f"{name} does not follow the whitaker-lints archive naming"
+            f"{name} does not follow the whitaker-lints archive naming; its "
+            f"target must be one of {', '.join(SUPPORTED_TARGETS)}"
         )
     return match.groupdict()
 
@@ -99,6 +125,28 @@ def library_affixes(target: str) -> tuple[str, str]:
     if "darwin" in target:
         return "lib", ".dylib"
     return "lib", ".so"
+
+
+def canonical_crate(entry: str, target: str = DEFAULT_TARGET) -> str | None:
+    """Return the crate a canonical library entry names, or ``None``.
+
+    Canonical means exactly the target's own prefix and extension around a
+    crate name the installer's staging produces: ASCII letters, digits,
+    ``_`` and ``-``.
+
+    >>> canonical_crate("libbumpy_road_function.so")
+    'bumpy_road_function'
+    >>> canonical_crate("whitaker_suite.so") is None
+    True
+    >>> canonical_crate("libmodule_max_lines.so", "x86_64-pc-windows-msvc") is None
+    True
+    """
+    name = entry.rsplit("/", 1)[-1]
+    prefix, extension = library_affixes(target)
+    if not (name.startswith(prefix) and name.endswith(extension)):
+        return None
+    base = name.removeprefix(prefix).removesuffix(extension)
+    return base if re.fullmatch(r"[A-Za-z0-9_-]+", base) else None
 
 
 def crate_of_entry(entry: str, target: str = DEFAULT_TARGET) -> str:
@@ -128,11 +176,7 @@ def crate_of_entry(entry: str, target: str = DEFAULT_TARGET) -> str:
     'libfoo.dylib'
     """
     name = entry.rsplit("/", 1)[-1]
-    prefix, extension = library_affixes(target)
-    if not (name.startswith(prefix) and name.endswith(extension)):
-        return name
-    base = name.removeprefix(prefix).removesuffix(extension)
-    return base if re.fullmatch(r"[A-Za-z0-9_-]+", base) else name
+    return canonical_crate(entry, target) or name
 
 
 def surviving_crates(

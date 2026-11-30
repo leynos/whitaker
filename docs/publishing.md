@@ -175,6 +175,48 @@ cargo publish -p whitaker-installer
 cargo publish -p whitaker
 ```
 
+## Rolling release publication
+
+`rolling-release.yml` publishes prebuilt lint libraries to the `rolling`
+release on every push to `main`. Publication is in place: the release and its
+tag are never deleted or moved, and new assets are uploaded before superseded
+ones are removed. Four rules protect the result.
+
+- **The guard runs before any upload.** `scripts/check_prune_safety.py`
+  reproduces the prune the oldest selectable installer performs (the tag in
+  `OLDEST_INSTALLER_TAG`) and refuses an archive that would leave a standalone
+  library beside the suite. It also holds every archive name to the producer's
+  grammar: one of the five targets in `installer/src/artefact/target.rs`, a
+  7-40 character lowercase hexadecimal commit SHA, and the target's own library
+  prefix and extension for every member. Each sidecar manifest must match its
+  archive and the toolchain the shared-actions snapshot table maps that
+  installer to. Any problem exits non-zero and stops the job, so nothing is
+  uploaded.
+- **Clean-up fails closed on an incomplete manifest download.** The publisher
+  records the release's manifests and the staged manifests before uploading,
+  then downloads every manifest afterwards. If the download omits any of them,
+  or any lacks a non-empty string `git_sha`, `toolchain` or `target`, the
+  script stops before deleting anything. A manifest that appears after the
+  inventory is parsed and retained too: the reference set is whatever the
+  release holds, not only what this run expected. A target whose build leg
+  failed keeps its old archive and manifest, and the clean-up preserves the
+  archive that manifest names.
+- **Publishes are serialized.** The `publish` job joins the constant
+  concurrency group `rolling-release-publish` with `cancel-in-progress: false`.
+  Two runs never interleave their inventory, uploads, manifest read and
+  clean-up. A newer pending run replaces an older pending one, and GitHub does
+  not promise to start pending runs in trigger order, so publication makes no
+  commit-order promise. Cancellation stays off because a cancelled run would
+  abandon its upload part-way.
+- **A late failure does not roll back earlier uploads.** Uploading a new asset
+  name is additive, so a failure after that upload leaves the asset in place
+  and the next successful publish reconciles the superseded ones. A replacement
+  is different: `gh release upload --clobber` deletes the existing asset before
+  it uploads the new bytes, so a failure during a manifest or rebuilt-archive
+  replacement can leave that asset absent until a later successful publish
+  uploads it again. The publisher does not claim a complete generation across a
+  failed replacement.
+
 ## Clippy snapshot assets
 
 Every installer embeds `installer/clippy-snapshot.toml` and, at install time,

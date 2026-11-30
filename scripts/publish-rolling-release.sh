@@ -198,15 +198,62 @@ gh release edit "${tag}" --title "${title}" --notes "${notes}" >/dev/null
 # old manifest stays and keeps naming its old archive; the clean-up below must
 # not remove it. Manifests are read from the release itself, after this run's
 # uploads, so the rule covers exactly what a consumer can read.
+#
+# Every manifest that must exist after this run is named up front: the ones the
+# release already had when this run started, plus the ones this run stages. A
+# download that silently omits one would shrink the reference list, and the
+# clean-up could then delete an archive the omitted manifest still names. That
+# is the partial-matrix failure mode: a target whose leg failed keeps its old
+# manifest, and losing that manifest from the download must stop the run rather
+# than strand the target on an archive this same run deletes.
+expected_manifests=()
+for name in ${published_names+"${published_names[@]}"}; do
+    case "${name}" in
+        manifest-*.json) expected_manifests+=("${name}") ;;
+    esac
+done
+for path in ${manifest_assets+"${manifest_assets[@]}"}; do
+    expected_manifests+=("$(basename -- "${path}")")
+done
+
+is_expected_manifest() {
+    local needle=$1 name
+    for name in ${expected_manifests+"${expected_manifests[@]}"}; do
+        [[ "${name}" == "${needle}" ]] && return 0
+    done
+    return 1
+}
+
 referenced_archives() {
-    local manifest_dir manifest status=0
+    local manifest_dir manifest status=0 name
     manifest_dir=$(mktemp -d)
     gh release download "${tag}" --pattern 'manifest-*.json' --dir "${manifest_dir}" \
         --clobber >/dev/null || status=$?
     if [[ "${status}" -eq 0 ]]; then
+        for name in ${expected_manifests+"${expected_manifests[@]}"}; do
+            if [[ ! -f "${manifest_dir}/${name}" ]]; then
+                echo "::error::The release download omitted ${name}, which must" \
+                    "be on the release; refusing to clean up because its archive" \
+                    "would leave the reference set." >&2
+                status=1
+                break
+            fi
+        done
+    fi
+    if [[ "${status}" -eq 0 ]]; then
         shopt -s nullglob
         for manifest in "${manifest_dir}"/manifest-*.json; do
-            jq -er '"whitaker-lints-\(.git_sha // error("no git_sha"))-\(.toolchain // error("no toolchain"))-\(.target // error("no target")).tar.zst"' \
+            name=$(basename -- "${manifest}")
+            if ! is_expected_manifest "${name}"; then
+                # Another writer can add a manifest between the inventory and
+                # the download. Parse it too, so its archives are retained.
+                echo "Retaining unexpected manifest ${name} found during the download." >&2
+            fi
+            jq -er 'if ([.git_sha, .toolchain, .target]
+                       | all(type == "string" and length > 0))
+                    then "whitaker-lints-\(.git_sha)-\(.toolchain)-\(.target).tar.zst"
+                    else error("manifest lacks non-empty string git_sha, toolchain and target")
+                    end' \
                 "${manifest}" || { status=$?; break; }
         done
         shopt -u nullglob
@@ -214,9 +261,15 @@ referenced_archives() {
     rm -rf -- "${manifest_dir}"
     return "${status}"
 }
-# Cleanup fails closed: if any manifest cannot be downloaded or parsed, nothing
-# is deleted, because an incomplete reference list could remove an archive a
-# retained manifest still names. `set -e` stops the script at this assignment.
+# Cleanup fails closed: if any expected manifest cannot be downloaded, parsed,
+# or held to non-empty string fields, nothing is deleted, because an incomplete
+# reference list could remove an archive a retained manifest still names.
+# `set -e` stops the script at this assignment. Uploads of new asset names are
+# not rolled back; they stay for the next successful publish to reconcile. A
+# replacement can be worse: `gh release upload --clobber` deletes the old asset
+# before it uploads, so a failure here can leave that asset absent until a later
+# publish uploads it again. That is why replacements are confined to assets
+# that genuinely changed and are attempted only after the reference set exists.
 referenced_output=$(referenced_archives)
 referenced=()
 if [[ -n "${referenced_output}" ]]; then
