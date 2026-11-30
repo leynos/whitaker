@@ -932,10 +932,30 @@ and `spec_X`. Record any such refinement in `Decision log`.
     statement, the handwritten snapshot fails on every non-empty line; green
     — the summary matches the reviewed snapshot.
   - Non-vacuity: every fixture line carries an expectation comment. Negative
-    controls, each run once and recorded: drop `UniqueImmutable` handling (the
-    closure writing through a captured `&mut` must change); drop `Upvar`
-    mapping (the async block modifying an outer local must change); classify
-    `AwaitDesugar` as `Branch` (the `.await` line must change).
+    controls, each run once and recorded on the 2026-11-30 review round:
+    - Drop `Upvar` mapping: **exercised**. The snapshot fails in 10 places, so
+      the async block modifying an outer local is genuinely pinned.
+    - Drop `UniqueImmutable` handling: **not exercised**. `ref mut` binds
+      through name resolution (`BindingMode`), not through a typeck borrow, so
+      no fixture line reaches that arm; the arm is dead for this crate's
+      inputs and is retained only as a guard against a future toolchain
+      reporting the borrow through `ExprUseVisitor`. The honest record is that
+      `OB-A1` does not depend on it.
+    - Classify `AwaitDesugar` as `Branch` in `guard_for_match_source`: **not
+      exercised**. `visit_desugared_match` intercepts `AwaitDesugar` before
+      the classifier is consulted, so the classifier's arm is unreachable from
+      HIR. The `.await` guard is pinned by the snapshot instead
+      (`guards=[await]`), which is the property that matters.
+  - Contract note (added 2026-11-30): a mutable capture by an `async` block is
+    recorded in the coroutine body's own statement, and the enclosing `let`
+    records only a read. A plain closure's capture is also recorded on the
+    enclosing statement, because rustc anchors that event at the closure
+    expression. rustc reports an async capture's place at the captured local's
+    declaration id with no use-site id, so the two cannot be unified without
+    inventing an anchor. Downstream policy must therefore treat an async
+    capture as observed through the coroutine body, not the enclosing
+    paragraph; a plain closure is the more conservative case. This is a
+    documented boundary, not a defect.
 
 - Obligation `OB-A2` (silence): the lint emits no diagnostics on the fixture
   or on the bootstrap example.

@@ -122,15 +122,25 @@ impl<'a, 'tcx> MutationDelegate<'a, 'tcx> {
 
     /// Classifies a `mutate` event as a kill, a compound assignment, or a
     /// projection write.
+    ///
+    /// The assignment operator decides the kind: `=` with no projection is a
+    /// whole-value kill, while `+=` is a compound assignment whether or not it
+    /// targets a projection. Only a write that keeps the value without an
+    /// assignment operator is a projection write.
     fn classify_mutation(&self, place: &PlaceWithHirId<'tcx>) -> MutationEffect {
-        if place.place.projections.is_empty() {
-            match self.enclosing_expr_kind(place.hir_id) {
-                Some(hir::ExprKind::Assign(..)) => return MutationEffect::Kill,
-                Some(hir::ExprKind::AssignOp(..)) => {
-                    return MutationEffect::Modify(MutationKind::CompoundAssign);
-                }
-                _ => {}
-            }
+        if matches!(
+            self.enclosing_expr_kind(place.hir_id),
+            Some(hir::ExprKind::AssignOp(..))
+        ) {
+            return MutationEffect::Modify(MutationKind::CompoundAssign);
+        }
+        if place.place.projections.is_empty()
+            && matches!(
+                self.enclosing_expr_kind(place.hir_id),
+                Some(hir::ExprKind::Assign(..))
+            )
+        {
+            return MutationEffect::Kill;
         }
         MutationEffect::Modify(MutationKind::ProjectionWrite)
     }
@@ -212,11 +222,30 @@ impl<'a, 'tcx> MutationDelegate<'a, 'tcx> {
     }
 
     /// Records one event against every statement it belongs to.
-    fn record(&mut self, place: &PlaceWithHirId<'tcx>, effect: MutationEffect) {
+    ///
+    /// A capture is anchored at the expression that creates the capturing
+    /// body rather than at the captured local's declaration, which is what
+    /// `PlaceBase::Upvar`'s `hir_id` names.
+    fn record(
+        &mut self,
+        place: &PlaceWithHirId<'tcx>,
+        diag_expr_id: HirId,
+        effect: MutationEffect,
+    ) {
         let Some(local) = local_of(&place.place) else {
             return;
         };
-        for (block, statement) in self.attribute(place.hir_id) {
+        let anchor = if matches!(place.place.base, PlaceBase::Upvar(_)) {
+            diag_expr_id
+        } else {
+            place.hir_id
+        };
+        let mut slots = self.attribute(anchor);
+        // The walk passes through both the statement node and its expression
+        // node, and `slot_map` maps both to the same slot, so a slot can arrive
+        // twice. Recording it once keeps the event list free of duplicates.
+        slots.dedup();
+        for (block, statement) in slots {
             self.events.push(AttributedMutation {
                 block,
                 statement,
@@ -249,14 +278,14 @@ impl<'tcx> Delegate<'tcx> for MutationDelegate<'_, 'tcx> {
         } else {
             MutationKind::MutBorrow
         };
-        self.record(place, MutationEffect::Modify(kind));
+        self.record(place, diag_expr_id, MutationEffect::Modify(kind));
     }
 
     fn copy(&mut self, _place: &PlaceWithHirId<'tcx>, _diag_expr_id: HirId) {}
 
-    fn mutate(&mut self, assignee_place: &PlaceWithHirId<'tcx>, _diag_expr_id: HirId) {
+    fn mutate(&mut self, assignee_place: &PlaceWithHirId<'tcx>, diag_expr_id: HirId) {
         let effect = self.classify_mutation(assignee_place);
-        self.record(assignee_place, effect);
+        self.record(assignee_place, diag_expr_id, effect);
     }
 
     fn bind(&mut self, _place: &PlaceWithHirId<'tcx>, _diag_expr_id: HirId) {}

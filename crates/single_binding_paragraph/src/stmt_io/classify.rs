@@ -65,14 +65,17 @@ pub(crate) const fn is_user_local_source(source: LocalSource) -> bool {
 ///
 /// A `ref`, `ref mut`, or `mut` binding mode keeps the pattern out of the
 /// form, and so does a missing initializer or an `else` block: only a plain
-/// binding with an initializer is the sink shape the rule looks for.
+/// binding with an initializer and no `else` is the sink shape the rule looks
+/// for. A `let … else` statement has no single expression to extract, because
+/// its value is only defined when the pattern matches.
 #[must_use]
 pub(crate) const fn simple_let_form(
     pat: &hir::Pat<'_>,
     is_ascribed: bool,
     has_initializer: bool,
+    has_else: bool,
 ) -> Option<StmtForm<hir::ItemLocalId>> {
-    if !has_initializer {
+    if !has_initializer || has_else {
         return None;
     }
     match pat.kind {

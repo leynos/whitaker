@@ -137,9 +137,12 @@ fn plain_sink(is_ascribed: bool) -> StmtForm<ItemLocalId> {
 fn a_plain_initialized_binding_is_the_sink_form() {
     let pat = synthetic_pat(plain_binding());
 
-    assert_eq!(simple_let_form(&pat, false, true), Some(plain_sink(false)));
     assert_eq!(
-        simple_let_form(&pat, true, true),
+        simple_let_form(&pat, false, true, false),
+        Some(plain_sink(false))
+    );
+    assert_eq!(
+        simple_let_form(&pat, true, true, false),
         Some(plain_sink(true)),
         "an ascription keeps the sink form"
     );
@@ -175,7 +178,21 @@ fn other_patterns_are_not_sinks(
 ) {
     let pat = synthetic_pat(kind);
 
-    assert_eq!(simple_let_form(&pat, false, has_initializer), expected);
+    assert_eq!(
+        simple_let_form(&pat, false, has_initializer, false),
+        expected
+    );
+}
+
+#[test]
+fn a_let_else_statement_is_never_the_sink_form() {
+    let pat = synthetic_pat(plain_binding());
+
+    assert_eq!(
+        simple_let_form(&pat, false, true, true),
+        None,
+        "a let-else has no single expression whose value defines the binding"
+    );
 }
 
 #[test]
@@ -183,7 +200,7 @@ fn the_sink_form_ignores_the_statement_ascription_on_rejection() {
     let pat = synthetic_pat(PatKind::Wild);
 
     assert_eq!(
-        simple_let_form(&pat, false, false),
+        simple_let_form(&pat, false, false, false),
         None,
         "a missing initializer has no sink form even without an ascription"
     );

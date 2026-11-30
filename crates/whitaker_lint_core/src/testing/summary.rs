@@ -93,19 +93,18 @@ fn utf8_path(env_key: &str, value: OsString) -> io::Result<Utf8PathBuf> {
 }
 
 /// Splits the path into a parent-directory capability and a file name.
+///
+/// A bare file name resolves against the current directory, which is what the
+/// sibling's original writer did; keeping that fallback preserves its
+/// behaviour across the extraction. A path directly inside a root is still
+/// refused, because a capability on `/` or `C:\` would grant the whole
+/// filesystem.
 fn open_location(path: &Utf8Path) -> io::Result<(Dir, &str)> {
-    let Some(parent) = path
+    let parent = path
         .parent()
         .filter(|candidate| !candidate.as_str().is_empty())
-    else {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("summary path has no parent directory: {path}"),
-        ));
-    };
-    if parent.parent().is_none() {
-        // A root such as `/` or `C:\` would grant the whole filesystem. The
-        // harness always supplies a file inside a directory it created.
+        .unwrap_or_else(|| Utf8Path::new("."));
+    if parent.parent().is_none() && parent.as_str() != "." {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             format!("summary path is directly inside a root: {path}"),

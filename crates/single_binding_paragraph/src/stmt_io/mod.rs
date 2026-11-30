@@ -319,10 +319,13 @@ fn apply_guards(
 /// Returns the form of one statement.
 fn statement_form(stmt: &hir::Stmt<'_>) -> StmtForm<ItemLocalId> {
     match stmt.kind {
-        hir::StmtKind::Let(local) => {
-            classify::simple_let_form(local.pat, local.ty.is_some(), local.init.is_some())
-                .unwrap_or(StmtForm::PatternLet)
-        }
+        hir::StmtKind::Let(local) => classify::simple_let_form(
+            local.pat,
+            local.ty.is_some(),
+            local.init.is_some(),
+            local.els.is_some(),
+        )
+        .unwrap_or(StmtForm::PatternLet),
         hir::StmtKind::Item(_) => StmtForm::Item,
         hir::StmtKind::Semi(_) => StmtForm::Semi,
         hir::StmtKind::Expr(_) => StmtForm::Expr,

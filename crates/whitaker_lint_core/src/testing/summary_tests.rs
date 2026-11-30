@@ -55,11 +55,19 @@ fn creates_a_missing_file(scratch: TempDir) {
 }
 
 #[rstest]
-fn rejects_a_path_without_a_parent_directory() {
-    let error = append_summary_to(Utf8Path::new("bare-file-name.txt"), "x")
-        .expect_err("a bare file name has no parent");
+fn resolves_a_bare_name_against_the_current_directory() {
+    // The sibling's original writer fell back to `.`; the extraction keeps
+    // that behaviour, so the file lands beside the working directory.
+    let current = std::env::current_dir().expect("the working directory should resolve");
+    let name = format!("summary-bare-{}.txt", std::process::id());
+    let path = current.join(&name);
 
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    append_summary_to(Utf8Path::new(&name), "bare")
+        .expect("a bare file name resolves against the current directory");
+    let written = read_summary(&path);
+    let _cleanup = std::fs::remove_file(&path);
+
+    assert_eq!(written, "bare\n");
 }
 
 #[rstest]
@@ -121,19 +129,24 @@ fn an_unset_variable_is_not_an_error() {
 }
 
 #[test]
-fn rejects_a_bare_name_from_the_variable() {
-    let test_path = child_test_path(module_path!(), "rejects_a_bare_name_from_the_variable");
+fn accepts_a_bare_name_from_the_variable() {
+    let name = format!("summary-bare-child-{}.txt", std::process::id());
+    let test_path = child_test_path(module_path!(), "accepts_a_bare_name_from_the_variable");
 
-    let role = run_in_child(
-        &test_path,
-        &[(SUMMARY_ENV, Some("bare-file-name.txt"))],
-        || {
-            let error = append_summary_if_requested(SUMMARY_ENV, "x")
-                .expect_err("a bare file name has no parent");
-            assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
-        },
-    )
+    let role = run_in_child(&test_path, &[(SUMMARY_ENV, Some(name.as_str()))], || {
+        append_summary_if_requested(SUMMARY_ENV, "bare")
+            .expect("a bare file name resolves against the child's working directory");
+    })
     .expect("the summary child test should pass");
 
-    let _ = role;
+    if role == ChildRole::Child {
+        return;
+    }
+    let path = std::env::current_dir()
+        .expect("the working directory should resolve")
+        .join(&name);
+    let written = read_summary(&path);
+    let _cleanup = std::fs::remove_file(&path);
+
+    assert_eq!(written, "bare\n");
 }

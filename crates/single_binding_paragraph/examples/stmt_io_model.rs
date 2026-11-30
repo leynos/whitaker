@@ -109,9 +109,13 @@ fn assignment_shapes(seed: u32) -> u32 {
     // `count += 1;` keeps the old value, so it is a compound modification.
     let mut count = 0_u32;
     count += 1;
-    // A field write keeps the rest of the struct, so it is a projection write.
+    // A compound assignment through a projection is still a compound
+    // modification, because the operator, not the place's shape, decides.
     let mut point = Point { x: 0, y: 0 };
-    point.x = 3;
+    point.x += 1;
+    // A plain field write keeps the rest of the struct, so it is a projection
+    // write.
+    point.y = 3;
     // An index write is a projection write through the index's dereference.
     let mut values = [0_u32; 2];
     values[0] = 1;
@@ -124,7 +128,26 @@ fn assignment_shapes(seed: u32) -> u32 {
     // A whole-value assignment with no projection is a kill, not a read.
     let total;
     total = compute(seed);
-    count + point.x + values[0] + *reference + *alias + total
+    // `amount = amount + 1;` both reads and kills `amount`. The long form is
+    // the point: `amount += 1` would be a compound modification instead.
+    let mut amount = count;
+    #[expect(
+        clippy::assign_op_pattern,
+        reason = "the read-and-kill shape must stay long-form to exercise the kill classification"
+    )]
+    {
+        amount = amount + 1;
+    }
+    point.x + point.y + values[0] + *reference + *alias + total + amount
+}
+
+fn let_else_form(candidate: Option<u32>) -> u32 {
+    // A `let … else` statement defines its value only when the pattern
+    // matches, so it is a pattern let, never the sink form.
+    let Some(value) = candidate else {
+        return 0;
+    };
+    value
 }
 
 fn closures() -> u32 {
