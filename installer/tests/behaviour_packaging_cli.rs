@@ -1,4 +1,6 @@
 //! Process-level checks for the release packaging command-line tools.
+//!
+//! TARGET: installer integration test; nextest class: nextest-fast (default profile runs it)
 
 use std::{
     fs,

@@ -1,4 +1,6 @@
 //! Verify the installer binary wires CLI verbosity into bounded PATH tracing.
+//!
+//! TARGET: installer integration test; nextest class: nextest-fast (default profile runs it)
 
 #![cfg(unix)]
 

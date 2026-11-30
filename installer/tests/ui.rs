@@ -1,5 +1,7 @@
 //! Compile-time guards for installer compatibility contracts.
 //!
+//! TARGET: installer integration test; nextest class: nextest-fast (default profile runs it)
+//!
 //! `sha2` 0.11 made two source-breaking changes that the installer had to work
 //! around:
 //!

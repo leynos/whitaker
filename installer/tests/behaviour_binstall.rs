@@ -1,5 +1,7 @@
 //! Behaviour-driven tests for cargo-binstall metadata validation.
 //!
+//! TARGET: installer integration test; nextest class: nextest-fast (default profile runs it)
+//!
 //! These scenarios verify that the `[package.metadata.binstall]` section
 //! in `installer/Cargo.toml` matches the design document specification
 //! and that templates expand correctly for all supported targets.
