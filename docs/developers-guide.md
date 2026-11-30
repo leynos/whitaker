@@ -4743,7 +4743,7 @@ runs over the parsed abstract syntax tree before any macro expands, which is
 the only phase that can see a `#[given("...")]` or `#[rstest]` function as the
 developer wrote it. A post-expansion early pass sees the wrappers and
 descriptors the attribute macro emitted instead. The decision is recorded in
-[ADR 0021](adrs/adr-0021-pre-expansion-pass-for-missing-docs-in-test-functions.md).
+[ADR 0024](adrs/adr-0024-pre-expansion-pass-for-missing-docs-in-test-functions.md).
 
 Declare the pass with `dylint_linting::impl_pre_expansion_lint!`. On the pinned
 toolchain that macro expands to `register_pre_expansion_pass`, and Dylint
@@ -4807,7 +4807,7 @@ inside a body classify as nested.
 Never assert on a stack mismatch, because a lint must not abort the user's
 build. There is no way to report one either: a Dylint lint is a `cdylib` loaded
 under `RTLD_LOCAL`, so its `log` and `tracing` statics are private and any
-event it emits is discarded (D-18, ADR 0021). The post-hook therefore pops
+event it emits is discarded (D-18, ADR 0024). The post-hook therefore pops
 without comparing, and its signature carries no expected kind, so it does not
 promise a check it cannot perform. The invariant is held by the stack's unit
 tests, the tree-oracle property test, and the fixtures whose blessed
@@ -4874,7 +4874,7 @@ Rustc documents `register_pre_expansion_pass` as softly deprecated, and Dylint
 2026-06-22. Add `missing_docs_in_test_functions` to the toolchain-bump
 checklist: a bump must re-run its UI fixtures and confirm that
 `impl_pre_expansion_lint!` still registers a working pass. If the interface is
-removed, the exit plan in ADR 0021 applies.
+removed, the exit plan in ADR 0024 applies.
 
 ### Re-use policy for the policy module
 

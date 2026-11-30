@@ -100,7 +100,7 @@ published-GPUI workspace invocation.
 - [x] 2.2.11. Deliver the `missing_docs_in_test_functions` pre-expansion AST
   pass and candidate-selection predicate for test-harness compilations. See
   [RFC 0003](rfcs/rfc-0003-missing-docs-in-test-functions.md) §§6-7 and
-  [ADR 0021](adrs/adr-0021-pre-expansion-pass-for-missing-docs-in-test-functions.md).
+  [ADR 0024](adrs/adr-0024-pre-expansion-pass-for-missing-docs-in-test-functions.md).
   Requires 2.1.1.
   - Success: diagnostics occur only for source-authored, undocumented
     functions in test harnesses, with an identifier span when available; both

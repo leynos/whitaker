@@ -996,7 +996,7 @@ test harness. The pass is registered with `impl_pre_expansion_lint!`, so it
 runs over the parsed abstract syntax tree before any macro expansion and sees
 the authored function, its attributes, and its doc comments rather than whatever
 `#[rstest]` or `rstest-bdd`'s `#[given(...)]` later rewrote them into.
-[ADR 0021](adrs/adr-0021-pre-expansion-pass-for-missing-docs-in-test-functions.md)
+[ADR 0024](adrs/adr-0024-pre-expansion-pass-for-missing-docs-in-test-functions.md)
 records the decision, the interim path gate, and the soft-deprecation exit
 plan.
 
@@ -1340,7 +1340,7 @@ registers exactly one whose factory declares exactly that lint, and the
 `PreExpansion` descriptors and the pass table name the same set.
 
 The decision is recorded in
-[ADR 0021](adrs/adr-0021-pre-expansion-pass-for-missing-docs-in-test-functions.md).
+[ADR 0024](adrs/adr-0024-pre-expansion-pass-for-missing-docs-in-test-functions.md).
 
 The decision that produced the first early pass — and in particular the
 position test that makes a rewrite safe to suggest — is recorded in

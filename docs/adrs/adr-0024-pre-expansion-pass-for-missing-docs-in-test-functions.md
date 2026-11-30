@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0021: a pre-expansion pass for `missing_docs_in_test_functions`
+# Architectural decision record (ADR) 0024: a pre-expansion pass for `missing_docs_in_test_functions`
 
 ## Status
 

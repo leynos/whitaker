@@ -148,7 +148,7 @@ conflict in `Decision log`, set the status to `BLOCKED`, and escalate.
   method for compilers from 2026-06-22. A future toolchain bump could remove
   the interface the RFC mandates. Because experimental lints are compiled into
   the published suite (ADR 0014), this exposure starts with this item, not with
-  2.2.13. Severity: high. Likelihood: medium over a year. Mitigation: ADR 0021
+  2.2.13. Severity: high. Likelihood: medium over a year. Mitigation: ADR 0024
   records the dependency and an exit plan: move to a post-expansion early pass
   that treats a function as authored when its identifier span has the root
   syntax context (attribute macros that re-emit the authored item usually
@@ -261,7 +261,7 @@ conflict in `Decision log`, set the status to `BLOCKED`, and escalate.
   `pre_expansion_pass`/`register_pre_expansion` helpers and table entry, the
   `EXPERIMENTAL_LINTS` and `EXPERIMENTAL_LINT_CRATES` entries, and
   `suite/tests/registration_pre_expansion.rs`.
-- [x] (2026-11-23) `EP-M4` documentation: ADR 0021 (renumbered from the planned
+- [x] (2026-11-23) `EP-M4` documentation: ADR 0024 (renumbered from the planned
   0018, which is taken on the unmerged branch
   `adopt-latest-documentation-style-guide-2`), the design-document section and
   pre-expansion addendum, the developers' guide section, the users' guide
@@ -621,7 +621,7 @@ conflict in `Decision log`, set the status to `BLOCKED`, and escalate.
   is discarded; `RUST_LOG` cannot reveal its verdicts. ADR 0015 records the
   same finding for the brain-trust crates. Rather than swap one inert mechanism
   for another, the two `log` calls and the `log` dependency were removed, and
-  ADR 0021 and the users' guide now state that there is no observability
+  ADR 0024 and the users' guide now state that there is no observability
   channel.
 
   The container invariant is held at three levels, and D-18 originally
@@ -670,7 +670,7 @@ that removes the pre-expansion interface; each has a mitigation in `Risks`.
 - `EP-M3`: registration is complete. The lint is declared in every suite, has
   no pass unless selected, and `registration_pre_expansion.rs` pins the three
   properties.
-- `EP-M4`: documentation is complete; ADR 0021 records the decisions.
+- `EP-M4`: documentation is complete; ADR 0024 records the decisions.
 
 ### Retrospective notes
 
@@ -993,7 +993,7 @@ milestone by milestone, each closing its obligations before the next starts.
 
 ### Stage D: documentation and wider validation
 
-`EP-M4` updates the design document, records ADR 0021, documents conventions,
+`EP-M4` updates the design document, records ADR 0024, documents conventions,
 and marks the roadmap item done.
 
 ## Milestones and plateaus
@@ -1349,19 +1349,19 @@ marks 2.2.11 done.
 Work:
 
 1. Write
-   `docs/adrs/adr-0021-pre-expansion-pass-for-missing-docs-in-test-functions.md`
+   `docs/adrs/adr-0024-pre-expansion-pass-for-missing-docs-in-test-functions.md`
    recording the pre-expansion pass shape and its soft-deprecation risk with
    an exit plan, the experimental registration under ADR 0014 (D-13), the
    container-stack design and the rejected alternatives (D-12), the in-scope
    function forms (D-5), the documentation rule (D-6), the interim path gate
    (D-2), and the verification split (D-8), following the documentation style
-   guide's ADR format. Re-scan fetched remote branches for ADR 0021 immediately
+   guide's ADR format. Re-scan fetched remote branches for ADR 0024 immediately
    before committing, and renumber if it has been taken.
 2. Add a `missing_docs_in_test_functions` section to
    `docs/whitaker-dylint-suite-design.md` that summarizes the design, records
    the `PassKind::PreExpansion` descriptor and experimental pre-expansion pass
    entry added in `EP-M3`, extends §"Early-pass registration addendum" with the
-   pre-expansion case, and links ADR 0021.
+   pre-expansion case, and links ADR 0024.
 3. Add "Writing a pre-expansion pass" to `docs/developers-guide.md` beside
    "Writing an early pass": per-module pass instantiation, no `check_crate` in
    module runs, dummy `NodeId`s, unevaluated `cfg`, lint-level scope in
@@ -1382,7 +1382,7 @@ Work:
 5. Add the crate to `docs/repository-layout.md` §`crates/`, the ADR and the
    new developers' guide section to `docs/contents.md`, and annotate RFC 0003
    §11 open questions 2 and 3 with the answers from D-5 and D-2 and a link to
-   ADR 0021.
+   ADR 0024.
 6. Mark roadmap item 2.2.11 `[x]` in `docs/roadmap.md`, noting that the lint
    ships as experimental under ADR 0014 (as item 2.4.1 does for
    `string_continuation_style`), and amend item 2.2.13 to read as promotion
@@ -1394,7 +1394,7 @@ Work:
 Acceptance evidence `EV-M4`: all gates pass; `git diff --stat` shows the
 documentation files above; the roadmap shows `[x] 2.2.11`.
 
-Conformance check: every decision is recorded in ADR 0021 or the design
+Conformance check: every decision is recorded in ADR 0024 or the design
 document; no upstream artefact is left contradicting the implementation.
 
 Recovery: documentation-only; revert and retry.
@@ -1810,7 +1810,7 @@ no expected output at all. The verified properties are:
 ### `EV-M4`: documentation
 
 - ADR
-  `docs/adrs/adr-0021-pre-expansion-pass-for-missing-docs-in-test-functions.md`.
+  `docs/adrs/adr-0024-pre-expansion-pass-for-missing-docs-in-test-functions.md`.
 - Design document section 3.10 and the pre-expansion registration addendum.
 - Developers' guide "Writing a pre-expansion pass".
 - Users' guide entry and the experimental-lint count.

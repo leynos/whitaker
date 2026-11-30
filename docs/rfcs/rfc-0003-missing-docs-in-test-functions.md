@@ -328,7 +328,7 @@ already provides the compiler-semantic policy layer.
 
 Roadmap item 2.2.11 delivered the pass and its candidate-selection predicate as
 an experimental lint.
-[ADR 0021](../adrs/adr-0021-pre-expansion-pass-for-missing-docs-in-test-functions.md)
+[ADR 0024](../adrs/adr-0024-pre-expansion-pass-for-missing-docs-in-test-functions.md)
 records the decisions. Answers so far:
 
 - Open question 2: yes. The pinned compiler exposes associated functions
