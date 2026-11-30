@@ -81,9 +81,11 @@ pub(super) fn print_cli_error(error: &CliError, stderr: &mut dyn Write) -> Outco
 
 /// Report whether the forwarded arguments contain the `--all` spelling.
 ///
-/// Only the arguments before the first `--` are Dylint's own; everything after
-/// it belongs to the lint driver, where `--all` means whatever that driver
-/// says it means and not Cargo's workspace alias.
+/// Only the arguments before the first `--` are Dylint's own. Dylint appends
+/// everything after it to the `cargo check` it runs, so a `--all` there is
+/// Cargo's workspace alias for that child rather than the lint-selection flag
+/// this notice describes; it is not the legacy route's `--all` and must not
+/// trigger the notice.
 fn forwards_all(arguments: &[OsString]) -> bool {
     let is_separator = |argument: &OsString| argument == OsStr::new("--");
     arguments

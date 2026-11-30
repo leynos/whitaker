@@ -1,1 +1,1 @@
-fn main() { let _ = lib_dep::dep(); }
+fn main() { let _ = special_dep::dep(); }
