@@ -10,6 +10,7 @@ Run with ``make test-clippy-nightly-gap``.
 
 from __future__ import annotations
 
+import http.client
 import types
 import urllib.error
 import urllib.request
@@ -84,6 +85,27 @@ def test_a_redirect_is_refused_rather_than_followed(
             {"Location": "http://example.com/rust-toolchain.toml"},
         )
     assert "http://example.com/rust-toolchain.toml" in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(http.client.IncompleteRead(b"partial"), id="incomplete-read"),
+        pytest.param(ConnectionResetError("reset"), id="connection-reset"),
+    ],
+)
+def test_an_interrupted_read_fails_closed(
+    clippy_gap_checker: types.ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    error: BaseException,
+) -> None:
+    """A partial or reset response is an error, not a truncated pin."""
+    monkeypatch.setattr(urllib.request, "build_opener", Recorder(Response(b"", error)))
+    with pytest.raises(clippy_gap_checker.NightlyGapError) as caught:
+        clippy_gap_checker._fetch_toolchain(UNREACHABLE)
+    message = diagnose(caught.value)
+    assert UNREACHABLE in message, message
+    assert "re-run" in message, message
 
 
 def test_a_timeout_names_the_url_and_the_remedy(

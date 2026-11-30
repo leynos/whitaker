@@ -39,8 +39,10 @@ from __future__ import annotations
 import dataclasses
 import email.message
 import enum
+import http.client
 import ipaddress
 import re
+import sys
 import tomllib
 import urllib.error
 import urllib.parse
@@ -354,6 +356,18 @@ def _fetch_toolchain(url: str) -> bytes:
             "seconds; re-run the workflow, which is usually enough"
         )
         raise NightlyGapError(message) from error
+    except http.client.HTTPException as error:
+        message = (
+            f"fetching {url} failed while reading the response: {error!r}; "
+            "re-run the workflow, which is usually enough"
+        )
+        raise NightlyGapError(message) from error
+    except OSError as error:
+        message = (
+            f"fetching {url} failed: {error}; re-run the workflow, which is "
+            "usually enough"
+        )
+        raise NightlyGapError(message) from error
     if len(data) > MAXIMUM_RESPONSE_BYTES:
         message = (
             f"{url} returned more than {MAXIMUM_RESPONSE_BYTES} bytes; "
@@ -412,4 +426,7 @@ def main(
 
 
 if __name__ == "__main__":
-    app()
+    # Cyclopts 2.x returns the command's integer instead of exiting, so this
+    # wrapper carries a failure status to the process on every release the
+    # script's metadata admits.
+    sys.exit(app())

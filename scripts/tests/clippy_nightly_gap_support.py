@@ -60,11 +60,12 @@ def diagnose(error: BaseException) -> str:
 
 
 class Response:
-    """A minimal ``urlopen`` response carrying fixed bytes."""
+    """A minimal opener response carrying fixed bytes or a read failure."""
 
-    def __init__(self, data: bytes) -> None:
-        """Store the bytes the response will return."""
+    def __init__(self, data: bytes, error: BaseException | None = None) -> None:
+        """Store the bytes to return and any error ``read`` must raise."""
         self._data = data
+        self._error = error
         self.read_sizes: list[int] = []
 
     def __enter__(self) -> Response:
@@ -76,8 +77,10 @@ class Response:
         del error
 
     def read(self, amount: int = -1) -> bytes:
-        """Return at most ``amount`` bytes, recording the bound requested."""
+        """Return at most ``amount`` bytes, or raise the prepared error."""
         self.read_sizes.append(amount)
+        if self._error is not None:
+            raise self._error
         return self._data if amount < 0 else self._data[:amount]
 
 
