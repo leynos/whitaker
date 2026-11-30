@@ -35,7 +35,7 @@ def test_a_response_at_the_size_limit_is_accepted(
     """A file exactly at the bound is read, not treated as oversized."""
     data = b"x" * clippy_gap_checker.MAXIMUM_RESPONSE_BYTES
     response = Response(data)
-    monkeypatch.setattr(urllib.request, "urlopen", Recorder(response))
+    monkeypatch.setattr(urllib.request, "build_opener", Recorder(response))
     fetched = clippy_gap_checker._fetch_toolchain(UNREACHABLE)
     assert fetched == data, len(fetched)
     assert response.read_sizes == [clippy_gap_checker.MAXIMUM_RESPONSE_BYTES + 1], (
@@ -49,7 +49,7 @@ def test_a_response_above_the_size_limit_is_refused(
     """The read is bounded, and an oversized response is an error."""
     data = b"x" * (clippy_gap_checker.MAXIMUM_RESPONSE_BYTES + 10)
     response = Response(data)
-    monkeypatch.setattr(urllib.request, "urlopen", Recorder(response))
+    monkeypatch.setattr(urllib.request, "build_opener", Recorder(response))
     with pytest.raises(clippy_gap_checker.NightlyGapError, match="oversized") as caught:
         clippy_gap_checker._fetch_toolchain(UNREACHABLE)
     assert str(clippy_gap_checker.MAXIMUM_RESPONSE_BYTES) in str(caught.value)
@@ -60,19 +60,37 @@ def test_the_fetch_makes_exactly_one_request(
 ) -> None:
     """One raw request is the whole external cost of a run."""
     recorder = Recorder(Response(document()))
-    monkeypatch.setattr(urllib.request, "urlopen", recorder)
+    monkeypatch.setattr(urllib.request, "build_opener", recorder)
     clippy_gap_checker._fetch_toolchain(UNREACHABLE)
     assert len(recorder.calls) == 1, recorder.calls
     assert recorder.calls[0][1] == clippy_gap_checker.REQUEST_TIMEOUT_SECONDS, (
         recorder.calls
     )
+    assert recorder.handlers == (clippy_gap_checker._NoRedirects,), recorder.handlers
+
+
+def test_a_redirect_is_refused_rather_than_followed(
+    clippy_gap_checker: types.ModuleType,
+) -> None:
+    """An HTTPS redirect to plain HTTP must not bypass the scheme policy."""
+    handler = clippy_gap_checker._NoRedirects()
+    request = urllib.request.Request(UNREACHABLE)
+    with pytest.raises(clippy_gap_checker.NightlyGapError, match="redirect") as caught:
+        handler.http_error_302(
+            request,
+            None,
+            302,
+            "Found",
+            {"Location": "http://example.com/rust-toolchain.toml"},
+        )
+    assert "http://example.com/rust-toolchain.toml" in str(caught.value)
 
 
 def test_a_timeout_names_the_url_and_the_remedy(
     clippy_gap_checker: types.ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A transient timeout is reported, with a re-run as the remedy."""
-    monkeypatch.setattr(urllib.request, "urlopen", Raiser(TimeoutError("slow")))
+    monkeypatch.setattr(urllib.request, "build_opener", Raiser(TimeoutError("slow")))
     with pytest.raises(clippy_gap_checker.NightlyGapError) as caught:
         clippy_gap_checker._fetch_toolchain(UNREACHABLE)
     message = diagnose(caught.value)
@@ -86,7 +104,7 @@ def test_a_url_error_names_the_url_and_the_remedy(
 ) -> None:
     """A name-resolution failure is a transient error, not a quiet pass."""
     error = urllib.error.URLError("name resolution failed")
-    monkeypatch.setattr(urllib.request, "urlopen", Raiser(error))
+    monkeypatch.setattr(urllib.request, "build_opener", Raiser(error))
     with pytest.raises(clippy_gap_checker.NightlyGapError) as caught:
         clippy_gap_checker._fetch_toolchain(UNREACHABLE)
     message = diagnose(caught.value)
@@ -103,7 +121,7 @@ def test_an_http_error_reports_its_status(
 ) -> None:
     """Both a missing and a broken upstream name the status and the URL."""
     error = urllib.error.HTTPError(UNREACHABLE, status, "error", None, None)
-    monkeypatch.setattr(urllib.request, "urlopen", Raiser(error))
+    monkeypatch.setattr(urllib.request, "build_opener", Raiser(error))
     with pytest.raises(clippy_gap_checker.NightlyGapError) as caught:
         clippy_gap_checker._fetch_toolchain(UNREACHABLE)
     message = diagnose(caught.value)
@@ -128,7 +146,7 @@ def test_a_disallowed_url_never_reaches_the_network(
 ) -> None:
     """Only HTTPS or loopback HTTP may be fetched."""
     recorder = Recorder(Response(document()))
-    monkeypatch.setattr(urllib.request, "urlopen", recorder)
+    monkeypatch.setattr(urllib.request, "build_opener", recorder)
     with pytest.raises(clippy_gap_checker.NightlyGapError, match="refusing to fetch"):
         clippy_gap_checker._fetch_toolchain(url)
     assert recorder.calls == [], recorder.calls

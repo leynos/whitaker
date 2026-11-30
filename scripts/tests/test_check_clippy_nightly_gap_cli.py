@@ -50,7 +50,11 @@ def test_the_script_reports_the_verdict_it_earns(
     assert result.returncode == status, (result.stdout, result.stderr)
     assert local_channel in output, output
     assert upstream_channel in output, output
-    assert annotation is None or annotation in output, output
+    if annotation is None:
+        assert "::warning::" not in output, output
+        assert "::error::" not in output, output
+    else:
+        assert annotation in output, output
 
 
 def test_a_failing_gap_states_the_limits_of_the_signal(tmp_path: Path) -> None:
@@ -63,6 +67,20 @@ def test_a_failing_gap_states_the_limits_of_the_signal(tmp_path: Path) -> None:
     assert "lag only" in output, output
     assert "does not prove a move is safe" in output, output
     assert "#561" in output, output
+
+
+def test_a_redirect_fails_without_being_followed(tmp_path: Path) -> None:
+    """A redirect cannot carry the fetch to a URL outside the policy."""
+    toolchain = write_toolchain(tmp_path / "rust-toolchain.toml", "nightly-2031-01-01")
+    target_requests: list[str] = []
+    with serve(document(), requests=target_requests) as target:
+        with serve(b"", status=302, headers={"Location": target}) as redirect:
+            result = run_script("--toolchain", str(toolchain), "--clippy-url", redirect)
+    output = result.stdout
+    assert result.returncode == 1, (result.stdout, result.stderr)
+    assert "::error::" in output, output
+    assert "redirect" in output, output
+    assert target_requests == [], target_requests
 
 
 def test_an_upstream_error_fails_with_a_clear_message(tmp_path: Path) -> None:

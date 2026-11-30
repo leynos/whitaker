@@ -33,7 +33,14 @@ def load_checker() -> types.ModuleType:
         message = "could not load the Clippy nightly-gap checker"
         raise ImportError(message)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    # Dataclass string annotations and Cyclopts resolve through sys.modules,
+    # so the module must be registered before its body runs.
+    sys.modules[spec.name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(spec.name, None)
+        raise
     return module
 
 
@@ -75,42 +82,62 @@ class Response:
 
 
 class Recorder:
-    """A ``urlopen`` stand-in that records its calls and returns a response."""
+    """A ``build_opener`` stand-in that records the open calls."""
 
     def __init__(self, response: Response) -> None:
         """Store the response to return."""
         self._response = response
+        self.handlers: tuple[object, ...] = ()
         self.calls: list[tuple[object, int]] = []
 
-    def __call__(self, request: object, *, timeout: int) -> Response:
-        """Record the call and return the prepared response."""
+    def __call__(self, *handlers: object) -> Recorder:
+        """Record the handlers and return this opener."""
+        self.handlers = handlers
+        return self
+
+    def open(self, request: object, *, timeout: int) -> Response:
+        """Record the request and return the prepared response."""
         self.calls.append((request, timeout))
         return self._response
 
 
 class Raiser:
-    """A ``urlopen`` stand-in that raises one prepared error."""
+    """A ``build_opener`` stand-in whose ``open`` raises one prepared error."""
 
     def __init__(self, error: BaseException) -> None:
         """Store the error to raise."""
         self._error = error
 
-    def __call__(self, request: object, *, timeout: int) -> Response:
+    def __call__(self, *handlers: object) -> Raiser:
+        """Accept the handlers and return this opener."""
+        del handlers
+        return self
+
+    def open(self, request: object, *, timeout: int) -> Response:
         """Raise the prepared error."""
         del request, timeout
         raise self._error
 
 
 @contextlib.contextmanager
-def serve(body: bytes, status: int = 200) -> cabc.Iterator[str]:
+def serve(
+    body: bytes,
+    status: int = 200,
+    headers: cabc.Mapping[str, str] | None = None,
+    requests: list[str] | None = None,
+) -> cabc.Iterator[str]:
     """Serve one toolchain document on loopback and yield its URL."""
 
     class Handler(http.server.BaseHTTPRequestHandler):
-        """Answer every GET with the prepared body and status."""
+        """Answer every GET with the prepared body, status, and headers."""
 
         def do_GET(self) -> None:
             """Write the prepared response."""
+            if requests is not None:
+                requests.append(self.path)
             self.send_response(status)
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)

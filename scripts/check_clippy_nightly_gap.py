@@ -37,6 +37,7 @@ Point it at a local pair of files while testing:
 from __future__ import annotations
 
 import dataclasses
+import email.message
 import enum
 import ipaddress
 import re
@@ -84,6 +85,32 @@ app = cyclopts.App(config=cyclopts.config.Env("INPUT_", command=False))
 
 class NightlyGapError(Exception):
     """A toolchain source did not yield a dated nightly channel."""
+
+
+class _NoRedirects(urllib.request.HTTPRedirectHandler):
+    """Refuse every redirect so one check makes exactly one request."""
+
+    def http_error_302(
+        self,
+        request: urllib.request.Request,
+        response: object,
+        code: int,
+        message: str,
+        headers: email.message.Message,
+    ) -> None:
+        """Refuse a redirect rather than following it to an unchecked URL."""
+        del request, response, code, message
+        target = headers.get("Location")
+        error = (
+            f"refusing redirect to {target!r}: the toolchain file must be "
+            "served directly over https or loopback http"
+        )
+        raise NightlyGapError(error)
+
+    http_error_301 = http_error_302
+    http_error_303 = http_error_302
+    http_error_307 = http_error_302
+    http_error_308 = http_error_302
 
 
 class Severity(enum.Enum):
@@ -305,10 +332,9 @@ def _fetch_toolchain(url: str) -> bytes:
     request = urllib.request.Request(
         url, headers={"User-Agent": "whitaker-clippy-nightly-gap"}
     )
+    opener = urllib.request.build_opener(_NoRedirects)
     try:
-        with urllib.request.urlopen(
-            request, timeout=REQUEST_TIMEOUT_SECONDS
-        ) as response:
+        with opener.open(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
             data = response.read(MAXIMUM_RESPONSE_BYTES + 1)
     except urllib.error.HTTPError as error:
         message = (
