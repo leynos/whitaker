@@ -59,7 +59,16 @@ pub fn append_summary_if_requested(env_key: &str, text: &str) -> io::Result<()> 
     let Some(path) = summary_path(env_key)? else {
         return Ok(());
     };
-    let (directory, file_name) = open_location(&path)?;
+    append_summary_to(&path, text)
+}
+
+/// Appends `text` as one line to `path`, creating the file when absent.
+///
+/// The parent directory is opened through a capability, so the write cannot
+/// escape the directory the harness created. A path with no parent directory,
+/// a root parent, or no file name is rejected rather than repaired.
+fn append_summary_to(path: &Utf8Path, text: &str) -> io::Result<()> {
+    let (directory, file_name) = open_location(path)?;
     let mut file = directory.open_with(file_name, OpenOptions::new().create(true).append(true))?;
     writeln!(file, "{text}")
 }

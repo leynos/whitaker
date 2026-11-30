@@ -26,13 +26,14 @@ const LINT_NAME: &str = "single_binding_paragraph";
 /// that the pass lowered real rustc bodies into statement facts.
 const STATEMENT_IO_SUMMARY_ENV: &str = "WHITAKER_SINGLE_BINDING_PARAGRAPH_STMT_IO_SUMMARY";
 
-/// Dylint lint declaration and registration glue.
-///
-/// `impl_late_lint!` expands to the Dylint ABI entry point and the
-/// `impl_lint_pass!` accessor, neither of which has a source location that
-/// could carry documentation. Isolating the invocation keeps the expectation
-/// scoped to exactly those generated items.
 mod declaration {
+    //! Dylint lint declaration and registration glue.
+    //!
+    //! `impl_late_lint!` expands to the Dylint ABI entry point and the
+    //! `impl_lint_pass!` accessor, neither of which has a source location that
+    //! could carry documentation. Isolating the invocation keeps the
+    //! expectation scoped to exactly those generated items.
+
     #![expect(
         missing_docs,
         reason = "dylint_linting macro expansion emits items with no documentable source location"

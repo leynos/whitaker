@@ -146,7 +146,6 @@ impl Default for RstestHelperShouldBeFixture {
     }
 }
 
-
 impl RstestHelperShouldBeFixture {
     /// Apply parsed crate configuration, falling back when parsing failed.
     fn apply_loaded_crate_configuration(
@@ -224,7 +223,6 @@ impl RstestHelperShouldBeFixture {
     }
 }
 
-
 impl<'tcx> LateLintPass<'tcx> for RstestHelperShouldBeFixture {
     fn check_crate(&mut self, cx: &LateContext<'tcx>) {
         self.apply_loaded_crate_configuration(load_configuration(), &load_shared_config());
@@ -277,7 +275,6 @@ impl<'tcx> LateLintPass<'tcx> for RstestHelperShouldBeFixture {
     }
 }
 
-
 impl RstestHelperShouldBeFixture {
     /// Render the bounded summary of collected callees and fingerprints.
     fn collection_summary(&self) -> String {
@@ -305,7 +302,6 @@ impl RstestHelperShouldBeFixture {
         append_summary_if_requested(COLLECTION_SUMMARY_ENV, &self.collection_summary())
     }
 }
-
 
 fn normalize_provider_attributes(attributes: Vec<String>) -> Vec<String> {
     let mut normalized = Vec::new();

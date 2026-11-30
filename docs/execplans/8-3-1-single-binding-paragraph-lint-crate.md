@@ -317,6 +317,14 @@ conflict in `Decision log`, and escalate.
 - [x] (2026-11-30T00:00Z) EP-M5: documentation, ADR-0023, roadmap update, and
   final gates. The ADR number was re-checked against every fetched ref
   immediately before it was written; no ref allocates 0023.
+- [x] (2026-11-30T00:00Z) Rebased onto `origin/main` at `bad8f975` (54 commits
+  ahead of the plan's base) and adapted to the environment-test policy and
+  workspace version described in `Surprises & discoveries`. Gates re-run on the
+  rebased tree: `make check-fmt`, `make lint-python`, `make lint-clippy`,
+  `make test` (3403, 149, 279, 56, and 20 tests across its lanes),
+  `make test-doc`, `make markdownlint`, `make nixie`, `make verus-paragraph`,
+  `make verus`, and `make test-workflow-contracts`; the Whitaker suite was also
+  run over the new crate and every changed support crate, and passed.
 
 ## Surprises & discoveries
 
@@ -355,6 +363,17 @@ conflict in `Decision log`, and escalate.
   `make lint` fails in `lint-whitaker` for a reason unrelated to the candidate;
   the candidate-scoped `lint-whitaker` evidence is taken with the repository
   default suite instead (see `Artefacts and notes`).
+
+- Observation: `origin/main` retired process-environment mutation in tests
+  while this work was in progress. Evidence: the `temp-env` workspace
+  dependency is gone, `whitaker_common::test_support` no longer exports
+  `with_env_var`, and its module documentation directs tests to inject values
+  or re-run in a child process via `run_in_child`. Impact: the summary writer
+  was split into a path-taking function plus a thin environment wrapper, its
+  tests use the child-process helper, and the crate's snapshot harness was
+  rewritten to the same pattern. `origin/main` also bumped every crate to
+  0.3.0, so the two new crates carry that version. The branch was rebased onto
+  `bad8f975` and the workspace was re-gated.
 
 - Observation: the `AGENTS.md` doctest command has already drifted from
   `Makefile` `DOCTEST_EXCLUDES` (each lists crates the other omits). Impact:
@@ -517,6 +536,16 @@ conflict in `Decision log`, and escalate.
   binary builds under `make test`'s `-C prefer-dynamic` flags. Keeping the
   helpers private is preferable to widening the crate's public surface for an
   integration test. Date/Author: 2026-11-29, implementation.
+
+- Decision: accept the plan's size tolerance overrun. The delivered change is
+  62 non-ExecPlan files and about 7,759 added lines against the plan's
+  tolerance of 50 files and 4,000 lines. Rationale: every file belongs to a
+  deliverable the plan mandates, and the estimate undercounted the Verus proof
+  split, the reviewed snapshot, the classification tables, and the
+  documentation set. No scope outside the plan was added; the overrun is
+  recorded here rather than silently absorbed. Splitting the work into stacked
+  pull requests would not reduce the sum, which the tolerance applies to.
+  Date/Author: 2026-11-30, implementation.
 
 - Decision: leave `docs/users-guide.md` unchanged in 8.3.1. Rationale: the lint
   is not installable, emits nothing, and has no configuration; there is no

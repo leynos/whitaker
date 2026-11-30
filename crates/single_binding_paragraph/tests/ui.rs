@@ -16,8 +16,11 @@ use std::{
 };
 
 use dylint_testing::ui::Test;
-use whitaker_common::test_support::{run_test_runner, with_env_var};
+use whitaker_common::test_support::{ChildRole, child_test_path, run_in_child, run_test_runner};
 use whitaker_lint_core::testing::ui::run_with_runner;
+
+#[path = "ui/summary_file.rs"]
+mod summary_file;
 
 /// Internal test-only hook mirrored in the lint driver.
 const STMT_IO_SUMMARY_ENV: &str = "WHITAKER_SINGLE_BINDING_PARAGRAPH_STMT_IO_SUMMARY";
@@ -25,14 +28,43 @@ const STMT_IO_SUMMARY_ENV: &str = "WHITAKER_SINGLE_BINDING_PARAGRAPH_STMT_IO_SUM
 /// Compiles and runs one example, panicking with harness context on failure.
 fn run_example(example: &str) {
     let crate_name = env!("CARGO_PKG_NAME");
-    run_with_runner(crate_name, "examples", |runner_crate, _| {
+    let outcome = run_with_runner(crate_name, "examples", |runner_crate, _| {
         run_test_runner(example, || {
             let mut test = Test::example(runner_crate, example);
             test.rustc_flags(["--test"]);
             test.run();
         })
-    })
-    .unwrap_or_else(|error| panic!("UI tests should execute without diffs: {error}"));
+    });
+    if let Err(error) = outcome {
+        panic!("UI tests should execute without diffs: {error}");
+    }
+}
+
+/// Runs `example` with the statement-I/O variable pointed at a fresh path,
+/// returning the appended summary text.
+///
+/// The lint driver reads the variable from its process environment, so the run
+/// happens in a child process that re-runs `test_fn` with the variable set at
+/// spawn time. The parent reads the summary after the child exits and removes
+/// the file. Returns `None` in the child, which has nothing further to check.
+fn collect_statement_io_summary(test_fn: &str, example: &str) -> Option<String> {
+    let summary_path = unique_summary_path();
+    let Some(summary_value) = summary_path.to_str() else {
+        panic!("the summary path should be valid UTF-8");
+    };
+    let test_path = child_test_path(module_path!(), test_fn);
+    let role = match run_in_child(
+        &test_path,
+        &[(STMT_IO_SUMMARY_ENV, Some(summary_value))],
+        || run_example(example),
+    ) {
+        Ok(role) => role,
+        Err(error) => panic!("the summary child test should pass: {error}"),
+    };
+    if role == ChildRole::Child {
+        return None;
+    }
+    Some(summary_file::take_summary(&summary_path))
 }
 
 #[test]
@@ -40,16 +72,12 @@ fn example_compiles_without_diagnostics() { run_example("bootstrap_zero_diagnost
 
 #[test]
 fn example_harness_records_statement_io() {
-    let summary_path = unique_summary_path();
-    with_env_var(STMT_IO_SUMMARY_ENV, summary_path.as_os_str(), || {
-        run_example("stmt_io_model");
-        let summary = match std::fs::read_to_string(&summary_path) {
-            Ok(summary) => summary,
-            Err(error) => panic!("statement I/O summary should be written: {error}"),
-        };
-        let _cleanup = std::fs::remove_file(&summary_path);
-        insta::assert_snapshot!(summary);
-    });
+    let Some(summary) =
+        collect_statement_io_summary("example_harness_records_statement_io", "stmt_io_model")
+    else {
+        return;
+    };
+    insta::assert_snapshot!(summary);
 }
 
 #[test]

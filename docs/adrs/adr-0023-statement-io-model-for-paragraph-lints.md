@@ -109,7 +109,7 @@ Option B. The delivered shape is:
   bindings, and auto-referenced `&mut self` receivers are modifications and
   also reads. Both sets are needed: `treat_mutating_method_calls_as_defs` must
   be computable from the mutation kinds, and counting an overwrite as a read
-  would make an uninitialised local a paragraph input.
+  would make an uninitialized local a paragraph input.
 - Guards are a `GuardSet` bitset so policy masks are one `is_disjoint` test.
 - The paragraph algebra is `followed_by`, `preceded_by`, and `summarize`, with
   production (`defs ∪ kills`) subtracted from the later paragraph's inputs.

@@ -2740,7 +2740,7 @@ version = "0.3.0"
 
 [[package]]
 name = "rustc_hir_typeck"
-version = "0.2.12"
+version = "0.3.0"
 
 [[package]]
 name = "rustc_lexer"
@@ -3021,7 +3021,7 @@ checksum = "bbbb5d9659141646ae647b42fe094daf6c6192d1620870b449d9557f748b2daa"
 
 [[package]]
 name = "single_binding_paragraph"
-version = "0.2.12"
+version = "0.3.0"
 dependencies = [
  "dylint_linting",
  "dylint_testing",
@@ -3892,10 +3892,12 @@ dependencies = [
  "fluent-templates",
  "fs2",
  "glob",
+ "googletest",
  "intl_pluralrules",
  "log",
  "logtest",
  "once_cell",
+ "pretty_assertions",
  "proptest",
  "regex",
  "rstest",
@@ -3996,7 +3998,6 @@ dependencies = [
  "rustc_lint",
  "rustc_span",
  "serde",
- "temp-env",
  "tempfile",
  "thiserror 2.0.21",
  "toml 1.2.2+spec-1.1.0",

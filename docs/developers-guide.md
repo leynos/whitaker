@@ -3033,17 +3033,17 @@ contract.
 `make verus` currently runs the three decomposition-advice proofs (the cosine
 threshold, the positional vector algebra, and the sparse-map refinement bridge)
 and the clone-detector sidecars for `LshConfig::new`, `CandidatePair::new`, and
-AST feature-count accumulation, and the paragraph I/O algebra. `make
-verus-paragraph` runs `verus/paragraph_io_summary.rs`, which declares the
+AST feature-count accumulation, and the paragraph I/O algebra.
+`make verus-paragraph` runs `verus/paragraph_io_summary.rs`, which declares the
 `paragraph_io_model`, `paragraph_io_compose`, `paragraph_io_fold`,
 `paragraph_io_scoping`, and `paragraph_io_witnesses` modules; Verus verifies
-the whole module crate from that root file. `make kani` runs the provable decomposition
-harness and the clone-detector and string-literal harness groups in one pass.
-Three label-propagation harnesses are excluded from that default because they
-cannot reach a verdict: CBMC spends the entire budget in the propagation loop's
-`Vec` and iterator model without discharging the assertions. They remain
-runnable by name, and the design document and roadmap item 6.4.6 record the
-open modelling work.
+the whole module crate from that root file. `make kani` runs the provable
+decomposition harness and the clone-detector and string-literal harness groups
+in one pass. Three label-propagation harnesses are excluded from that default
+because they cannot reach a verdict: CBMC spends the entire budget in the
+propagation loop's `Vec` and iterator model without discharging the assertions.
+They remain runnable by name, and the design document and roadmap item 6.4.6
+record the open modelling work.
 
 ### Spelling gate
 
@@ -5150,6 +5150,12 @@ observe what the pass computed. Use
 `whitaker_lint_core::testing::summary`: it appends `text` as one line to the
 UTF-8 path named by `env_key`, and does nothing when the variable is unset. It
 opens the parent directory through a `cap_std` capability.
+
+The file-writing core is `append_summary_to(path, text)`, which takes the path
+directly. Tests exercise it without touching the process environment, and the
+environment wrapper is covered in a child process whose variable is set at
+spawn time, following the repository rule that tests do not mutate the process
+environment.
 
 Reuse policy: permitted callers are a lint driver's `check_crate_post` and the
 UI harness that sets the variable. Do not copy the writer into a second driver;

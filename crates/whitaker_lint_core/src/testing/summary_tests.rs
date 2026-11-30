@@ -1,12 +1,17 @@
 //! Unit tests for the environment-gated summary writer.
+//!
+//! Tests do not mutate the process environment. The file-append behaviour is
+//! tested through its path-taking helper, and the environment wrapper is
+//! exercised in a child process whose variable is set at spawn time.
 
-use std::{ffi::OsStr, path::Path};
+use std::{ffi::OsString, path::Path};
 
+use camino::{Utf8Path, Utf8PathBuf};
 use rstest::{fixture, rstest};
 use tempfile::TempDir;
-use whitaker_common::test_support::with_env_var;
+use whitaker_common::test_support::{ChildRole, child_test_path, run_in_child};
 
-use super::append_summary_if_requested;
+use super::{append_summary_if_requested, append_summary_to, summary_path, utf8_path};
 
 /// The variable name these tests set, unique to this module.
 const SUMMARY_ENV: &str = "WHITAKER_LINT_CORE_SUMMARY_TEST";
@@ -23,87 +28,112 @@ fn read_summary(path: &Path) -> String {
     std::fs::read_to_string(path).expect("the summary file should be readable as UTF-8")
 }
 
-#[rstest]
-fn unset_variable_writes_nothing(scratch: TempDir) {
-    let path = scratch.path().join("summary.txt");
-    let target = path.clone();
-
-    let result = temp_env::with_var_unset(SUMMARY_ENV, || {
-        append_summary_if_requested(SUMMARY_ENV, "x")
-    });
-
-    assert!(result.is_ok(), "unset variable should succeed: {result:?}");
-    assert!(!target.exists(), "unset variable should write nothing");
+/// Returns a scratch path as the UTF-8 path the writer takes.
+fn as_utf8(path: &Path) -> Utf8PathBuf {
+    Utf8PathBuf::from_path_buf(path.to_path_buf()).expect("the scratch path should be UTF-8")
 }
 
 #[rstest]
-fn set_variable_appends_one_line_per_call(scratch: TempDir) {
+fn appends_one_line_per_call(scratch: TempDir) {
     let path = scratch.path().join("summary.txt");
+    let utf8 = as_utf8(&path);
 
-    with_env_var(SUMMARY_ENV, path.as_os_str(), || {
-        append_summary_if_requested(SUMMARY_ENV, "first").expect("first append should succeed");
-        append_summary_if_requested(SUMMARY_ENV, "second").expect("second append should succeed");
-    });
+    append_summary_to(&utf8, "first").expect("first append should succeed");
+    append_summary_to(&utf8, "second").expect("second append should succeed");
 
     assert_eq!(read_summary(&path), "first\nsecond\n");
 }
 
 #[rstest]
-fn missing_file_is_created(scratch: TempDir) {
+fn creates_a_missing_file(scratch: TempDir) {
     let path = scratch.path().join("nested.txt");
     assert!(!path.exists());
 
-    with_env_var(SUMMARY_ENV, path.as_os_str(), || {
-        append_summary_if_requested(SUMMARY_ENV, "created").expect("append should create the file");
-    });
+    append_summary_to(&as_utf8(&path), "created").expect("append should create the file");
 
     assert_eq!(read_summary(&path), "created\n");
 }
 
 #[rstest]
-fn a_path_without_a_parent_directory_is_rejected() {
-    let result = with_env_var(SUMMARY_ENV, OsStr::new("bare-file-name.txt"), || {
-        append_summary_if_requested(SUMMARY_ENV, "x")
-    });
+fn rejects_a_path_without_a_parent_directory() {
+    let error = append_summary_to(Utf8Path::new("bare-file-name.txt"), "x")
+        .expect_err("a bare file name has no parent");
 
-    assert_eq!(
-        result.expect_err("a bare file name has no parent").kind(),
-        std::io::ErrorKind::InvalidInput
-    );
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
 }
 
 #[rstest]
-fn a_non_utf8_path_is_rejected() {
+fn rejects_a_path_directly_inside_a_root() {
+    let error = append_summary_to(Utf8Path::new("/summary-at-root.txt"), "x")
+        .expect_err("a file directly inside a root would grant too much");
+
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+}
+
+#[rstest]
+fn rejects_a_non_utf8_path() {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt;
 
-        let non_utf8 = OsStr::from_bytes(b"/tmp/\xff\xfe.txt");
-        let result = with_env_var(SUMMARY_ENV, non_utf8, || {
-            append_summary_if_requested(SUMMARY_ENV, "x")
-        });
+        let value = OsString::from(std::ffi::OsStr::from_bytes(b"/tmp/\xff\xfe.txt"));
+        let error = utf8_path(SUMMARY_ENV, value).expect_err("a non-UTF-8 path cannot be opened");
 
-        assert_eq!(
-            result
-                .expect_err("a non-UTF-8 path cannot be opened")
-                .kind(),
-            std::io::ErrorKind::InvalidInput
-        );
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
     }
 }
 
-#[rstest]
-fn a_path_directly_inside_a_root_is_rejected() {
-    let path = Path::new("/").join("summary-at-root.txt");
+#[test]
+fn writes_to_the_path_named_by_the_variable() {
+    let scratch = tempfile::tempdir().expect("a scratch directory should be created");
+    let path = scratch.path().join("summary.txt");
+    let value = path.to_str().expect("the scratch path should be UTF-8");
+    let test_path = child_test_path(module_path!(), "writes_to_the_path_named_by_the_variable");
 
-    let result = with_env_var(SUMMARY_ENV, path.as_os_str(), || {
-        append_summary_if_requested(SUMMARY_ENV, "x")
-    });
+    let role = run_in_child(&test_path, &[(SUMMARY_ENV, Some(value))], || {
+        append_summary_if_requested(SUMMARY_ENV, "child")
+            .expect("the append under the child's variable should succeed");
+    })
+    .expect("the summary child test should pass");
 
-    assert_eq!(
-        result
-            .expect_err("a file directly inside a root would grant too much")
-            .kind(),
-        std::io::ErrorKind::InvalidInput
-    );
+    if role == ChildRole::Child {
+        return;
+    }
+    assert_eq!(read_summary(&path), "child\n");
+}
+
+#[test]
+fn an_unset_variable_is_not_an_error() {
+    let test_path = child_test_path(module_path!(), "an_unset_variable_is_not_an_error");
+
+    let role = run_in_child(&test_path, &[(SUMMARY_ENV, None)], || {
+        assert!(
+            summary_path(SUMMARY_ENV)
+                .expect("reading an unset variable should succeed")
+                .is_none()
+        );
+        append_summary_if_requested(SUMMARY_ENV, "ignored")
+            .expect("an unset variable should not fail the writer");
+    })
+    .expect("the summary child test should pass");
+
+    let _ = role;
+}
+
+#[test]
+fn rejects_a_bare_name_from_the_variable() {
+    let test_path = child_test_path(module_path!(), "rejects_a_bare_name_from_the_variable");
+
+    let role = run_in_child(
+        &test_path,
+        &[(SUMMARY_ENV, Some("bare-file-name.txt"))],
+        || {
+            let error = append_summary_if_requested(SUMMARY_ENV, "x")
+                .expect_err("a bare file name has no parent");
+            assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        },
+    )
+    .expect("the summary child test should pass");
+
+    let _ = role;
 }
