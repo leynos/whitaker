@@ -270,11 +270,12 @@ Whitaker Dylint suite over every workspace member (install via
     `test-root-lib` and `test-nextest-filter` guards set only `-D warnings`.
     The default nextest profile excludes installer integration-test binaries
     whose names carry the `slow_` prefix (`binary(/^slow_/)` in
-    `.config/nextest.toml`); name any new slow installer test `slow_<name>.rs`
-    and keep its `nextest-slow` source marker so
-    `tests/nextest_slow_filter.rs` can still detect the test after a rename.
-    Use `make test NEXTEST_PROFILE=ci` to run the slow tests. `make test` does
-    not run doctests.
+    `.config/nextest.toml`). Every installer test target declares its class in
+    its module documentation: `nextest-slow` with a `slow_`-prefixed file, or
+    `nextest-fast` otherwise. `tests/nextest_slow_filter.rs` rejects an
+    undeclared target, so a new or split test cannot silently enter the default
+    profile. Use `make test NEXTEST_PROFILE=ci` to run the slow tests.
+    `make test` does not run doctests.
   - `make test-doc` runs `cargo test --doc --workspace --all-features` over
     every package except those named in `DOCTEST_EXCLUDES`, then runs the
     `whitaker_lint_core` doctests in a feature-free pass. Its `RUSTFLAGS` omit

@@ -693,13 +693,18 @@ so `slow_toolchain` and `slow_cli` are excluded. These tests perform real
 `rustup` installs and `cargo` builds, so they can take upwards of fifteen
 minutes.
 
-Name any new slow installer test `slow_<name>.rs` and keep the `nextest-slow`
-marker in its module documentation. The prefix is part of the nextest contract,
-so the default profile excludes the binary without a configuration change. The
-marker is the part that survives a rename: `tests/nextest_slow_filter.rs`
-requires the marker and the prefix to agree in both directions, so renaming a
-marked test without the prefix, or splitting one into an unprefixed part that
-keeps the marker, fails the guard (see [#180][issue-180]).
+Every installer integration test declares its class in its module
+documentation, matching its binary name. A slow test is named `slow_<name>.rs`
+and carries `nextest-slow`; every other test carries `nextest-fast`. The prefix
+is part of the nextest contract, so the default profile excludes a slow binary
+without a configuration change.
+
+`tests/nextest_slow_filter.rs` requires the declaration and the name to agree
+in both directions, and rejects an undeclared target. That closes the rename
+and split cases: renaming a marked slow test without the prefix fails, a split
+part must declare its class, and a new slow test cannot silently run in the
+default profile. The declaration travels with the source, so it survives a
+rename (see [#180][issue-180]).
 
 To run the full suite including installer tests, pass the `ci` profile:
 

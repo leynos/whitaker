@@ -1,5 +1,7 @@
 //! Behaviour-driven tests for installer core logic.
 //!
+//! TARGET: installer integration test; nextest class: nextest-fast (default profile runs it)
+//!
 //! These scenarios validate crate resolution, crate name validation, toolchain
 //! parsing, and shell snippet generation using rstest-bdd.
 

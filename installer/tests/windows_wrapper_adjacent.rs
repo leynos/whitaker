@@ -1,6 +1,8 @@
 //! The generated Windows wrapper prefers the installer beside it over `PATH`,
 //! and forwards its arguments and status to that installer.
 //!
+//! TARGET: installer integration test; nextest class: nextest-fast (default profile runs it)
+//!
 //! A `.cmd` stub cannot stand in for the adjacent `whitaker-installer.exe`, so
 //! the adjacent stand-in is this test binary itself, copied beside
 //! `whitaker.ps1`. The wrapper invokes it as `whitaker-installer run -- ARGS`.

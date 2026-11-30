@@ -1,5 +1,7 @@
 //! `scripts/verify-installed-bootstrap.ps1` fails when any property breaks.
 //!
+//! TARGET: installer integration test; nextest class: nextest-fast (default profile runs it)
+//!
 //! The script runs only after a release publishes, so this runs the real
 //! script under `pwsh` against `PATH` stubs (see `windows_verify_support`),
 //! with `-HostsFile` redirecting the github.com denial into a scratch file so

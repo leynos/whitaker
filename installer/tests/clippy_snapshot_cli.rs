@@ -1,5 +1,7 @@
 //! End-to-end behaviour of the `whitaker-clippy-snapshot` binary.
 //!
+//! TARGET: installer integration test; nextest class: nextest-fast (default profile runs it)
+//!
 //! Each test runs the real binary against a small fixture snapshot, pointed
 //! at it with the debug-only manifest override, so every subcommand parses
 //! its arguments, does its work, and reports through its exit status and

@@ -1,6 +1,8 @@
 //! Behaviour-driven tests for artefact naming, manifest, and verification
 //! policy.
 //!
+//! TARGET: installer integration test; nextest class: nextest-fast (default profile runs it)
+//!
 //! These scenarios validate the domain types defined in the `artefact` module
 //! against the rules specified in ADR-001. Tests use the rstest-bdd v0.5.0
 //! mutable world pattern with fallible steps.

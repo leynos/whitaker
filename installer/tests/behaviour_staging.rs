@@ -1,5 +1,7 @@
 //! Behaviour-driven tests for installer staging.
 //!
+//! TARGET: installer integration test; nextest class: nextest-fast (default profile runs it)
+//!
 //! These scenarios cover staged filename conventions and non-writable target
 //! handling.
 

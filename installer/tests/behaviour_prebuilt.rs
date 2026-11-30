@@ -1,4 +1,6 @@
 //! BDD tests for the prebuilt artefact download and verification workflow.
+//!
+//! TARGET: installer integration test; nextest class: nextest-fast (default profile runs it)
 
 use std::{
     path::Path,

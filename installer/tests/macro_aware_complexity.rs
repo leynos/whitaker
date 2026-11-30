@@ -1,5 +1,7 @@
 //! Behaviour tests for delivering the experimental macro-aware lint.
 //!
+//! TARGET: installer integration test; nextest class: nextest-fast (default profile runs it)
+//!
 //! The scenarios cover both sides of the `--experimental` opt-in through plain
 //! crate resolution; no compiler is invoked. The world is local because the
 //! shared resolution world in `behaviour_core.rs` already serves its own
