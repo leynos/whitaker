@@ -1,13 +1,27 @@
-"""Shared fixtures for the prune-safety checker tests."""
+"""Shared fixtures for the script checkers' tests."""
 
 from __future__ import annotations
 
 import subprocess
+import types
 from pathlib import Path
 
 import pytest
 
+import clippy_nightly_gap_support
 from prune_safety_support import OLD_CRATES
+
+
+@pytest.fixture(scope="module")
+def clippy_gap_checker() -> types.ModuleType:
+    """Import the Clippy nightly-gap checker as a module."""
+    return clippy_nightly_gap_support.load_checker()
+
+
+@pytest.fixture(scope="module")
+def clippy_gap_fetch() -> types.ModuleType:
+    """Import the checker's transport module."""
+    return clippy_nightly_gap_support.load_fetch()
 
 
 def _git(repository: Path, *arguments: str) -> None:

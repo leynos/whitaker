@@ -3510,6 +3510,53 @@ toolchain bump must update the channel written here as part of the runbook
     most is a semantic change in `FormatArgs::is_source_literal`, which
     converts firing cases into silence without failing any test.
 
+### Clippy nightly-gap monitor
+
+Whitaker's lints build against Clippy's internals through Dylint, so the pinned
+nightly can move only to one Clippy's `main` supports. Nothing in the build
+notices when the distance grows: a pinned nightly stays green for as long as
+the APIs it uses do, and each month of drift is absorbed in one large upgrade.
+`.github/workflows/clippy-nightly-gap.yml` measures the distance.
+
+The workflow runs weekly and on `workflow_dispatch`, on a GitHub-hosted runner
+with no Rust toolchain and no build. It fetches Clippy's `rust-toolchain.toml`
+from `main` with one bounded raw request, reads Whitaker's pin from the local
+checkout, and compares the two dates. It warns from `WARNING_THRESHOLD_DAYS`
+(45) and fails above `FAILURE_THRESHOLD_DAYS` (60); a failing gap carries both
+annotations, because the warning marks 45 days or more. Both thresholds are
+named constants in `scripts/check_clippy_nightly_gap.py`; the request timeout
+and response byte limit live in its `clippy_nightly_gap_fetch.py` transport
+module. Neither channel is restated in either file, so a pin change is read
+from the two files rather than from the check.
+
+The monitor stays out of the pull-request lane. The gap is already wider than
+the failure threshold, so a PR-blocking check would redden every pull request
+until the coordinated move lands, and the external fetch would add a network
+dependency to unrelated work. A scheduled failure is visible without blocking
+anything else.
+
+Run the check, or its offline test suite, from the repository root:
+
+```sh
+scripts/check_clippy_nightly_gap.py
+make test-clippy-nightly-gap
+```
+
+The test target runs the suite against two selected Cyclopts releases, the
+pinned 5.2.0 and the last 2.x patch 2.9.9, both admitted by the script's
+`cyclopts>=2.9` metadata. Cyclopts 2.x returns the command's integer from
+`app()` while 5.x exits with it, so the script wraps the call in `sys.exit` and
+the suite exercises both behaviours.
+
+The monitor is a lag signal only. A failure does not authorize, prepare, or
+prove a safe nightly move; the
+[Rust toolchain bump runbook](#rust-toolchain-bump-runbook) and the installer
+rollout in [#561](https://github.com/leynos/whitaker/issues/561) still own that
+move. A network failure is transient: re-run the workflow. The monitor reads
+both files and edits neither, and it is separate from the offline Clippy
+snapshot path in
+[ADR 0009](adrs/adr-0009-verified-clippy-snapshot-for-the-dylint-driver-bootstrap.md).
+
 ### `ra_ap_syntax` re-pinning runbook
 
 1. Choose a `ra_ap_syntax` snapshot contemporaneous with the pinned Rust
@@ -7344,3 +7391,8 @@ The entry carries no `dependencies` label on purpose. The Dependabot automerge
 workflow requires that label (`required-label` defaults to `dependencies`) and
 merges a green pull request that has it, so a toolchain bump, which needs the
 coupled revisions moved by hand, must not merge unattended.
+
+The scheduled [Clippy nightly-gap monitor](#clippy-nightly-gap-monitor) reports
+how far Clippy's own nightly is ahead of Whitaker's, but it neither moves the
+pin nor proves a move safe. Treat it as an early-warning signal for starting
+the coordinated update above, not as a replacement for it.

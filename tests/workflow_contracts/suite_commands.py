@@ -26,9 +26,9 @@ SUITE_COMMANDS: typ.Final[tuple[str, ...]] = ("make test", "make coverage")
 #: Commands that contain a suite command as a prefix but run something
 #: else entirely. `make test-doc` is doctests, outside nextest; the others
 #: are checkers that happen to be named for what they check.
-#: `make test-sccache-health` runs the sccache health checker's own pytest
-#: suite on the gha lanes, not nextest. `make coverage-build` compiles the
-#: instrumented tests and runs none of them.
+#: `make test-sccache-health` and `make test-clippy-nightly-gap` run their
+#: checkers' own pytest suites on the gha lanes, not nextest. `make
+#: coverage-build` compiles the instrumented tests and runs none of them.
 NOT_SUITE_COMMANDS: typ.Final[tuple[str, ...]] = (
     "make coverage-build",
     "make test-doc",
@@ -37,6 +37,7 @@ NOT_SUITE_COMMANDS: typ.Final[tuple[str, ...]] = (
     "make test-markdown-format",
     "make test-prune-safety",
     "make test-sccache-health",
+    "make test-clippy-nightly-gap",
 )
 
 #: Shapes that put a suite command on a line without running it as the

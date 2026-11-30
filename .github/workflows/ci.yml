@@ -527,6 +527,9 @@ jobs:
       - name: sccache health checker
         run: make test-sccache-health
 
+      - name: Clippy nightly-gap checker
+        run: make test-clippy-nightly-gap
+
       - name: Install Nixie
         uses: leynos/shared-actions/.github/actions/install-nixie@ff1dd759dfffc0db3459e30e833f52437ee62b57
         with:

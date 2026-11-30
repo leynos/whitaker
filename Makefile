@@ -1,4 +1,4 @@
-.PHONY: help all clean fetch test warm-test-builds trybuild-contracts test-doc mutation-baseline mutation-baseline-build coverage build release lint fmt check-fmt markdownlint nixie publish-check typecheck install-smoke installer-msrv-check release-installer-dry-run package-root-cli package-lints workflow-test workflow-test-deps test-workflow-contracts test-markdown-format test-glibc-baseline test-prune-safety test-sccache-health verus kani install-verus install-kani verus-clone-detector kani-clone-detector verus-string-literals kani-string-literals verus-node-origin spelling skill-frontmatter-lint skill-manifest-validate skill-metadata-check skill-manifest-check test-skill-metadata-check clippy-snapshot clippy-snapshot-bundle dylint-env dylint-smoke dylint-tools interrogate test-root-lib test-nextest-filter lint-python lint-clippy lint-whitaker
+.PHONY: help all clean fetch test warm-test-builds trybuild-contracts test-doc mutation-baseline mutation-baseline-build coverage build release lint fmt check-fmt markdownlint nixie publish-check typecheck install-smoke installer-msrv-check release-installer-dry-run package-root-cli package-lints workflow-test workflow-test-deps test-workflow-contracts test-markdown-format test-glibc-baseline test-prune-safety test-sccache-health test-clippy-nightly-gap verus kani install-verus install-kani verus-clone-detector kani-clone-detector verus-string-literals kani-string-literals verus-node-origin spelling skill-frontmatter-lint skill-manifest-validate skill-metadata-check skill-manifest-check test-skill-metadata-check clippy-snapshot clippy-snapshot-bundle dylint-env dylint-smoke dylint-tools interrogate test-root-lib test-nextest-filter lint-python lint-clippy lint-whitaker
 
 # Make chooses the recipe shell itself, so the `shell: bash` default in the
 # workflows does not reach recipes; the `/bin/sh` it would otherwise use
@@ -211,6 +211,12 @@ YAMLLINT_VERSION ?= 1.38.0
 # Mirrors the inline `pyyaml` pin in `scripts/check_skill_metadata.py`; the
 # unit tests resolve this one with `uv run --with`.
 PYYAML_VERSION ?= 6.0.2
+# Cyclopts is the CLI framework for the project's scripts. The checker declares
+# `cyclopts>=2.9` in its inline metadata, so its tests run against two selected
+# releases from that admitted range: the pinned current release and the last
+# 2.x patch.
+CYCLOPTS_VERSION ?= 5.2.0
+CYCLOPTS_MINIMUM_VERSION ?= 2.9.9
 SKILLS_REF_COMMIT := 69ef37e9424c0a7ea9dd2293b559e43ec8176379
 SKILLS_REF_SOURCE := git+https://github.com/agentskills/agentskills.git@$(SKILLS_REF_COMMIT)\#subdirectory=skills-ref
 SKILLS_REF_PATH := $(shell printf '%s' '$(PATH)' | tr ':' '\n' | awk -v lody='$(HOME)/.lody' '$$0 != lody && index($$0, lody "/") != 1 { printf "%s%s", separator, $$0; separator = ":" }')
@@ -591,6 +597,24 @@ test-sccache-health: ## Validate the sccache health checker the gha lanes run
 		python -m pytest scripts/tests/test_check_sccache_health.py -c /dev/null \
 		--rootdir=. -p no:cacheprovider --doctest-modules \
 		scripts/check_sccache_health.py
+
+# The checker suite and its doctests, run once per selected Cyclopts release.
+CLIPPY_NIGHTLY_GAP_PYTEST = python -m pytest \
+	scripts/tests/test_check_clippy_nightly_gap.py \
+	scripts/tests/test_check_clippy_nightly_gap_fetch.py \
+	scripts/tests/test_check_clippy_nightly_gap_cli.py \
+	-c /dev/null --rootdir=. -p no:cacheprovider --doctest-modules \
+	scripts/check_clippy_nightly_gap.py
+
+test-clippy-nightly-gap: ## Validate the scheduled Clippy nightly-gap checker
+	@$(UV_ENV) $(UV) run --no-project --python 3.14 \
+		--with pytest==9.0.2 --with hypothesis==6.151.9 \
+		--with cyclopts==$(CYCLOPTS_MINIMUM_VERSION) \
+		$(CLIPPY_NIGHTLY_GAP_PYTEST)
+	@$(UV_ENV) $(UV) run --no-project --python 3.14 \
+		--with pytest==9.0.2 --with hypothesis==6.151.9 \
+		--with cyclopts==$(CYCLOPTS_VERSION) \
+		$(CLIPPY_NIGHTLY_GAP_PYTEST)
 
 test-skill-metadata-check: ## Validate the Agent Skills metadata checker
 	@$(UV_ENV) $(UV) run --no-project --python 3.14 \
