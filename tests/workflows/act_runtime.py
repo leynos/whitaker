@@ -18,8 +18,10 @@ from pathlib import Path
 from tests.workflows.workflow_paths import EVENT_PATH, REPO_ROOT, WORKFLOW_PATH
 from tests.workflows.workflow_test_helpers import lint_crates_from_workflow
 
-#: The single matrix leg the `build-lints` smoke test exercises.
-MATRIX = {"os": "ubuntu-latest", "target": "x86_64-unknown-linux-gnu"}
+#: The single matrix leg the `build-lints` smoke test exercises. The label must
+#: match the leg `rolling-release.yml` declares, or `act` drops the inclusion
+#: and runs the job with no matrix at all.
+MATRIX = {"os": "ubicloud-standard-2-ubuntu-2204", "target": "x86_64-unknown-linux-gnu"}
 ACT_LIST_TIMEOUT_SECONDS = 60
 ACT_RUN_TIMEOUT_SECONDS = 900
 
@@ -32,6 +34,7 @@ class ActOptions:
     event_path: Path | None = None
     matrix: dict[str, str] = field(default_factory=dict)
     env: dict[str, str] = field(default_factory=dict)
+    platform: str = "ubuntu-latest"
 
 
 def _act_command(
@@ -46,7 +49,7 @@ def _act_command(
         "-j",
         job_id,
         "-P",
-        "ubuntu-latest=catthehacker/ubuntu:act-latest",
+        f"{options.platform}=catthehacker/ubuntu:act-latest",
         "--json",
         "--bind",
     ]
@@ -71,9 +74,11 @@ def run_act_job(
 ) -> tuple[int, str]:
     """Run one workflow job through `act` from a chosen checkout.
 
-    ``workflow_path`` may sit outside ``.github/workflows`` and outside the
-    checkout, as the generated rehearsal workflow does; it is resolved
-    relative to ``workdir`` because `act` reads it from the mounted checkout.
+    ``workflow_path`` must lie inside ``workdir`` because `act` reads it from
+    the mounted checkout. The generated rehearsal workflow is at the checkout
+    root rather than under ``.github/workflows``; that is allowed, but a path
+    outside the checkout is not, and ``relative_to`` reports it as a
+    ``ValueError`` rather than staging it.
 
     Returns
     -------
@@ -115,6 +120,7 @@ def run_act_build_lints(*, artefact_dir: Path) -> tuple[int, str]:
             event_path=EVENT_PATH,
             matrix=MATRIX,
             env={"LINT_CRATES": " ".join(lint_crates_from_workflow())},
+            platform=MATRIX["os"],
         ),
     )
 
