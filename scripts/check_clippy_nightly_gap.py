@@ -341,7 +341,11 @@ def _is_loopback(host: str | None) -> bool:
 
 def _require_allowed_url(url: str) -> None:
     """Refuse anything but HTTPS or a loopback HTTP URL."""
-    parsed = urllib.parse.urlparse(url)
+    try:
+        parsed = urllib.parse.urlparse(url)
+    except ValueError as error:
+        message = f"refusing to fetch {url!r}: it is not a valid URL"
+        raise NightlyGapError(message) from error
     if parsed.scheme == "https" and parsed.hostname:
         return
     if parsed.scheme == "http" and _is_loopback(parsed.hostname):

@@ -143,6 +143,7 @@ def test_an_http_error_reports_its_status(
         pytest.param("file:///etc/passwd", id="file"),
         pytest.param("http://example.com/rust-toolchain.toml", id="remote-http"),
         pytest.param("https:///rust-toolchain.toml", id="https-without-host"),
+        pytest.param("https://[", id="unparseable-url"),
         pytest.param("not-a-url", id="not-a-url"),
     ],
 )
