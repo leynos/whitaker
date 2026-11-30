@@ -90,6 +90,26 @@ class NightlyGapError(Exception):
     """A toolchain source did not yield a dated nightly channel."""
 
 
+def _redirect_failure(arguments: tuple[object, ...]) -> str:
+    """Describe a refused redirect, naming the request and any target."""
+    source = (
+        cast(urllib.request.Request, arguments[0]).full_url
+        if arguments
+        else "the requested URL"
+    )
+    headers = arguments[4] if len(arguments) > 4 else None
+    target = (
+        cast(email.message.Message, headers).get("Location")
+        if headers is not None
+        else None
+    )
+    destination = f" to {target!r}" if target is not None else ""
+    return (
+        f"refusing redirect from {source!r}{destination}: the toolchain file "
+        "must be served directly over https or loopback http"
+    )
+
+
 class _NoRedirects(urllib.request.HTTPRedirectHandler):
     """Refuse every redirect so one check makes exactly one request."""
 
@@ -100,17 +120,7 @@ class _NoRedirects(urllib.request.HTTPRedirectHandler):
         tuple is read rather than naming parameters the override cannot
         change.
         """
-        headers = arguments[4] if len(arguments) > 4 else None
-        target = (
-            cast(email.message.Message, headers).get("Location")
-            if headers is not None
-            else None
-        )
-        error = (
-            f"refusing redirect to {target!r}: the toolchain file must be "
-            "served directly over https or loopback http"
-        )
-        raise NightlyGapError(error)
+        raise NightlyGapError(_redirect_failure(arguments))
 
     http_error_301 = http_error_302
     http_error_303 = http_error_302

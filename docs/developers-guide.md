@@ -3541,6 +3541,11 @@ scripts/check_clippy_nightly_gap.py
 make test-clippy-nightly-gap
 ```
 
+The test target runs the suite against both the pinned Cyclopts release and the
+last 2.x patch admitted by the script's `cyclopts>=2.9` metadata. Cyclopts 2.x
+returns the command's integer from `app()` while 5.x exits with it, so the
+script wraps the call in `sys.exit` and the suite exercises both behaviours.
+
 The monitor is a lag signal only. A failure does not authorize, prepare, or
 prove a safe nightly move; the
 [Rust toolchain bump runbook](#rust-toolchain-bump-runbook) and the installer

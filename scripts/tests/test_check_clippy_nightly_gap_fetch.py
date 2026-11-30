@@ -70,21 +70,31 @@ def test_the_fetch_makes_exactly_one_request(
     assert recorder.handlers == (clippy_gap_checker._NoRedirects,), recorder.handlers
 
 
-def test_a_redirect_is_refused_rather_than_followed(
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        pytest.param(
+            {"Location": "http://example.com/rust-toolchain.toml"},
+            "http://example.com/rust-toolchain.toml",
+            id="with-target",
+        ),
+        pytest.param({}, "served directly", id="without-location"),
+    ],
+)
+def test_a_redirect_names_the_requested_url_and_any_target(
     clippy_gap_checker: types.ModuleType,
+    headers: dict[str, str],
+    expected: str,
 ) -> None:
-    """An HTTPS redirect to plain HTTP must not bypass the scheme policy."""
+    """A refused redirect names the request, and its target when supplied."""
     handler = clippy_gap_checker._NoRedirects()
     request = urllib.request.Request(UNREACHABLE)
     with pytest.raises(clippy_gap_checker.NightlyGapError, match="redirect") as caught:
-        handler.http_error_302(
-            request,
-            None,
-            302,
-            "Found",
-            {"Location": "http://example.com/rust-toolchain.toml"},
-        )
-    assert "http://example.com/rust-toolchain.toml" in str(caught.value)
+        handler.http_error_302(request, None, 302, "Found", headers)
+    message = str(caught.value)
+    assert UNREACHABLE in message, message
+    assert expected in message, message
+    assert "None" not in message, message
 
 
 @pytest.mark.parametrize(
@@ -143,7 +153,7 @@ def test_an_http_error_reports_its_status(
         pytest.param("file:///etc/passwd", id="file"),
         pytest.param("http://example.com/rust-toolchain.toml", id="remote-http"),
         pytest.param("https:///rust-toolchain.toml", id="https-without-host"),
-        pytest.param("https://[", id="unparseable-url"),
+        pytest.param("https://[", id="malformed-url"),
         pytest.param("not-a-url", id="not-a-url"),
     ],
 )
