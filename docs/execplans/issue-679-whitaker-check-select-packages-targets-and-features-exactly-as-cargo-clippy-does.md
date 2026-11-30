@@ -359,12 +359,12 @@ a code change and a reversed test expectation.
   stopping at the budget without direction would abandon a validated change;
   the overrun is recorded here and in the pull request instead. The remaining
   budgets (documentation, dependencies, architecture) held. Full disposition:
-  at HEAD the change touches 99 paths, of which 1 is this ExecPlan, leaving 98
-  non-ExecPlan files against the 30-file tolerance — a 3.3× overrun recorded
-  rather than waived. Of those 108, 59 are the ten fixture workspaces under
-  `tests/data/cargo_selection/` (each a `Cargo.toml` plus its member and source
-  files), 6 are split test modules, and the rest are the production modules,
-  the differential harness and documentation.
+  at HEAD the change touches 108 paths, of which 1 is this ExecPlan, leaving
+  107 non-ExecPlan files against the 30-file tolerance — a 3.6× overrun
+  recorded rather than waived. Of those 107, 59 are the ten fixture workspaces
+  under `tests/data/cargo_selection/` (each a `Cargo.toml` plus its member and
+  source files), 6 are split test modules, and the rest are the production
+  modules, the differential harness and documentation.
 - D8. Apply target eligibility and Cargo's package-ID forms to the listing, and
   report the listing unavailable when a package selector is forwarded after
   `--`. Rationale: a listing that names a library-only member under `--bins`,
