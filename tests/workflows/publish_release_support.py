@@ -30,15 +30,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from tests.workflows.publish_release_fake_gh import FAKE_GH_SOURCE
+from tests.workflows.publish_release_fake_gh import FAKE_GH_SOURCE, MUTATIONS
 
 SCRIPT_NAME = "publish-rolling-release.sh"
 RELEASE_SHA = "0123456789abcdef0123456789abcdef01234567"
 RELEASE_SHORT_SHA = "0123456"
-
-#: The subcommands that change the release. The clean-up tests assert that a
-#: failed guard produces none of these.
-MUTATIONS = frozenset({"create", "upload", "edit", "delete-asset"})
 
 
 @dataclass(frozen=True)
@@ -102,14 +98,20 @@ def _staged_manifest(name: str, local_assets: list[str]) -> dict[str, str]:
 def _seed_state(
     published: list[str], release_manifests: dict[str, dict[str, Any]] | None
 ) -> dict[str, Any]:
-    """Return the release state those published names describe."""
+    """Return the release state those published names describe.
+
+    Asset contents are stored base64-encoded, as a real release stores bytes:
+    an archive is not text, and a fake that decoded every asset would fail on
+    the very archive the publisher uploads.
+    """
     assets: dict[str, str] = {}
     for name in published:
         if name.startswith("manifest-"):
             body = (release_manifests or {}).get(name)
-            assets[name] = json.dumps(body or _default_manifest(name))
+            content = json.dumps(body or _default_manifest(name))
         else:
-            assets[name] = "published payload"
+            content = "published payload"
+        assets[name] = _base64(content)
     return {"exists": True, "title": "", "notes": "", "assets": assets}
 
 
@@ -166,7 +168,12 @@ def run_publish(
         "FAKE_GH_LOG": str(log_path),
         "FAKE_GH_DOWNLOAD_FAILS": "true" if download_fails else "false",
         "FAKE_GH_OMIT": " ".join(omitted_downloads or []),
-        "FAKE_GH_EXTRA_MANIFESTS": json.dumps(extra_manifests or {}),
+        "FAKE_GH_EXTRA_MANIFESTS": json.dumps(
+            {
+                name: _base64(content)
+                for name, content in (extra_manifests or {}).items()
+            }
+        ),
         "FAKE_GH_TSV": _base64(tsv),
         "GITHUB_REPOSITORY": "leynos/whitaker",
         "RELEASE_SHA": RELEASE_SHA,

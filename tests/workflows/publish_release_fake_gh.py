@@ -8,8 +8,13 @@ it as `gh`. See ``publish_release_support`` for the state and log contract.
 
 from __future__ import annotations
 
+#: The subcommands that change the release. A test that asserts a guarded
+#: failure changed nothing filters the log by this set.
+MUTATIONS = frozenset({"create", "upload", "edit", "delete-asset"})
+
 #: The fake's program text, without a shebang.
 FAKE_GH_SOURCE = r'''
+import base64
 import fnmatch
 import json
 import os
@@ -41,11 +46,21 @@ def record(kind, argv, **fields):
 
 
 def read_asset(path):
+    """Return the asset's bytes base64-encoded, as a release stores them."""
     try:
-        with open(path, encoding="utf-8") as handle:
-            return handle.read()
+        with open(path, "rb") as handle:
+            return base64.b64encode(handle.read()).decode("ascii")
     except OSError as error:
         fail(f"cannot read {path}: {error}")
+
+
+def write_asset(path, content):
+    """Write one stored asset's bytes to ``path``."""
+    try:
+        with open(path, "wb") as handle:
+            handle.write(base64.b64decode(content))
+    except OSError as error:
+        fail(f"cannot write {path}: {error}")
 
 
 def flag_value(args, flag):
@@ -170,12 +185,7 @@ elif command == "download":
     for name, content in {**state["assets"], **extras}.items():
         if name in omitted or not fnmatch.fnmatch(name, pattern):
             continue
-        path = os.path.join(directory, name)
-        try:
-            with open(path, "w", encoding="utf-8") as handle:
-                handle.write(content)
-        except OSError as error:
-            fail(f"cannot write {path}: {error}")
+        write_asset(os.path.join(directory, name), content)
     record("download", argv)
 elif command == "edit":
     flags, positionals = split_flags(args, valued=("--title", "--notes"))
