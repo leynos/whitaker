@@ -1,10 +1,12 @@
 //! The translation from Cargo's document to the port's facts.
 
+use std::collections::BTreeMap;
+
 use camino::Utf8Path;
 use tempfile::TempDir;
 
 use super::{CargoMetadataQuery, translate};
-use crate::ports::{PackageQueryError, WorkspaceQuery, WorkspaceQueryRequest};
+use crate::ports::{PackageFacts, PackageQueryError, WorkspaceQuery, WorkspaceQueryRequest};
 
 /// A minimal `cargo metadata` document with one root package and a member.
 ///
@@ -24,28 +26,29 @@ fn the_translation_keeps_cargos_own_answer() {
 
     assert_eq!(facts.workspace_root.as_str(), "/work/app");
     assert_eq!(
-        facts
-            .members
-            .iter()
-            .map(|package| package.name.as_str())
-            .collect::<Vec<_>>(),
+        names(&facts.members),
         ["rootpkg", "member_a"],
         "every workspace member must be listed"
     );
     assert_eq!(
-        facts
-            .default_members
-            .iter()
-            .map(|package| package.name.as_str())
-            .collect::<Vec<_>>(),
+        names(&facts.default_members),
         ["member_a"],
         "the default selection must be Cargo's, not a guess"
     );
-    let member = facts
-        .members
+    assert_member_facts(find(&facts.members, "member_a"));
+    assert_root_facts(find(&facts.members, "rootpkg"));
+}
+
+/// Find a package by name, or fail the test.
+fn find<'a>(packages: &'a [PackageFacts], name: &str) -> &'a PackageFacts {
+    packages
         .iter()
-        .find(|package| package.name == "member_a")
-        .expect("member_a should be a member");
+        .find(|package| package.name == name)
+        .expect("the fixture member should be present")
+}
+
+/// Require the member's targets and resolved features to survive.
+fn assert_member_facts(member: &PackageFacts) {
     assert!(
         member.has_library(),
         "the library target must survive the translation"
@@ -62,15 +65,27 @@ fn the_translation_keeps_cargos_own_answer() {
         Some(&[][..]),
         "the member's resolved feature set must be Cargo's answer"
     );
-    let root = facts
-        .members
-        .iter()
-        .find(|package| package.name == "rootpkg")
-        .expect("rootpkg should be a member");
+    assert_eq!(
+        member.dependency_features.as_ref(),
+        Some(&BTreeMap::from([(
+            "rootpkg".to_owned(),
+            vec!["default".to_owned()]
+        )])),
+        "an activated dependency must carry its resolved features"
+    );
+}
+
+/// Require the root package's features and empty dependency map to survive.
+fn assert_root_facts(root: &PackageFacts) {
     assert_eq!(
         root.resolved_features.as_deref(),
         Some(&["default".to_owned()][..]),
         "a resolved node's features must be attached to its package"
+    );
+    assert_eq!(
+        root.dependency_features.as_ref(),
+        Some(&BTreeMap::new()),
+        "a package without dependencies has an empty dependency map"
     );
 }
 
@@ -92,9 +107,18 @@ fn a_missing_resolve_section_leaves_features_unresolved() {
         facts
             .members
             .iter()
-            .all(|package| package.resolved_features.is_none()),
-        "an answer without a resolve section must not claim a feature set"
+            .all(|package| package.resolved_features.is_none()
+                && package.dependency_features.is_none()),
+        "an answer without a resolve section must not claim a feature set or dependency map"
     );
+}
+
+/// The package names, in the order given.
+fn names<'a>(packages: impl IntoIterator<Item = &'a PackageFacts>) -> Vec<&'a str> {
+    packages
+        .into_iter()
+        .map(|package| package.name.as_str())
+        .collect()
 }
 
 /// Write a `cargo` stub that prints `body` on stdout, `message` on

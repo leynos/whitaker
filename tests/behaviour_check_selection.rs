@@ -217,6 +217,30 @@ fn required_features_gate_coverage(#[case] case: Case<'_>) {
     assert_matches(case, &observed);
 }
 
+/// A target gated on a dependency's feature follows Cargo's resolution.
+///
+/// `app`'s binary requires `lib_dep/extra`. Cargo enables that feature through
+/// the enabler's activated optional dependency or through the qualified CLI
+/// feature, and skips the binary when nothing enables it. The listing must
+/// follow the same answer in all three cases.
+#[rstest]
+#[case::disabled(scenario("dependency_features", ".", &["--workspace", "--bins"]))]
+#[case::unified(scenario(
+    "dependency_features",
+    ".",
+    &["--workspace", "--bins", "--features", "enabler/enable"]
+))]
+#[case::qualified(scenario(
+    "dependency_features",
+    ".",
+    &["--workspace", "--bins", "--features", "lib_dep/extra"]
+))]
+fn a_dependency_qualified_feature_gates_coverage(#[case] case: Case<'_>) {
+    let observed = observe(case).expect("the differential case should run");
+
+    assert_matches(case, &observed);
+}
+
 /// A library can opt out of the test harness.
 #[test]
 fn a_library_without_a_test_harness_is_not_listed_under_tests() {

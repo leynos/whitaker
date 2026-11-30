@@ -209,6 +209,7 @@ mod tests {
             manifest_path: format!("/work/app/{name}/Cargo.toml").into(),
             targets: Vec::new(),
             resolved_features: None,
+            dependency_features: None,
         }
     }
 

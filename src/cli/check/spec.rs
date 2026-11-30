@@ -46,6 +46,7 @@ impl<'a> VersionSpec<'a> {
 ///     manifest_path: "/work/app/Cargo.toml".into(),
 ///     targets: Vec::new(),
 ///     resolved_features: None,
+///     dependency_features: None,
 /// };
 /// assert_eq!(matches(&PackageSpec::from("app"), &package), Some(true));
 /// assert_eq!(matches(&PackageSpec::from("app@0.1"), &package), Some(true));
@@ -219,6 +220,7 @@ mod tests {
                 has_test_harness: true,
             }],
             resolved_features: None,
+            dependency_features: None,
         }
     }
 

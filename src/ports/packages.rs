@@ -11,7 +11,7 @@
 //! workspace — so a divergence between Whitaker's idea of "the default" and
 //! Cargo's is impossible by construction.
 
-use std::io;
+use std::{collections::BTreeMap, io};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use thiserror::Error;
@@ -107,6 +107,16 @@ pub struct PackageFacts {
     /// re-implementing feature resolution; `None` means the answer is
     /// unavailable, and a target with required features is then unresolved.
     pub resolved_features: Option<Vec<String>>,
+    /// The features Cargo resolved for each dependency, by the name the
+    /// manifest uses.
+    ///
+    /// A target's `required-features` may name a dependency feature, such as
+    /// `lib_dep/extra`; Cargo then skips the target unless that dependency's
+    /// feature is enabled, including through another package's dependency
+    /// declaration. The map records only the dependencies Cargo activated for
+    /// the query, so a qualifier that is absent is a feature Cargo does not
+    /// enable. `None` means Cargo reported no resolve data at all.
+    pub dependency_features: Option<BTreeMap<String, Vec<String>>>,
 }
 
 impl PackageFacts {
@@ -128,6 +138,7 @@ impl PackageFacts {
     ///     manifest_path: "/work/app/Cargo.toml".into(),
     ///     targets: Vec::new(),
     ///     resolved_features: None,
+    ///     dependency_features: None,
     /// };
     /// assert_eq!(package.directory().as_str(), "/work/app");
     /// ```
@@ -156,6 +167,7 @@ impl PackageFacts {
     ///         has_test_harness: true,
     ///     }],
     ///     resolved_features: None,
+    ///     dependency_features: None,
     /// };
     /// assert!(package.has_library());
     /// ```

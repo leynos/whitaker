@@ -143,14 +143,19 @@ impl WorkspaceQuery for CargoMetadataQuery {
 /// the listing shows nothing rather than showing a guess; the lint run is
 /// unaffected either way.
 fn translate(metadata: &Metadata) -> WorkspaceFacts {
-    let resolved = resolved_features(metadata);
+    let resolution = Resolution::read(metadata);
     let by_id: BTreeMap<&str, PackageFacts> = metadata
         .packages
         .iter()
         .map(|package| {
+            let id = package.id.repr.as_str();
             (
-                package.id.repr.as_str(),
-                package_facts(package, resolved.get(package.id.repr.as_str())),
+                id,
+                package_facts(
+                    package,
+                    resolution.features.get(id).map(Vec::as_slice),
+                    resolution.dependencies.get(id),
+                ),
             )
         })
         .collect();
@@ -170,26 +175,68 @@ fn translate(metadata: &Metadata) -> WorkspaceFacts {
     }
 }
 
-/// Collect each package's resolved feature set from the dependency graph.
+/// Cargo's resolved features for every package, and each package's activated
+/// dependencies.
 ///
 /// A metadata answer without a resolve section (an older Cargo, or a failed
-/// resolution) leaves every package unresolved rather than assuming none.
-fn resolved_features(metadata: &Metadata) -> BTreeMap<&str, Vec<String>> {
-    metadata
-        .resolve
-        .as_ref()
-        .map_or_else(BTreeMap::new, |resolve| {
-            resolve
-                .nodes
-                .iter()
-                .map(|node| {
-                    (
-                        node.id.repr.as_str(),
-                        node.features.iter().map(ToString::to_string).collect(),
-                    )
-                })
-                .collect()
+/// resolution) resolves nothing, leaving every package unresolved rather than
+/// assuming a feature set or a dependency graph.
+struct Resolution<'a> {
+    /// The features Cargo enabled per package id.
+    features: BTreeMap<&'a str, Vec<String>>,
+    /// Each package id's activated dependencies, by the manifest's name.
+    dependencies: BTreeMap<&'a str, BTreeMap<String, Vec<String>>>,
+}
+
+impl<'a> Resolution<'a> {
+    /// Read the resolve section into per-package lookups.
+    fn read(metadata: &'a Metadata) -> Self {
+        let Some(resolve) = metadata.resolve.as_ref() else {
+            return Self {
+                features: BTreeMap::new(),
+                dependencies: BTreeMap::new(),
+            };
+        };
+        let features: BTreeMap<&str, Vec<String>> = resolve
+            .nodes
+            .iter()
+            .map(|node| {
+                (
+                    node.id.repr.as_str(),
+                    node.features.iter().map(ToString::to_string).collect(),
+                )
+            })
+            .collect();
+        let dependencies = resolve
+            .nodes
+            .iter()
+            .map(|node| (node.id.repr.as_str(), dependency_features(node, &features)))
+            .collect();
+        Self {
+            features,
+            dependencies,
+        }
+    }
+}
+
+/// Collect one package's activated dependency features by manifest name.
+///
+/// Cargo reports a dependency under the name the manifest uses, including a
+/// rename, and lists only the dependencies it activated in the resolution; an
+/// optional dependency that nothing enabled is absent, which is exactly what
+/// the target-eligibility check needs.
+fn dependency_features(
+    node: &cargo_metadata::Node,
+    features: &BTreeMap<&str, Vec<String>>,
+) -> BTreeMap<String, Vec<String>> {
+    node.deps
+        .iter()
+        .filter_map(|dependency| {
+            features
+                .get(dependency.pkg.repr.as_str())
+                .map(|enabled| (dependency.name.clone(), enabled.clone()))
         })
+        .collect()
 }
 
 /// Look up every package id in the order the id list gives.
@@ -205,7 +252,8 @@ fn resolve(
 /// Describe one package the way the listing needs it.
 fn package_facts(
     package: &cargo_metadata::Package,
-    resolved_features: Option<&Vec<String>>,
+    resolved_features: Option<&[String]>,
+    dependency_features: Option<&BTreeMap<String, Vec<String>>>,
 ) -> PackageFacts {
     PackageFacts {
         name: package.name.to_string(),
@@ -221,7 +269,8 @@ fn package_facts(
                 has_test_harness: target.test,
             })
             .collect(),
-        resolved_features: resolved_features.cloned(),
+        resolved_features: resolved_features.map(<[String]>::to_vec),
+        dependency_features: dependency_features.cloned(),
     }
 }
 

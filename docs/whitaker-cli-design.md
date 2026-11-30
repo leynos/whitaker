@@ -404,17 +404,25 @@ flags and its lockfile and network mode (`--locked`, `--frozen`, `--offline`),
 so the query cannot write or fetch what the run was told not to, and each
 package's resolve node lists the features Cargo enabled, including features
 unified through dependencies and package-qualified selections such as
-`member/cli`. When a target has required features and Cargo reports no resolved
-node for its package, the listing is reported unavailable rather than guessed.
-`cargo metadata` does not report a target's `bench` flag, so `--benches`
-follows the target kinds and a manifest's `bench = false` is the one case the
-listing can overstate. An exclusion that names nothing is a Cargo warning, not
-an error, so the listing ignores it; a `-p` selector that names nothing is
-validated even in workspace mode, because Cargo rejects the invocation. The
-listing is advisory: a metadata failure is noted and the run continues, and
-Cargo reports any real workspace defect with the status the exit contract
-already gives it. A package, target or feature selector written after `--`
-reaches Cargo but not the listing's model, so the listing is reported
+`member/cli`. A `required-features` entry that names a dependency's feature,
+such as `lib_dep/extra`, is matched against that dependency's resolved set; a
+qualifier Cargo did not activate makes the target ineligible, which is what
+Cargo does after warning. When a target has required features and Cargo reports
+no resolved node for its package, the listing is reported unavailable rather
+than guessed. The resolve section describes the whole workspace and every
+target kind, so a feature enabled only through an unselected member's
+dependency or through a member's dev-dependency can make the listing overstate
+coverage for a `--lib` or `--bins` run; an absent feature remains a reliable
+negative, and Cargo's build-mode-specific set is not exposed by
+`cargo metadata`. `cargo metadata` does not report a target's `bench` flag, so
+`--benches` follows the target kinds and a manifest's `bench = false` is the
+other case the listing can overstate. An exclusion that names nothing is a
+Cargo warning, not an error, so the listing ignores it; a `-p` selector that
+names nothing is validated even in workspace mode, because Cargo rejects the
+invocation. The listing is advisory: a metadata failure is noted and the run
+continues, and Cargo reports any real workspace defect with the status the exit
+contract already gives it. A package, target or feature selector written after
+`--` reaches Cargo but not the listing's model, so the listing is reported
 unavailable rather than showing a set that differs from the run. `-q`
 suppresses the listing and the deprecation notice.
 

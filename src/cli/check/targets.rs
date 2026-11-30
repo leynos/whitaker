@@ -47,6 +47,7 @@ use crate::ports::{PackageFacts, TargetFacts};
 ///         has_test_harness: true,
 ///     }],
 ///     resolved_features: None,
+///     dependency_features: None,
 /// };
 /// assert_eq!(
 ///     is_checked(&package, &CargoOptions::default()),
@@ -108,18 +109,42 @@ fn default_selected(targets: &[&TargetFacts]) -> bool {
 
 /// Report whether Cargo's resolved features satisfy `target`'s requirements.
 ///
-/// `None` means the metadata carried no resolved feature set for the package,
-/// so the listing cannot decide whether Cargo skips the target.
+/// Every entry must be enabled; one confirmed miss is enough to know Cargo
+/// skips the target, while an unreadable entry leaves the answer unknown only
+/// when nothing else already decided it.
 fn features_enabled(target: &TargetFacts, package: &PackageFacts) -> Option<bool> {
-    if target.required_features.is_empty() {
-        return Some(true);
+    let mut unresolved = false;
+    for required in &target.required_features {
+        match required_feature_enabled(required, package) {
+            Some(true) => {}
+            Some(false) => return Some(false),
+            None => unresolved = true,
+        }
     }
-    package.resolved_features.as_ref().map(|enabled| {
-        target
-            .required_features
-            .iter()
-            .all(|required| enabled.iter().any(|feature| feature == required))
-    })
+    if unresolved { None } else { Some(true) }
+}
+
+/// Report whether one `required-features` entry is enabled.
+///
+/// A plain entry names one of the package's own features. A qualified entry,
+/// such as `lib_dep/extra`, names a dependency's feature; Cargo enables it
+/// through any dependency edge that activates it, so the dependency's own
+/// resolved set answers the question. A qualifier the resolve data does not
+/// report names a dependency Cargo did not activate (or an unknown one), and
+/// Cargo then treats the target as ineligible — it warns and skips it.
+fn required_feature_enabled(required: &str, package: &PackageFacts) -> Option<bool> {
+    let Some((qualifier, feature)) = required.split_once('/') else {
+        return package
+            .resolved_features
+            .as_ref()
+            .map(|enabled| enabled.iter().any(|name| name == required));
+    };
+    let dependencies = package.dependency_features.as_ref()?;
+    Some(
+        dependencies
+            .get(qualifier)
+            .is_some_and(|enabled| enabled.iter().any(|name| name == feature)),
+    )
 }
 
 /// Report whether any target selector was given.

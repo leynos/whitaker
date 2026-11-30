@@ -44,6 +44,7 @@ fn facts() -> WorkspaceFacts {
         manifest_path: "/work/app/member_b/Cargo.toml".into(),
         targets: Vec::new(),
         resolved_features: None,
+        dependency_features: None,
     };
     WorkspaceFacts {
         workspace_root: "/work/app".into(),

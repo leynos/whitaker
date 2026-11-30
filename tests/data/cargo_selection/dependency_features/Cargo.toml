@@ -1,0 +1,3 @@
+[workspace]
+members = ["app", "enabler", "lib_dep"]
+resolver = "2"

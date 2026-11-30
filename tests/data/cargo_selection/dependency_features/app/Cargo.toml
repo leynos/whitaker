@@ -1,0 +1,13 @@
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+lib_dep = { path = "../lib_dep" }
+
+[[bin]]
+name = "app"
+path = "src/main.rs"
+required-features = ["lib_dep/extra"]

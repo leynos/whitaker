@@ -208,7 +208,11 @@ four remaining findings, all repaired:
   `required-features` is matched against Cargo's answer — including
   dependency-unified features and `member/cli` spellings — instead of a
   Whitaker model that treated `gated/cli` as a feature literally named
-  `gated/cli`. An unreadable feature set suppresses the listing (D12).
+  `gated/cli`. Requirements that name a dependency's feature (`lib_dep/extra`)
+  are matched through the dependency edges Cargo activated; the differential
+  suite gained disabled, unified and qualified-CLI cases for that path. An
+  unreadable feature set suppresses the listing (D12), and the resolve
+  section's all-workspace scope is a recorded limitation (D13).
 - The legacy `--all` notice scans only the arguments before the first `--`;
   a `--all` on the driver's side no longer triggers a Cargo-selection notice.
 - The Verus model's "byte for byte" phrase is qualified as an
@@ -357,9 +361,9 @@ a code change and a reversed test expectation.
   budgets (documentation, dependencies, architecture) held. Full disposition:
   at HEAD the change touches 99 paths, of which 1 is this ExecPlan, leaving 98
   non-ExecPlan files against the 30-file tolerance — a 3.3× overrun recorded
-  rather than waived. Of those 98, 51 are the nine fixture workspaces under
+  rather than waived. Of those 108, 59 are the ten fixture workspaces under
   `tests/data/cargo_selection/` (each a `Cargo.toml` plus its member and source
-  files), 5 are split test modules, and the rest are the production modules,
+  files), 6 are split test modules, and the rest are the production modules,
   the differential harness and documentation.
 - D8. Apply target eligibility and Cargo's package-ID forms to the listing, and
   report the listing unavailable when a package selector is forwarded after
@@ -386,8 +390,21 @@ a code change and a reversed test expectation.
   dependency graph and applies the invocation's `--features`, `--all-features`,
   `--no-default-features`, `--offline`, `--locked` and `--frozen` flags, so an
   advisory query cannot write a lockfile or fetch what the run was told not to.
-  When Cargo reports no resolved node for a package with a gated target, the
-  listing is suppressed rather than guessed.
+  A requirement that names a dependency's feature, such as `lib_dep/extra`, is
+  matched against that dependency's resolve-node features, through the
+  dependency edges Cargo activated. When Cargo reports no resolved node for a
+  package with a gated target, the listing is suppressed rather than guessed.
+- D13. Accept the resolve section's all-workspace, all-target-kinds scope as a
+  bounded overstatement risk. Rationale: `cargo metadata` computes feature
+  resolution for every workspace member and every target kind, including
+  dev-dependency edges, so a required feature enabled only by an unselected
+  member's dependency or by a dev-dependency can make the listing name a
+  package that a `--lib` or `--bins` run skips (measured). Cargo's
+  build-mode-specific unit graph is not exposed on stable, and absence from the
+  resolved set stays a reliable negative. The alternative — suppressing the
+  listing whenever any gated target exists — would remove the display from
+  every workspace that uses `required-features`. The limitation is stated in
+  the design document.
 
 ## Context and orientation
 

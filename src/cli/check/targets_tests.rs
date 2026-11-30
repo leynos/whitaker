@@ -1,5 +1,7 @@
 //! Eligibility tests for the coverage listing.
 
+use std::collections::BTreeMap;
+
 use rstest::rstest;
 
 use super::is_checked;
@@ -27,6 +29,7 @@ fn package(targets: &[(&str, &str)]) -> PackageFacts {
             })
             .collect(),
         resolved_features: None,
+        dependency_features: None,
     }
 }
 
@@ -163,6 +166,7 @@ fn missing_target_facts_do_not_hide_coverage(#[case] options: CargoOptions) {
         manifest_path: "/work/app/Cargo.toml".into(),
         targets: Vec::new(),
         resolved_features: None,
+        dependency_features: None,
     };
 
     assert_eq!(
@@ -228,5 +232,57 @@ fn a_named_selector_matches_only_its_own_kind(
         is_checked(&package(targets), &options),
         Some(expected),
         "a named selector must not reach another kind: {options:?}"
+    );
+}
+
+/// A package-qualified requirement follows the dependency's features.
+///
+/// Cargo enables `lib_dep/extra` when any dependency edge activates that
+/// feature; the dependency's resolved set carries the answer. A qualifier the
+/// resolution does not report names a dependency Cargo did not activate, so
+/// the target is skipped.
+#[rstest]
+#[case::enabled(
+    Some(BTreeMap::from([("lib_dep".to_owned(), vec!["extra".to_owned()])])),
+    Some(true)
+)]
+#[case::disabled(
+    Some(BTreeMap::from([("lib_dep".to_owned(), Vec::new())])),
+    Some(false)
+)]
+#[case::unactivated(Some(BTreeMap::new()), Some(false))]
+#[case::unresolved(None, None)]
+fn a_qualified_requirement_follows_the_dependency(
+    #[case] dependencies: Option<BTreeMap<String, Vec<String>>>,
+    #[case] expected: Option<bool>,
+) {
+    let mut package = package(&[("tool", "bin")]);
+    package.resolved_features = Some(Vec::new());
+    package.dependency_features = dependencies;
+    if let Some(target) = package.targets.first_mut() {
+        target.required_features = vec!["lib_dep/extra".to_owned()];
+    }
+
+    assert_eq!(
+        is_checked(&package, &CargoOptions::default()),
+        expected,
+        "a qualified requirement must follow the dependency's resolved features"
+    );
+}
+
+/// A confirmed miss decides eligibility even beside an unreadable entry.
+#[test]
+fn a_confirmed_miss_outranks_an_unresolved_requirement() {
+    let mut package = package(&[("tool", "bin")]);
+    package.resolved_features = Some(Vec::new());
+    package.dependency_features = None;
+    if let Some(target) = package.targets.first_mut() {
+        target.required_features = vec!["cli".to_owned(), "lib_dep/extra".to_owned()];
+    }
+
+    assert_eq!(
+        is_checked(&package, &CargoOptions::default()),
+        Some(false),
+        "the missing own feature is enough to know Cargo skips the target"
     );
 }

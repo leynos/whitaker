@@ -22,6 +22,7 @@ fn package(name: &str, version: &str, root: &str) -> PackageFacts {
             has_test_harness: true,
         }],
         resolved_features: None,
+        dependency_features: None,
     }
 }
 

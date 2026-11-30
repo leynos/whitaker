@@ -384,7 +384,8 @@ never checked unless `--workspace`, `-p`, or `default-members` selects them.
 coverage can be seen without waiting for a build. The listing applies the
 target selectors too: a library-only member is not named under `--bins`, and a
 target gated by `required-features` follows Cargo's resolved feature set,
-including features unified through dependencies. A package, target or feature
+including features unified through dependencies and requirements that name a
+dependency's feature, such as `lib_dep/extra`. A package, target or feature
 selector written after `--` is not modelled, so the listing reports itself
 unavailable instead of showing a set that differs from the run:
 

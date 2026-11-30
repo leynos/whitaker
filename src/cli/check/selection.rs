@@ -82,6 +82,7 @@ pub enum SelectionError {
 ///         has_test_harness: true,
 ///     }],
 ///     resolved_features: None,
+///     dependency_features: None,
 /// };
 /// let facts = WorkspaceFacts {
 ///     workspace_root: "/work/app".into(),
@@ -169,6 +170,7 @@ fn checked_packages<'a>(
 ///     manifest_path: "/work/app/Cargo.toml".into(),
 ///     targets: Vec::new(),
 ///     resolved_features: None,
+///     dependency_features: None,
 /// };
 /// assert_eq!(
 ///     checking_line(&package),
