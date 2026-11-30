@@ -5,7 +5,7 @@ LL | /         "7".parse::<u32>()
 LL | |             .expect("a module named tests is not test-only code")
    | |_________________________________________________________________^
    |
-   = note: The call originates within function `helper` which is not recognised as a test.
+   = note: The call originates within function `helper` which is not recognized as a test.
    = help: Handle the `Err` variant of `std::result::Result<u32, std::num::ParseIntError>` or move the code into a test.
    = note: requested on the command line with `-D no-expect-outside-tests`
 
@@ -17,7 +17,7 @@ LL | |         .next()
 LL | |         .expect("ordinary production code")
    | |___________________________________________^
    |
-   = note: The call originates within function `production` which is not recognised as a test.
+   = note: The call originates within function `production` which is not recognized as a test.
    = help: Handle the `None` variant of `std::option::Option<u32>` or move the code into a test.
 
 error: Avoid calling expect on `std::option::Option<u32>` outside test-only code.
@@ -28,7 +28,7 @@ LL | |             .next()
 LL | |             .expect("an ordinary method is not test-only code")
    | |_______________________________________________________________^
    |
-   = note: The call originates within function `load` which is not recognised as a test.
+   = note: The call originates within function `load` which is not recognized as a test.
    = help: Handle the `None` variant of `std::option::Option<u32>` or move the code into a test.
 
 error: aborting due to 3 previous errors
