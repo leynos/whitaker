@@ -211,6 +211,7 @@ class PublishFixture:
     """A callable binding the publish runner to one test's temporary paths."""
 
     def __init__(self, repo_root: Path, tmp_path: Path) -> None:
+        """Bind the runner to the repository and one test's temporary root."""
         self._repo_root = repo_root
         self._tmp_path = tmp_path
 
