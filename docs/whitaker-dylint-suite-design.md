@@ -121,6 +121,9 @@ Utilities shared by lints:
   `is_path_to`.
 - **Visibility:** effective export check via `cx.tcx`/`effective_visibilities`.
 - **Diagnostics:** `span_lint`, formatting helpers, suggestion utilities.
+- **Paragraph I/O:** `paragraph` records per-statement definitions, kills,
+  reads, kind-tagged in-place modifications, and guards, and composes them over
+  a contiguous statement range for the paragraph lints.
 
 ### Implementation notes — Phase 1 delivery
 
@@ -142,6 +145,11 @@ Utilities shared by lints:
   help messages, and suggestions before emitting a concrete `Diagnostic`. The
   structure mirrors `rustc` concepts but keeps the surface area simple for unit
   and behaviour tests.
+- The paragraph I/O model in `whitaker_common::paragraph` is generic over the
+  local-identifier type, so it stays compiler-free and testable while the HIR
+  adapter in `crates/single_binding_paragraph` instantiates it with
+  `rustc_hir::ItemLocalId`. Its algebra is proved in `verus/paragraph_io_*.rs`,
+  with `paragraph_io_summary.rs` as the module root.
 - UI test harness helpers live in `whitaker_lint_core::testing::ui`. The
   helpers validate crate names and UI directories before invoking
   `dylint_testing::ui_test`, and expose `run_ui_tests!` plus

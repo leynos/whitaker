@@ -20,7 +20,7 @@ formal verification helpers.
 | `.cargo/`    | Cargo configuration shared across the workspace.                                                                                                                                                                                                     |
 | `.config/`   | Project configuration such as the nextest profile and test filters.                                                                                                                                                                                  |
 | `.github/`   | Continuous Integration (CI), release, and automation workflows.                                                                                                                                                                                      |
-| `common/`    | Shared analysis, diagnostics, localization, decomposition, and test-support code used across multiple lint crates.                                                                                                                                   |
+| `common/`    | Shared analysis, diagnostics, localization, decomposition, paragraph statement I/O, and test-support code used across multiple lint crates.                                                                                                                                   |
 | `crates/`    | Individual lint crates, selected vendored `rustc_*` compatibility crates, and support crates such as clone-analysis and SARIF output.                                                                                                                |
 | `docs/`      | User, developer, design, roadmap, decision-record, and planning documentation.                                                                                                                                                                       |
 | `installer/` | The `whitaker-installer` crate, packaging logic, and installer-specific behaviour tests.                                                                                                                                                             |
@@ -66,6 +66,7 @@ small set of support crates:
   `module_max_lines/`, `module_must_have_inner_docs/`,
   `no_expect_outside_tests/`, `no_std_fs_operations/`,
   `no_unwrap_or_else_panic/`, `rstest_helper_should_be_fixture/`,
+  `single_binding_paragraph/`,
   `string_continuation_style/`, and `test_must_not_have_example/`.
 - Support crates such as `whitaker_clones_core/`, `whitaker_sarif/`, and
   `whitaker_lint_core/`, which owns the compiler-private driver and UI harness.
@@ -73,9 +74,9 @@ small set of support crates:
   classification, fact, and rewrite logic for a lint with no dependency on the
   compiler, so it can be unit tested, property tested, and formally verified
   without a Dylint driver.
-- Vendored compatibility crates such as `rustc_ast/`, `rustc_hir/`, and other
-  `rustc_*` crates used to align with the Rust compiler interfaces Whitaker
-  targets.
+- Vendored compatibility crates such as `rustc_ast/`, `rustc_hir/`,
+  `rustc_hir_typeck/`, and other `rustc_*` crates used to align with the Rust
+  compiler interfaces Whitaker targets.
 
 Most lint crates follow a repeatable shape with `src/` for implementation,
 `tests/` for crate-specific tests, and `ui/` fixtures for compiler-diagnostic
@@ -181,7 +182,8 @@ tests can preserve configured wrappers and compiler admission.
   Release workflows pass explicit, already-built files; the script does not own
   building, packaging, extraction, or process smoke tests.
 - `verus/` stores proof-focused material that sits alongside, rather than
-  inside, the production crates.
+  inside, the production crates. The paragraph I/O proof is split across
+  `verus/paragraph_io_*.rs`, with `paragraph_io_summary.rs` as the module root.
 
 ## Documentation and planning assets
 

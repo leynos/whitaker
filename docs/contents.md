@@ -205,6 +205,12 @@ compatibility entry points. Local ADR filenames follow
   separates the snapshot acceptance rules from the Git, filesystem, and
   operational adapters, and names the ports each orchestration step observes
   through.
+- [Architectural decision record (ADR) 0023: statement I/O model for paragraph
+  lints](adrs/adr-0023-statement-io-model-for-paragraph-lints.md) records the
+  generic compiler-free model and algebra in `whitaker_common::paragraph`, the
+  HIR adapter and `rustc_hir_typeck` proxy in the lint crate, the `allow` kill
+  switch for the `ExprUseVisitor` internal-compiler-error risk, and the Verus
+  sidecar.
 - [Architectural decision record (ADR) 0024: a pre-expansion pass for
   `missing_docs_in_test_functions`](adrs/adr-0024-pre-expansion-pass-for-missing-docs-in-test-functions.md)
   records the pre-expansion pass shape, the compiler-free candidate-selection

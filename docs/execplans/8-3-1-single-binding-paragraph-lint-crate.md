@@ -6,10 +6,11 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Conformance basis`, and `Verification plan` must be kept up to date as work
 proceeds.
 
-Status: APPROVED
+Status: COMPLETE
 
 This document must be maintained in accordance with `AGENTS.md`. Implementation
-began on 2026-11-29 after the plan owner approved it.
+began on 2026-11-29 after the plan owner approved it, and all five milestones
+completed on 2026-11-30.
 
 ## Purpose / big picture
 
@@ -308,8 +309,14 @@ conflict in `Decision log`, and escalate.
   binding and the coroutine's implicit `_task_context` resume parameter leaked
   as free locals. Walking the desugared arms with guards suppressed and marking
   coroutine parameters internal fixed both.
-- [ ] EP-M4: Verus proof of the paragraph algebra.
-- [ ] EP-M5: documentation, ADR, roadmap update, and final gates.
+- [x] (2026-11-30T00:00Z) EP-M4: Verus proof of the paragraph algebra.
+  `make verus-paragraph` and `make verus` report `39 verified, 0 errors`, the
+  sidecar emits no warnings, and `rg -c 'assume|admit|external_body'` over
+  `verus/paragraph_io_*.rs` prints nothing. The proof was split into six module
+  files so each stays inside the 400-line budget.
+- [x] (2026-11-30T00:00Z) EP-M5: documentation, ADR-0023, roadmap update, and
+  final gates. The ADR number was re-checked against every fetched ref
+  immediately before it was written; no ref allocates 0023.
 
 ## Surprises & discoveries
 
@@ -520,9 +527,47 @@ conflict in `Decision log`, and escalate.
 
 ## Outcomes & retrospective
 
-Not started. Complete this section at each milestone boundary and at
-completion, reconciling discoveries with the documents named in
-`Conformance basis`.
+Completed. The delivered work is:
+
+- `whitaker_common::paragraph`: the generic statement facts, the guard bitset,
+  the kind-tagged modification map, and the paragraph algebra, covered by named
+  unit tests, four property suites, one negative control per property class,
+  and four behavioural scenarios.
+- `crates/single_binding_paragraph`: the diagnostic-silent lint bootstrap, the
+  HIR adapter and renderer, the reviewed 188-line snapshot over
+  `examples/stmt_io_model.rs`, and the classification tables.
+- `crates/rustc_hir_typeck`: the eighth `rustc_*` proxy, wired into the
+  workspace manifest, the test and doctest exclusions, the `AGENTS.md` mirror,
+  and the workflow contract's forbidden set.
+- `whitaker_lint_core::testing::summary`: the shared environment-gated writer,
+  now used by both lint drivers.
+- `verus/paragraph_io_*.rs`: the proved algebra, with non-vacuity witnesses and
+  counterexamples, run by `make verus-paragraph` and `make verus`.
+- ADR-0023, the design document's 8.3.1 decisions, the developers' guide, the
+  suite design, the repository layout, and the roadmap update.
+
+What went well: the pure layer's properties failed immediately against the
+stubbed builder and the missing implied read, so the two negative controls were
+cheap; the snapshot review, not acceptance, found both adapter defects; and the
+Verus obligations were discharged with ordinary induction, set extensionality,
+`reveal_with_fuel` for recursive specifications, and `implies` rather than
+`==>` in `assert forall` bodies.
+
+What cost time: Clippy's `missing_const_for_fn`, `double_must_use`,
+`shadow_reuse`, `option_if_let_else`, `too_many_arguments`,
+`format_push_string`, and the example's `toplevel_ref_arg` each required
+restructuring rather than suppression; the pinned toolchain rejects `From` in a
+`const fn`; and every gate run recompiles the workspace because the gates use
+different `RUSTFLAGS`.
+
+Environment: the locally installed Whitaker suite is stale (see
+`Surprises & discoveries`), so `make lint`'s suite half was evaluated against
+the repository default suite and CI will produce the authoritative result.
+
+Residual gaps, unchanged from the plan: aliasing and interior mutability are
+unmodelled; by-value moves and significant drops are deferred; the adapter's
+correspondence is evidenced by a fixture snapshot, not proved; 8.3.2's slice
+lemmas remain hypotheses for that milestone.
 
 ## Context and orientation
 
@@ -1305,6 +1350,15 @@ outcomes, and the final snapshot excerpts for `items.push(seed);` and
 - Clippy's `missing_const_for_fn` requires the accessor methods that return
   references to be `const fn`, and `double_must_use` forbids `#[must_use]` on
   the set iterators, whose `impl Iterator` return type is already must-use.
+- EP-M4 green: `verification results:: 39 verified, 0 errors` with no
+  warnings, and `rg -c 'assume|admit|external_body' verus/paragraph_io_*.rs`
+  printed nothing (exit 1).
+- EP-M3 snapshot excerpts:
+  `L23 semi defs=[] kills=[] uses=[items#0, seed#0] muts=[items#0:receiver] guards=[]`
+  and `L112 semi defs=[] kills=[total#0] uses=[seed#0] muts=[] guards=[]`.
+- EP-M3 red stage: a handwritten snapshot containing only the required
+  `L23` line failed on every missing line and stored a `.snap.new`, which was
+  reviewed line by line before acceptance; the pending file was never committed.
 
 ## Interfaces and dependencies
 
