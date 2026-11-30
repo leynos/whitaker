@@ -49,6 +49,7 @@ import urllib.parse
 import urllib.request
 from datetime import date
 from pathlib import Path
+from typing import cast
 
 import cyclopts
 
@@ -92,17 +93,19 @@ class NightlyGapError(Exception):
 class _NoRedirects(urllib.request.HTTPRedirectHandler):
     """Refuse every redirect so one check makes exactly one request."""
 
-    def http_error_302(
-        self,
-        request: urllib.request.Request,
-        response: object,
-        code: int,
-        message: str,
-        headers: email.message.Message,
-    ) -> None:
-        """Refuse a redirect rather than following it to an unchecked URL."""
-        del request, response, code, message
-        target = headers.get("Location")
+    def http_error_302(self, *arguments: object) -> None:
+        """Refuse a redirect rather than following it to an unchecked URL.
+
+        The base handler fixes this method's five-argument signature, so the
+        tuple is read rather than naming parameters the override cannot
+        change.
+        """
+        headers = arguments[4] if len(arguments) > 4 else None
+        target = (
+            cast(email.message.Message, headers).get("Location")
+            if headers is not None
+            else None
+        )
         error = (
             f"refusing redirect to {target!r}: the toolchain file must be "
             "served directly over https or loopback http"
@@ -146,6 +149,57 @@ class Assessment:
     severity: Severity
 
 
+def _decode_utf8(data: bytes, source: str) -> str:
+    """Decode a toolchain file as strict UTF-8, naming the source on failure."""
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError as error:
+        message = f"{source} is not valid UTF-8: {error}"
+        raise NightlyGapError(message) from error
+
+
+def _load_toml(text: str, source: str) -> dict[str, object]:
+    """Parse a toolchain file as TOML, naming the source on failure."""
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        message = f"{source} is not valid TOML: {error}"
+        raise NightlyGapError(message) from error
+
+
+def _toolchain_table(document: dict[str, object], source: str) -> dict[str, object]:
+    """Return the document's ``[toolchain]`` table, or fail naming the source."""
+    toolchain = document.get("toolchain")
+    if not isinstance(toolchain, dict):
+        message = f"{source} has no [toolchain] table"
+        raise NightlyGapError(message)
+    return toolchain
+
+
+def _channel_name(toolchain: dict[str, object], source: str) -> str:
+    """Return the table's string channel, or fail naming the source."""
+    channel = toolchain.get("channel")
+    if not isinstance(channel, str):
+        message = f"{source} has no string toolchain.channel"
+        raise NightlyGapError(message)
+    return channel
+
+
+def _channel_day(channel: str, source: str) -> date:
+    """Return the date a dated nightly names, or fail naming the source."""
+    match = _NIGHTLY_CHANNEL.fullmatch(channel)
+    if match is None:
+        message = (
+            f"{source} names {channel!r}, not a dated nightly (nightly-YYYY-MM-DD)"
+        )
+        raise NightlyGapError(message)
+    try:
+        return date.fromisoformat(match["day"])
+    except ValueError as error:
+        message = f"{source} names an impossible date in {channel!r}: {error}"
+        raise NightlyGapError(message) from error
+
+
 def parse_channel(data: bytes, source: str) -> Channel:
     r"""Return the dated nightly channel one toolchain file names.
 
@@ -175,36 +229,10 @@ def parse_channel(data: bytes, source: str) -> Channel:
         >>> channel.name, channel.day.isoformat()
         ('nightly-2031-03-07', '2031-03-07')
     """
-    try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError as error:
-        message = f"{source} is not valid UTF-8: {error}"
-        raise NightlyGapError(message) from error
-    try:
-        document = tomllib.loads(text)
-    except tomllib.TOMLDecodeError as error:
-        message = f"{source} is not valid TOML: {error}"
-        raise NightlyGapError(message) from error
-    toolchain = document.get("toolchain")
-    if not isinstance(toolchain, dict):
-        message = f"{source} has no [toolchain] table"
-        raise NightlyGapError(message)
-    channel = toolchain.get("channel")
-    if not isinstance(channel, str):
-        message = f"{source} has no string toolchain.channel"
-        raise NightlyGapError(message)
-    match = _NIGHTLY_CHANNEL.fullmatch(channel)
-    if match is None:
-        message = (
-            f"{source} names {channel!r}, not a dated nightly (nightly-YYYY-MM-DD)"
-        )
-        raise NightlyGapError(message)
-    try:
-        day = date.fromisoformat(match["day"])
-    except ValueError as error:
-        message = f"{source} names an impossible date in {channel!r}: {error}"
-        raise NightlyGapError(message) from error
-    return Channel(name=channel, day=day)
+    document = _load_toml(_decode_utf8(data, source), source)
+    toolchain = _toolchain_table(document, source)
+    channel = _channel_name(toolchain, source)
+    return Channel(name=channel, day=_channel_day(channel, source))
 
 
 def severity_for(gap_days: int) -> Severity:
@@ -328,8 +356,25 @@ def _require_allowed_url(url: str) -> None:
     raise NightlyGapError(message)
 
 
-def _fetch_toolchain(url: str) -> bytes:
-    """Fetch one toolchain file with one bounded request."""
+def _transport_failure(url: str, error: BaseException) -> str:
+    """Describe a transport failure, naming its kind and the re-run remedy."""
+    if isinstance(error, urllib.error.HTTPError):
+        detail = f"HTTP {error.code}"
+    elif isinstance(error, urllib.error.URLError):
+        detail = str(error.reason)
+    elif isinstance(error, TimeoutError):
+        detail = f"timed out after {REQUEST_TIMEOUT_SECONDS} seconds"
+    elif isinstance(error, http.client.HTTPException):
+        detail = f"failed while reading the response: {error!r}"
+    else:
+        detail = str(error)
+    return (
+        f"fetching {url} failed: {detail}; re-run the workflow, which is usually enough"
+    )
+
+
+def _read_toolchain(url: str) -> bytes:
+    """Read one bounded response, translating transport failures to domain errors."""
     _require_allowed_url(url)
     request = urllib.request.Request(
         url, headers={"User-Agent": "whitaker-clippy-nightly-gap"}
@@ -337,37 +382,20 @@ def _fetch_toolchain(url: str) -> bytes:
     opener = urllib.request.build_opener(_NoRedirects)
     try:
         with opener.open(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
-            data = response.read(MAXIMUM_RESPONSE_BYTES + 1)
-    except urllib.error.HTTPError as error:
-        message = (
-            f"fetching {url} failed with HTTP {error.code}; re-run the "
-            "workflow, which is usually enough"
-        )
+            return response.read(MAXIMUM_RESPONSE_BYTES + 1)
+    except (
+        urllib.error.HTTPError,
+        urllib.error.URLError,
+        TimeoutError,
+        http.client.HTTPException,
+        OSError,
+    ) as error:
+        message = _transport_failure(url, error)
         raise NightlyGapError(message) from error
-    except urllib.error.URLError as error:
-        message = (
-            f"fetching {url} failed: {error.reason}; re-run the workflow, "
-            "which is usually enough"
-        )
-        raise NightlyGapError(message) from error
-    except TimeoutError as error:
-        message = (
-            f"fetching {url} timed out after {REQUEST_TIMEOUT_SECONDS} "
-            "seconds; re-run the workflow, which is usually enough"
-        )
-        raise NightlyGapError(message) from error
-    except http.client.HTTPException as error:
-        message = (
-            f"fetching {url} failed while reading the response: {error!r}; "
-            "re-run the workflow, which is usually enough"
-        )
-        raise NightlyGapError(message) from error
-    except OSError as error:
-        message = (
-            f"fetching {url} failed: {error}; re-run the workflow, which is "
-            "usually enough"
-        )
-        raise NightlyGapError(message) from error
+
+
+def _bounded(data: bytes, url: str) -> bytes:
+    """Return the response bytes, refusing a response above the size limit."""
     if len(data) > MAXIMUM_RESPONSE_BYTES:
         message = (
             f"{url} returned more than {MAXIMUM_RESPONSE_BYTES} bytes; "
@@ -375,6 +403,11 @@ def _fetch_toolchain(url: str) -> bytes:
         )
         raise NightlyGapError(message)
     return data
+
+
+def _fetch_toolchain(url: str) -> bytes:
+    """Fetch one toolchain file with one bounded request."""
+    return _bounded(_read_toolchain(url), url)
 
 
 def _read_local(path: Path) -> bytes:

@@ -88,50 +88,35 @@ def test_a_redirect_is_refused_rather_than_followed(
 
 
 @pytest.mark.parametrize(
-    "error",
+    ("error", "expected"),
     [
-        pytest.param(http.client.IncompleteRead(b"partial"), id="incomplete-read"),
-        pytest.param(ConnectionResetError("reset"), id="connection-reset"),
+        pytest.param(TimeoutError("slow"), "timed out", id="timeout"),
+        pytest.param(
+            urllib.error.URLError("name resolution failed"),
+            "name resolution failed",
+            id="url-error",
+        ),
+        pytest.param(
+            http.client.IncompleteRead(b"partial"),
+            "reading the response",
+            id="incomplete-read",
+        ),
+        pytest.param(ConnectionResetError("reset"), "reset", id="connection-reset"),
     ],
 )
-def test_an_interrupted_read_fails_closed(
+def test_a_transient_fetch_failure_names_the_url_and_the_remedy(
     clippy_gap_checker: types.ModuleType,
     monkeypatch: pytest.MonkeyPatch,
     error: BaseException,
+    expected: str,
 ) -> None:
-    """A partial or reset response is an error, not a truncated pin."""
-    monkeypatch.setattr(urllib.request, "build_opener", Recorder(Response(b"", error)))
-    with pytest.raises(clippy_gap_checker.NightlyGapError) as caught:
-        clippy_gap_checker._fetch_toolchain(UNREACHABLE)
-    message = diagnose(caught.value)
-    assert UNREACHABLE in message, message
-    assert "re-run" in message, message
-
-
-def test_a_timeout_names_the_url_and_the_remedy(
-    clippy_gap_checker: types.ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A transient timeout is reported, with a re-run as the remedy."""
-    monkeypatch.setattr(urllib.request, "build_opener", Raiser(TimeoutError("slow")))
-    with pytest.raises(clippy_gap_checker.NightlyGapError) as caught:
-        clippy_gap_checker._fetch_toolchain(UNREACHABLE)
-    message = diagnose(caught.value)
-    assert UNREACHABLE in message, message
-    assert "timed out" in message, message
-    assert "re-run" in message, message
-
-
-def test_a_url_error_names_the_url_and_the_remedy(
-    clippy_gap_checker: types.ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A name-resolution failure is a transient error, not a quiet pass."""
-    error = urllib.error.URLError("name resolution failed")
+    """A timeout, resolution failure, or interrupted read needs only a re-run."""
     monkeypatch.setattr(urllib.request, "build_opener", Raiser(error))
     with pytest.raises(clippy_gap_checker.NightlyGapError) as caught:
         clippy_gap_checker._fetch_toolchain(UNREACHABLE)
     message = diagnose(caught.value)
     assert UNREACHABLE in message, message
-    assert "name resolution failed" in message, message
+    assert expected in message, message
     assert "re-run" in message, message
 
 

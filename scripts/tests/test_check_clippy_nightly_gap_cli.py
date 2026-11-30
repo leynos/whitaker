@@ -10,6 +10,7 @@ Run with ``make test-clippy-nightly-gap``.
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 
 import pytest
@@ -17,44 +18,49 @@ import pytest
 from clippy_nightly_gap_support import document, run_script, serve, write_toolchain
 
 
+@dataclasses.dataclass(frozen=True)
+class _Verdict:
+    """One expected verdict for a local and an upstream channel."""
+
+    local: str
+    upstream: str
+    status: int
+    annotation: str | None
+
+
 @pytest.mark.parametrize(
-    ("local_channel", "upstream_channel", "status", "annotation"),
+    "case",
     [
         pytest.param(
-            "nightly-2031-01-01", "nightly-2031-01-01", 0, None, id="gap-zero"
+            _Verdict("nightly-2031-01-01", "nightly-2031-01-01", 0, None),
+            id="gap-zero",
         ),
         pytest.param(
-            "nightly-2031-01-01",
-            "nightly-2031-02-15",
-            0,
-            "::warning::",
+            _Verdict("nightly-2031-01-01", "nightly-2031-02-15", 0, "::warning::"),
             id="warn-45",
         ),
         pytest.param(
-            "nightly-2031-01-01", "nightly-2031-03-03", 1, "::error::", id="fail-61"
+            _Verdict("nightly-2031-01-01", "nightly-2031-03-03", 1, "::error::"),
+            id="fail-61",
         ),
     ],
 )
 def test_the_script_reports_the_verdict_it_earns(
-    tmp_path: Path,
-    local_channel: str,
-    upstream_channel: str,
-    status: int,
-    annotation: str | None,
+    tmp_path: Path, case: _Verdict
 ) -> None:
     """A real run prints the summary and annotation a workflow reads."""
-    toolchain = write_toolchain(tmp_path / "rust-toolchain.toml", local_channel)
-    with serve(document(upstream_channel)) as url:
+    toolchain = write_toolchain(tmp_path / "rust-toolchain.toml", case.local)
+    with serve(document(case.upstream)) as url:
         result = run_script("--toolchain", str(toolchain), "--clippy-url", url)
     output = result.stdout
-    assert result.returncode == status, (result.stdout, result.stderr)
-    assert local_channel in output, output
-    assert upstream_channel in output, output
-    if annotation is None:
+    assert result.returncode == case.status, (result.stdout, result.stderr)
+    assert case.local in output, output
+    assert case.upstream in output, output
+    if case.annotation is None:
         assert "::warning::" not in output, output
         assert "::error::" not in output, output
     else:
-        assert annotation in output, output
+        assert case.annotation in output, output
 
 
 def test_a_failing_gap_states_the_limits_of_the_signal(tmp_path: Path) -> None:
