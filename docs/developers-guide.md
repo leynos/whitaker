@@ -5127,6 +5127,15 @@ Use it as follows:
   paragraphs; `preceded_by` prepends one statement; `summarize` folds a
   sequence from the left. `external_overwrites` reports kills that the
   paragraph does not define, which the single-output check rejects.
+- A paragraph's mutation set is complete only for the statements it was built
+  from. A mutable capture by an `async` block is recorded in the coroutine
+  body's own statements; the enclosing `let` records the capture as a read,
+  because rustc reports the capture at the declared local with no use-site
+  identifier. A plain closure's capture is also recorded on its enclosing
+  statement. A consumer that permits async blocks must therefore not treat the
+  enclosing paragraph's mutation set as covering the block's effects; they are
+  visible in the block's own paragraph. This is the same rule as the guard
+  rule: a nested body is its own paragraph.
 
 Reuse policy:
 

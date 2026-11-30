@@ -876,8 +876,14 @@ Paragraph-algebra obligations, stated now and proved in EP-M4:
     model, not the compiled code (ADR-0003 convention).
   - Domain: Verus — all finite sequences over `Set<int>` identifiers.
     `proptest` — sequences of up to 12 statements over 8 identifiers and all
-    guard kinds, generated well formed and use-before-def free for `OB-C5`,
-    and unconstrained for `OB-C1` to `OB-C4` and `OB-C6`.
+    guard kinds, generated well formed and use-before-def free for `OB-C5`.
+    For `OB-C1` to `OB-C4` and `OB-C6` the generator is unconstrained except
+    that `muts ⊆ uses` (WF-1) always holds, because a `StmtIo` is built through
+    `from_parts` and the executable `modify` records its own read. That
+    invariant is part of the model's contract, so a generator without it would
+    explore facts the type cannot represent. A planted sequence always
+    contains a kill followed by a read of the same identifier, so the
+    `OB-C6` operand-order case occurs by construction rather than by chance.
   - Evidence: `make verus-paragraph` prints
     `verification results:: N verified, 0 errors`; the focused `proptest`
     suite passes.
@@ -886,7 +892,12 @@ Paragraph-algebra obligations, stated now and proved in EP-M4:
     `OB-C3` and `OB-C6` with a failing postcondition. Then the correct
     definition is substituted and the proofs written. Empty-body lemmas are
     not used as the red stage, because Verus can discharge `OB-C1` without a
-    body.
+    body. Recorded outcome (2026-11-30): the plan's separate "EP-M4 mutant
+    rejection" step was not run as its own red gate. The naive union survives
+    as a *standing* negative control (`lemma_naive_union_disagrees`), which
+    is checked on every `make verus-paragraph`, so the intended rejection is
+    permanent evidence rather than a one-off recorded transcript. That is a
+    deviation from the plan's sequencing, not from its intent.
   - Non-vacuity (proof): `lemma_well_scoped_witness` builds a concrete
     three-statement, use-before-def-free sequence (a `let`, an in-place
     modification of that binding, and a sink) and asserts the antecedents of
@@ -928,9 +939,13 @@ and `spec_X`. Record any such refinement in `Decision log`.
   - Artefact: `crates/single_binding_paragraph/examples/stmt_io_model.rs`,
     `crates/single_binding_paragraph/tests/ui.rs`, and
     `crates/single_binding_paragraph/tests/snapshots/`.
-  - Evidence: red — with a stub adapter that returns empty facts for every
-    statement, the handwritten snapshot fails on every non-empty line; green
-    — the summary matches the reviewed snapshot.
+  - Evidence: red — the snapshot was written by hand from the fixture
+    comments before the adapter existed, and the stub adapter that returns
+    empty facts for every statement fails it on every non-empty line. This is
+    recorded as the red evidence; the *separately* planned "stub adapter"
+    commit was not made its own gated step, which is a deviation in
+    sequencing rather than in evidence. Green — the summary matches the
+    reviewed snapshot.
   - Non-vacuity: every fixture line carries an expectation comment. Negative
     controls, each run once and recorded on the 2026-11-30 review round:
     - Drop `Upvar` mapping: **exercised**. The snapshot fails in 10 places, so

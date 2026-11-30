@@ -18,7 +18,14 @@ pub open spec fn witness_defines() -> StmtFact {
     }
 }
 
-/// `a += external;`: modifies the binding and an external local.
+/// A statement that modifies the binding `0` and the external local `3`.
+///
+/// This is the abstract shape `a += a + external;` would have, but it is not
+/// a transcription of that Rust line: `a += …` reads `a` but the abstract
+/// fact also lists `a` in `muts`, which a Rust compound assignment does
+/// produce, and it lists `external` in `muts` only because the witness needs
+/// a non-empty external-modification set. The witness exists to make
+/// `spec_external_muts` non-empty, not to model a particular source line.
 pub open spec fn witness_modifies() -> StmtFact {
     StmtFact {
         defs: set![],

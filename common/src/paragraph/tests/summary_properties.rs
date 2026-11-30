@@ -170,7 +170,7 @@ fn well_scoped_sequence(len: usize, assignment: &[Option<usize>], seed: u64) -> 
             .copied()
             .filter(|_| next_bit(&mut state))
             .collect();
-        let kills: BTreeSet<u8> = available
+        let mut kills: BTreeSet<u8> = available
             .iter()
             .copied()
             .filter(|_| next_bit(&mut state))
@@ -186,6 +186,16 @@ fn well_scoped_sequence(len: usize, assignment: &[Option<usize>], seed: u64) -> 
         }
         if len > 1 && index + 1 == len {
             uses.insert(0);
+        }
+        // Plant a kill-then-read pair: statement 0 kills local 7, and the last
+        // statement reads it. Neither is ever defined locally, so the read is
+        // an external input and the `OB-C6` operand-order case (a statement
+        // that both reads and kills) occurs by construction.
+        if index == 0 {
+            kills.insert(7);
+        }
+        if len > 1 && index + 1 == len {
+            uses.insert(7);
         }
         statements.push(StmtIo::from_parts(StmtIoParts {
             form: StmtForm::Expr,

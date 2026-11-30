@@ -151,6 +151,84 @@ pub proof fn lemma_spec_inputs_contains(stmts: Seq<StmtFact>, u: int)
     }
 }
 
+/// Membership in `spec_external_muts` names a read that no earlier statement
+/// produced.
+pub proof fn lemma_spec_external_muts_contains(stmts: Seq<StmtFact>, u: int)
+    ensures
+        spec_external_muts(stmts).contains(u) == (exists|j: int|
+            0 <= j < stmts.len() && #[trigger] stmts[j].muts.contains(u) && (forall|k: int|
+                0 <= k < j ==> !stmt_produced(#[trigger] stmts[k]).contains(u))),
+    decreases stmts.len(),
+{
+    reveal_with_fuel(spec_external_muts, 2);
+    reveal_with_fuel(spec_defs, 2);
+    if stmts.len() == 0 {
+    } else {
+        let first = stmts.first();
+        let rest = stmts.drop_first();
+        assert(rest.len() == stmts.len() - 1);
+        lemma_spec_external_muts_contains(rest, u);
+        assert(spec_external_muts(stmts) == first.muts.union(
+            spec_external_muts(rest).difference(stmt_produced(first)),
+        ));
+        let named = exists|j: int|
+            0 <= j < stmts.len() && #[trigger] stmts[j].muts.contains(u) && (forall|k: int|
+                0 <= k < j ==> !stmt_produced(#[trigger] stmts[k]).contains(u));
+        if spec_external_muts(stmts).contains(u) {
+            if first.muts.contains(u) {
+                assert(stmts[0] == first);
+                assert(named) by {
+                    assert forall|k: int| 0 <= k < 0 implies !stmt_produced(
+                        #[trigger] stmts[k],
+                    ).contains(u) by {
+                    };
+                };
+            } else {
+                assert(spec_external_muts(rest).contains(u));
+                assert(!stmt_produced(first).contains(u));
+                let inner = choose|j: int|
+                    0 <= j < rest.len() && #[trigger] rest[j].muts.contains(u) && (forall|k: int|
+                        0 <= k < j ==> !stmt_produced(#[trigger] rest[k]).contains(u));
+                lemma_drop_first_index(stmts, inner);
+                assert(stmts[inner + 1] == rest[inner]);
+                assert(named) by {
+                    assert forall|k: int| 0 <= k < inner + 1 implies !stmt_produced(
+                        #[trigger] stmts[k],
+                    ).contains(u) by {
+                        if k == 0 {
+                            assert(stmts[0] == first);
+                        } else {
+                            assert(0 <= k - 1 < stmts.len() - 1);
+                            lemma_drop_first_index(stmts, k - 1);
+                            assert(stmts[k] == rest[k - 1]);
+                        }
+                    };
+                };
+            }
+        } else {
+            assert(!first.muts.contains(u));
+            assert(!named) by {
+                if named {
+                    let index = choose|j: int|
+                        0 <= j < stmts.len() && #[trigger] stmts[j].muts.contains(u) && (forall|k: int|
+                            0 <= k < j ==> !stmt_produced(#[trigger] stmts[k]).contains(u));
+                    if index == 0 {
+                        assert(stmts[0] == first);
+                    } else {
+                        lemma_drop_first_index(stmts, index - 1);
+                        assert(stmts[index] == rest[index - 1]);
+                        assert(!spec_external_muts(rest).contains(u)) by {
+                            assert(!(exists|j: int|
+                                0 <= j < rest.len() && #[trigger] rest[j].muts.contains(u) && (forall|k: int|
+                                    0 <= k < j ==> !stmt_produced(#[trigger] rest[k]).contains(u))));
+                        };
+                    }
+                }
+            };
+        }
+    }
+}
+
 /// A use-before-def-free sequence whose statements satisfy WF-2 never makes a
 /// definition an input.
 ///
