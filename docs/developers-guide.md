@@ -3519,10 +3519,10 @@ the APIs it uses do, and each month of drift is absorbed in one large upgrade.
 `.github/workflows/clippy-nightly-gap.yml` measures the distance.
 
 The workflow runs weekly and on `workflow_dispatch`, on a GitHub-hosted runner
-with no Rust toolchain and no build. It reads Clippy's `rust-toolchain.toml`
-from `main` with one bounded raw request, reads Whitaker's own file the same
-way, and compares the two dates. It warns from `WARNING_THRESHOLD_DAYS` (45)
-and fails above `FAILURE_THRESHOLD_DAYS` (60); a failing gap carries both
+with no Rust toolchain and no build. It fetches Clippy's `rust-toolchain.toml`
+from `main` with one bounded raw request, reads Whitaker's pin from the local
+checkout, and compares the two dates. It warns from `WARNING_THRESHOLD_DAYS`
+(45) and fails above `FAILURE_THRESHOLD_DAYS` (60); a failing gap carries both
 annotations, because the warning marks 45 days or more. Both thresholds are
 named constants in `scripts/check_clippy_nightly_gap.py`; the request timeout
 and response byte limit live in its `clippy_nightly_gap_fetch.py` transport
