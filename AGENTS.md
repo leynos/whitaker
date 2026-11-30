@@ -268,7 +268,11 @@ Whitaker Dylint suite over every workspace member (install via
     the `dylint_testing` driver tests also run with the development build
     flags; the driver tests add the `prefer-dynamic` pair. The
     `test-root-lib` and `test-nextest-filter` guards set only `-D warnings`.
-    `make test` does not run doctests.
+    The default nextest profile excludes installer integration-test binaries
+    whose names carry the `slow_` prefix (`binary(/^slow_/)` in
+    `.config/nextest.toml`); name any new slow installer test `slow_<name>.rs`
+    so it inherits the exclusion, and use `make test NEXTEST_PROFILE=ci` to run
+    them. `make test` does not run doctests.
   - `make test-doc` runs `cargo test --doc --workspace --all-features` over
     every package except those named in `DOCTEST_EXCLUDES`, then runs the
     `whitaker_lint_core` doctests in a feature-free pass. Its `RUSTFLAGS` omit

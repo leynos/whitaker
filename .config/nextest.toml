@@ -7,7 +7,7 @@
 # Dylint fixture examples are executed by their UI harnesses. `--all-targets`
 # would otherwise make Nextest discover and spawn them redundantly, racing the
 # harnesses that rebuild the same binaries.
-default-filter = "not (binary(behaviour_toolchain) | binary(behaviour_cli) | kind(example))"
+default-filter = "not (binary(/^slow_/) | kind(example))"
 # Nothing else bounds a single test here. The overrides below raise this for
 # the harnesses that legitimately need longer; without a base value, a test
 # that hangs is reported slow for ever and only the job timer ends it, which
@@ -38,7 +38,7 @@ global-timeout = "300m"
 [[profile.ci.overrides]]
 # The toolchain auto-install behavioural tests may download and install a
 # full nightly toolchain. Matches the default profile's allowance below.
-filter = "binary(behaviour_toolchain)"
+filter = "binary(slow_toolchain)"
 slow-timeout = { period = "30m", terminate-after = 1, grace-period = "5s" }
 test-group = "serial-toolchain-installs"
 
@@ -464,11 +464,11 @@ test-group = "serial-dylint-ui"
 # Extend the timeout for toolchain auto-install behavioural tests, since the
 # isolated rustup setup may need to download and install a full nightly toolchain.
 [[profile.default.overrides]]
-filter = "binary(behaviour_toolchain)"
+filter = "binary(slow_toolchain)"
 slow-timeout = { period = "30m", terminate-after = 1, grace-period = "5s" }
 
 # These three scenarios all invoke installer-driven lint builds and can
 # contend on shared rustup/cargo state when run in parallel.
 [[profile.default.overrides]]
-filter = "binary(behaviour_toolchain) & (test(scenario_auto_detect_toolchain_install) | test(scenario_auto_install_success_emits_message) | test(scenario_auto_install_success_quiet_mode))"
+filter = "binary(slow_toolchain) & (test(scenario_auto_detect_toolchain_install) | test(scenario_auto_install_success_emits_message) | test(scenario_auto_install_success_quiet_mode))"
 test-group = "serial-toolchain-installs"

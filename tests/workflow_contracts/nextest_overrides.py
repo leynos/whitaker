@@ -230,7 +230,7 @@ REQUIRED_OVERRIDES: typ.Final[dict[str, dict[str, Allowance]]] = {
             test_group="serial-dylint-ui",
             retries=0,
         ),
-        ("binary(behaviour_toolchain)"): Allowance(
+        ("binary(slow_toolchain)"): Allowance(
             slow_timeout={
                 "period": "30m",
                 "terminate-after": 1,
@@ -297,7 +297,7 @@ REQUIRED_OVERRIDES: typ.Final[dict[str, dict[str, Allowance]]] = {
             test_group="serial-dylint-ui",
             retries=0,
         ),
-        ("binary(behaviour_toolchain)"): Allowance(
+        ("binary(slow_toolchain)"): Allowance(
             slow_timeout={
                 "period": "30m",
                 "terminate-after": 1,
