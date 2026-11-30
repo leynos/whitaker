@@ -18,6 +18,12 @@ def clippy_gap_checker() -> types.ModuleType:
     return clippy_nightly_gap_support.load_checker()
 
 
+@pytest.fixture(scope="module")
+def clippy_gap_fetch() -> types.ModuleType:
+    """Import the checker's transport module."""
+    return clippy_nightly_gap_support.load_fetch()
+
+
 def _git(repository: Path, *arguments: str) -> None:
     """Run git in ``repository``, failing the test on any error."""
     subprocess.run(

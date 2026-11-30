@@ -15,7 +15,13 @@ from pathlib import Path
 
 import pytest
 
-from clippy_nightly_gap_support import document, run_script, serve, write_toolchain
+from clippy_nightly_gap_support import (
+    Reply,
+    document,
+    run_script,
+    serve,
+    write_toolchain,
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -26,6 +32,15 @@ class _Verdict:
     upstream: str
     status: int
     annotations: tuple[str, ...]
+
+
+@dataclasses.dataclass(frozen=True)
+class _Failure:
+    """One failing upstream response and the text it must produce."""
+
+    body: bytes
+    reply: Reply
+    expected: tuple[str, ...]
 
 
 @pytest.mark.parametrize(
@@ -82,41 +97,55 @@ def test_a_failing_gap_states_the_limits_of_the_signal(tmp_path: Path) -> None:
     assert "#561" in output, output
 
 
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(
+            _Failure(
+                document(),
+                Reply(declared_length=len(document()) + 20),
+                ("truncated",),
+            ),
+            id="truncated",
+        ),
+        pytest.param(
+            _Failure(document(), Reply(status=500), ("HTTP 500", "re-run")),
+            id="upstream-500",
+        ),
+        pytest.param(
+            _Failure(
+                b'[toolchain]\nchannel = "stable"\n',
+                Reply(),
+                ("dated nightly",),
+            ),
+            id="malformed",
+        ),
+    ],
+)
+def test_a_failed_upstream_fails_closed(tmp_path: Path, case: _Failure) -> None:
+    """Each upstream failure is annotated, named, and exits one."""
+    toolchain = write_toolchain(tmp_path / "rust-toolchain.toml", "nightly-2031-01-01")
+    with serve(case.body, case.reply) as url:
+        result = run_script("--toolchain", str(toolchain), "--clippy-url", url)
+    output = result.stdout
+    assert result.returncode == 1, (result.stdout, result.stderr)
+    assert "::error::" in output, output
+    for expected in case.expected:
+        assert expected in output, output
+
+
 def test_a_redirect_fails_without_being_followed(tmp_path: Path) -> None:
     """A redirect cannot carry the fetch to a URL outside the policy."""
     toolchain = write_toolchain(tmp_path / "rust-toolchain.toml", "nightly-2031-01-01")
     target_requests: list[str] = []
     with serve(document(), requests=target_requests) as target:
-        with serve(b"", status=302, headers={"Location": target}) as redirect:
+        with serve(b"", Reply(status=302, headers={"Location": target})) as redirect:
             result = run_script("--toolchain", str(toolchain), "--clippy-url", redirect)
     output = result.stdout
     assert result.returncode == 1, (result.stdout, result.stderr)
     assert "::error::" in output, output
     assert "redirect" in output, output
     assert target_requests == [], target_requests
-
-
-def test_an_upstream_error_fails_with_a_clear_message(tmp_path: Path) -> None:
-    """A 500 is reported with its status, never read as a pass."""
-    toolchain = write_toolchain(tmp_path / "rust-toolchain.toml", "nightly-2031-01-01")
-    with serve(document(), status=500) as url:
-        result = run_script("--toolchain", str(toolchain), "--clippy-url", url)
-    output = result.stdout
-    assert result.returncode == 1, (result.stdout, result.stderr)
-    assert "::error::" in output, output
-    assert "HTTP 500" in output, output
-    assert "re-run" in output, output
-
-
-def test_malformed_upstream_content_fails_closed(tmp_path: Path) -> None:
-    """An upstream file without a dated nightly is an error."""
-    toolchain = write_toolchain(tmp_path / "rust-toolchain.toml", "nightly-2031-01-01")
-    with serve(b'[toolchain]\nchannel = "stable"\n') as url:
-        result = run_script("--toolchain", str(toolchain), "--clippy-url", url)
-    output = result.stdout
-    assert result.returncode == 1, (result.stdout, result.stderr)
-    assert "::error::" in output, output
-    assert "dated nightly" in output, output
 
 
 def test_a_missing_local_file_fails_closed(tmp_path: Path) -> None:

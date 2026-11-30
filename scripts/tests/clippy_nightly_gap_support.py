@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import collections.abc as cabc
 import contextlib
+import dataclasses
 import http.server
 import importlib.util
 import subprocess
@@ -24,6 +25,17 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 REPOSITORY_ROOT = SCRIPTS.parent
 SCRIPT = SCRIPTS / "check_clippy_nightly_gap.py"
 LIVE_TOOLCHAIN = REPOSITORY_ROOT / "rust-toolchain.toml"
+
+# The checker imports its transport module by name when run directly, where
+# Python puts the script's directory first on sys.path. The tests load the
+# checker by file path, so they add that directory themselves.
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+
+
+def load_fetch() -> types.ModuleType:
+    """Import the checker's transport module."""
+    return importlib.import_module("clippy_nightly_gap_fetch")
 
 
 def load_checker() -> types.ModuleType:
@@ -122,26 +134,40 @@ class Raiser:
         raise self._error
 
 
+@dataclasses.dataclass(frozen=True)
+class Reply:
+    """What the loopback server sends for one request."""
+
+    status: int = 200
+    headers: cabc.Mapping[str, str] | None = None
+    declared_length: int | None = None
+
+
 @contextlib.contextmanager
 def serve(
     body: bytes,
-    status: int = 200,
-    headers: cabc.Mapping[str, str] | None = None,
+    reply: Reply | None = None,
     requests: list[str] | None = None,
 ) -> cabc.Iterator[str]:
     """Serve one toolchain document on loopback and yield its URL."""
+    response = reply or Reply()
 
     class Handler(http.server.BaseHTTPRequestHandler):
-        """Answer every GET with the prepared body, status, and headers."""
+        """Answer every GET with the prepared body and reply."""
 
         def do_GET(self) -> None:
             """Write the prepared response."""
             if requests is not None:
                 requests.append(self.path)
-            self.send_response(status)
-            for name, value in (headers or {}).items():
+            self.send_response(response.status)
+            for name, value in (response.headers or {}).items():
                 self.send_header(name, value)
-            self.send_header("Content-Length", str(len(body)))
+            length = (
+                response.declared_length
+                if response.declared_length is not None
+                else len(body)
+            )
+            self.send_header("Content-Length", str(length))
             self.end_headers()
             self.wfile.write(body)
 

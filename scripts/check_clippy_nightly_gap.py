@@ -37,27 +37,19 @@ Point it at a local pair of files while testing:
 from __future__ import annotations
 
 import dataclasses
-import email.message
 import enum
-import http.client
-import ipaddress
 import re
 import sys
 import tomllib
-import urllib.error
-import urllib.parse
-import urllib.request
 from datetime import date
 from pathlib import Path
-from typing import cast
 
 import cyclopts
 
-#: Clippy's own pinned toolchain, read from the raw file on ``main``. One
-#: request serves the check; the GitHub API's contents endpoint would add a
-#: JSON decode for no more information.
-CLIPPY_TOOLCHAIN_URL = (
-    "https://raw.githubusercontent.com/rust-lang/rust-clippy/main/rust-toolchain.toml"
+from clippy_nightly_gap_fetch import (
+    CLIPPY_TOOLCHAIN_URL,
+    NightlyGapError,
+    fetch_toolchain,
 )
 
 #: The gap, in days, at which the scheduled run starts warning. It is early
@@ -68,13 +60,6 @@ WARNING_THRESHOLD_DAYS = 45
 #: this many days still only warns; the threshold is exceeded, not reached.
 FAILURE_THRESHOLD_DAYS = 60
 
-#: How long one fetch may take before the check reports a transient failure.
-REQUEST_TIMEOUT_SECONDS = 10
-
-#: The largest toolchain file that will be read. The real file is a few
-#: hundred bytes; a response past this bound is refused rather than buffered.
-MAXIMUM_RESPONSE_BYTES = 64 * 1024
-
 #: Whitaker's own pin, resolved from this script so the check works from any
 #: working directory.
 DEFAULT_TOOLCHAIN = Path(__file__).resolve().parents[1] / "rust-toolchain.toml"
@@ -84,48 +69,6 @@ DEFAULT_TOOLCHAIN = Path(__file__).resolve().parents[1] / "rust-toolchain.toml"
 _NIGHTLY_CHANNEL = re.compile(r"nightly-(?P<day>\d{4}-\d{2}-\d{2})")
 
 app = cyclopts.App(config=cyclopts.config.Env("INPUT_", command=False))
-
-
-class NightlyGapError(Exception):
-    """A toolchain source did not yield a dated nightly channel."""
-
-
-def _redirect_failure(arguments: tuple[object, ...]) -> str:
-    """Describe a refused redirect, naming the request and any target."""
-    source = (
-        cast(urllib.request.Request, arguments[0]).full_url
-        if arguments
-        else "the requested URL"
-    )
-    headers = arguments[4] if len(arguments) > 4 else None
-    target = (
-        cast(email.message.Message, headers).get("Location")
-        if headers is not None
-        else None
-    )
-    destination = f" to {target!r}" if target is not None else ""
-    return (
-        f"refusing redirect from {source!r}{destination}: the toolchain file "
-        "must be served directly over https or loopback http"
-    )
-
-
-class _NoRedirects(urllib.request.HTTPRedirectHandler):
-    """Refuse every redirect so one check makes exactly one request."""
-
-    def http_error_302(self, *arguments: object) -> None:
-        """Refuse a redirect rather than following it to an unchecked URL.
-
-        The base handler fixes this method's five-argument signature, so the
-        tuple is read rather than naming parameters the override cannot
-        change.
-        """
-        raise NightlyGapError(_redirect_failure(arguments))
-
-    http_error_301 = http_error_302
-    http_error_303 = http_error_302
-    http_error_307 = http_error_302
-    http_error_308 = http_error_302
 
 
 class Severity(enum.Enum):
@@ -337,90 +280,6 @@ def _failure_notice(assessment: Assessment) -> str:
     )
 
 
-def _is_loopback(host: str | None) -> bool:
-    """Return whether a URL host names the local machine."""
-    if host == "localhost":
-        return True
-    if host is None:
-        return False
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
-
-
-def _require_allowed_url(url: str) -> None:
-    """Refuse anything but HTTPS or a loopback HTTP URL."""
-    try:
-        parsed = urllib.parse.urlparse(url)
-    except ValueError as error:
-        message = f"refusing to fetch {url!r}: it is not a valid URL"
-        raise NightlyGapError(message) from error
-    if parsed.scheme == "https" and parsed.hostname:
-        return
-    if parsed.scheme == "http" and _is_loopback(parsed.hostname):
-        return
-    message = (
-        f"refusing to fetch {url!r}: only https, or http on a loopback host, "
-        "is permitted"
-    )
-    raise NightlyGapError(message)
-
-
-def _transport_failure(url: str, error: BaseException) -> str:
-    """Describe a transport failure, naming its kind and the re-run remedy."""
-    if isinstance(error, urllib.error.HTTPError):
-        detail = f"HTTP {error.code}"
-    elif isinstance(error, urllib.error.URLError):
-        detail = str(error.reason)
-    elif isinstance(error, TimeoutError):
-        detail = f"timed out after {REQUEST_TIMEOUT_SECONDS} seconds"
-    elif isinstance(error, http.client.HTTPException):
-        detail = f"failed while reading the response: {error!r}"
-    else:
-        detail = str(error)
-    return (
-        f"fetching {url} failed: {detail}; re-run the workflow, which is usually enough"
-    )
-
-
-def _read_toolchain(url: str) -> bytes:
-    """Read one bounded response, translating transport failures to domain errors."""
-    _require_allowed_url(url)
-    request = urllib.request.Request(
-        url, headers={"User-Agent": "whitaker-clippy-nightly-gap"}
-    )
-    opener = urllib.request.build_opener(_NoRedirects)
-    try:
-        with opener.open(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
-            return response.read(MAXIMUM_RESPONSE_BYTES + 1)
-    except (
-        urllib.error.HTTPError,
-        urllib.error.URLError,
-        TimeoutError,
-        http.client.HTTPException,
-        OSError,
-    ) as error:
-        message = _transport_failure(url, error)
-        raise NightlyGapError(message) from error
-
-
-def _bounded(data: bytes, url: str) -> bytes:
-    """Return the response bytes, refusing a response above the size limit."""
-    if len(data) > MAXIMUM_RESPONSE_BYTES:
-        message = (
-            f"{url} returned more than {MAXIMUM_RESPONSE_BYTES} bytes; "
-            "refusing the oversized response"
-        )
-        raise NightlyGapError(message)
-    return data
-
-
-def _fetch_toolchain(url: str) -> bytes:
-    """Fetch one toolchain file with one bounded request."""
-    return _bounded(_read_toolchain(url), url)
-
-
 def _read_local(path: Path) -> bytes:
     """Read Whitaker's toolchain file, naming the path if it cannot be read."""
     try:
@@ -453,7 +312,7 @@ def main(
     """
     try:
         clippy = parse_channel(
-            _fetch_toolchain(clippy_url),
+            fetch_toolchain(clippy_url),
             f"Clippy's rust-toolchain.toml at {clippy_url}",
         )
         whitaker = parse_channel(_read_local(toolchain), str(toolchain))
