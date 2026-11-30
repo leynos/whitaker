@@ -83,11 +83,11 @@ results for a later compiler.
 
 [Issue #561](https://github.com/leynos/whitaker/issues/561) governs safe
 nightly rollout so existing installer callers retain a working generation.
-[Issue #579](https://github.com/leynos/whitaker/issues/579) proposes scheduled
-monitoring of the gap from Clippy's own dated nightly: warning at 45 days,
-failure above 60 days. That monitoring threshold is not the alignment goal or
-proof that an upgrade is safe. Both issues were open when read for this
-revision; their proposals must not be represented as implemented safeguards.
+[Issue #579](https://github.com/leynos/whitaker/issues/579) now implements
+scheduled monitoring of the gap from Clippy's own dated nightly: a weekly
+workflow warns at 45 days and fails above 60 days. That monitoring threshold is
+not the alignment goal or proof that an upgrade is safe; it reports lag only
+and edits neither pin.
 
 At implementation start, read Clippy's `main` toolchain at a recorded commit
 and Whitaker's current toolchain and embedded Clippy snapshot. Record the
@@ -95,7 +95,8 @@ nightly, rustc commit, Clippy revision, and Dylint version used by this work.
 Use the repository's safely adopted Clippy-aligned generation; if a gap
 remains, record it and coordinate with #561 rather than silently treating May
 as the permanent target or moving the pin from this lint branch. Upgrade
-rollout and drift-monitor implementation remain owned by #561 and #579.
+rollout remains owned by #561; the drift monitor implemented for #579 reports
+the gap but does not move the pin.
 
 Keep each acceptance run on one coherent compiler generation. After an adopted
 pin change, recheck the HIR APIs, lowering, origin chains, and Clippy
