@@ -329,6 +329,19 @@ conflict in `Decision log`, and escalate.
   `make test-doc`, `make markdownlint`, `make nixie`, `make verus-paragraph`,
   `make verus`, and `make test-workflow-contracts`; the Whitaker suite was also
   run over the new crate and every changed support crate, and passed.
+- [x] (2026-11-30T00:00Z) PR #605 review round. Fixed a Windows-only defect
+  the hosted `windows-compat` lane caught: two Unix-only imports in
+  `summary_tests` broke its `-D unused-imports`. Cleared every CodeScene
+  finding by refactoring rather than suppressing, except two scoped, documented
+  suppressions (rustc fixes `check_fn`'s signature; the example fixture's
+  primitive parameters are the shapes the adapter classifies). Closed the WF-3
+  contract gap with `StmtIoError::ExtraDefinition`; fixed nested-block mutation
+  attribution and desugared-match scrutinee guards; made a failed
+  `consume_body` an explicit `mutations-incomplete` violation; narrowed the
+  OB-C5b lemma premise to WF-2. Added renderer, classification, and kill-switch
+  coverage, and moved the harness summary into an owned tempdir. Each round was
+  gated (`make lint`, `make test`, `make lint-clippy`, `make markdownlint`,
+  `make verus-paragraph`) and pushed.
 
 ## Surprises & discoveries
 
@@ -378,6 +391,14 @@ conflict in `Decision log`, and escalate.
   rewritten to the same pattern. `origin/main` also bumped every crate to
   0.3.0, so the two new crates carry that version. The branch was rebased onto
   `bad8f975` and the workspace was re-gated.
+
+- Observation: `clippy::allow_attributes` is denied workspace-wide, and a
+  Dylint lint that is diagnostic-silent this milestone cannot use `expect` for
+  its own kill-switch fixture: no build both registers the lint and fires it, so
+  `expect` is unfulfilled in the harness and `unknown_lints` outside it.
+  Impact: the fixture needs `allow`, and the workspace policy then needs a
+  scoped `#[expect(clippy::allow_attributes)]` over that one attribute. This is
+  the general shape for any future zero-diagnostic lint's kill-switch fixture.
 
 - Observation: the `AGENTS.md` doctest command has already drifted from
   `Makefile` `DOCTEST_EXCLUDES` (each lists crates the other omits). Impact:
