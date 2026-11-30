@@ -234,9 +234,11 @@ fn is_harness_descriptor_const(item: &hir::Item<'_>) -> bool {
 /// # Complexity
 ///
 /// The import scan is `O(m)` and stops at the first `test` import. The
-/// function-to-const search then costs `O(p·m)` for `p` function candidates
-/// and `m` items, so the pair scan totals `O(m + p·m)`; both the outer
-/// candidate search and the inner const search stop at the first match.
+/// function-to-const search then scans all `m` items to filter function
+/// candidates and costs `O(p·m)` for the inner matching term of `p` candidates,
+/// so that search totals `O(m + p·m)` and the pair scan totals `O(m + p·m)`
+/// as well. Both the outer candidate search and the inner const search stop at
+/// the first match.
 fn module_has_inner_harness_descriptor_pairs<'tcx>(items: &[&'tcx hir::Item<'tcx>]) -> bool {
     let imports_test_crate = module_imports_test_crate(items);
 
