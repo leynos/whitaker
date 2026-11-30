@@ -156,8 +156,10 @@ fn attribute_style(attr: &hir::Attribute) -> AttrStyle {
 ///
 /// # Complexity
 ///
-/// The scan is `O(F × D)` for `F` candidate functions and `D` candidate consts,
-/// with the inner search stopping at the first match.
+/// The scan visits every free item once to collect candidates, costing `O(I)`
+/// for `I` free items, then matches functions against consts in `O(F × D)` for
+/// `F` candidate functions and `D` candidate consts. The inner search stops at
+/// the first match, so the total is `O(I + F × D)`.
 #[must_use]
 pub fn collect_harness_test_functions(cx: &LateContext<'_>) -> HashSet<hir::HirId> {
     let mut descriptors: Vec<(rustc_span::Symbol, Span, hir::HirId)> = Vec::new();

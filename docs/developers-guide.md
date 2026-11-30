@@ -4901,8 +4901,9 @@ Real `rstest` case expansion adds a second `--test` harness shape that the
 attribute and direct sibling-descriptor paths do not see. For parameterized
 cases, `rustc` lowers the user-written function into ordinary HIR and emits a
 same-named sibling module that contains the synthesized harness functions plus
-their `const` descriptors. In `src/hir/mod.rs`,
-`collect_rstest_companion_test_functions()` extends the existing
+their `const` descriptors. `collect_rstest_companion_test_functions()` —
+defined in `crates/whitaker_lint_core/src/hir/rstest_companion.rs` and
+re-exported from `hir` — extends the existing
 `collect_harness_test_functions()` pass to catch that shape before
 `no_expect_outside_tests` evaluates call-site context.
 
@@ -4936,11 +4937,12 @@ This helper is architecturally significant for two reasons:
 - It keeps compiler-lowering knowledge in the shared HIR module rather than in
   lint-specific ancestry logic, so other lints can reuse the same test-harness
   discovery rules if they need them later.
-- It only marks a function when a same-named sibling module in the same module
-  scope carries recognized rstest synthesis evidence. Empty modules, same-named
-  modules containing only unrelated items (including unrelated `const` items),
-  and hand-authored `#[test]` modules that lack both the marker and expansion
-  provenance are not treated as companions.
+- It marks a function either directly, when it still carries a retained
+  test-like HIR attribute after expansion, or when a same-named sibling module
+  in the same module scope carries recognized rstest synthesis evidence. Empty
+  modules, same-named modules containing only unrelated items (including
+  unrelated `const` items), and hand-authored `#[test]` modules that lack both
+  the marker and expansion provenance are not treated as companions.
 
 Two independent kinds of evidence qualify a sibling module as an rstest
 companion:
@@ -4969,13 +4971,15 @@ produced the module, so another macro emitting the same layout would also
 qualify. The harness-pair heuristic is therefore only trusted for modules that
 come from expansion.
 
-The implementation follows three steps:
+The implementation follows these steps:
 
 1. Scan a module item group, starting at the crate root and recursing into
    every child module's own item list.
-2. For each function item, look for a differently identified, same-named
-   sibling module in the same group.
-3. Inspect that sibling module for rstest synthesis evidence before marking the
+2. Mark each function that still carries a retained test-like HIR attribute
+   after expansion. That direct path does not need a sibling module.
+3. For every other function item, look for a differently identified,
+   same-named sibling module in the same group.
+4. Inspect that sibling module for rstest synthesis evidence before marking the
    original function as test context, applying the two-tier evidence rule above.
 
 That split lets the lint treat rstest companion modules as an extension of the
@@ -4995,8 +4999,10 @@ The shared `collect_harness_test_functions` helper in
 functions against consts by distinct HIR ID, equal name, and a `source_equal`
 span across all non-associated items in every module. It deliberately checks
 neither parent module equality, nor the const item's type, nor module grouping.
-That scan is `O(F × D)` for `F` candidate functions and `D` candidate consts,
-with the inner search stopping at the first match.
+That scan visits every free item once to collect candidates, costing `O(I)` for
+`I` free items, then matches functions against consts in `O(F × D)` for `F`
+candidate functions and `D` candidate consts, with the inner search stopping at
+the first match. The total is `O(I + F × D)`.
 
 #### Companion-detection cost and deferred optimization
 

@@ -201,8 +201,9 @@ fn module_qualifies_as_rstest_companion_module<'tcx>(
     }
 
     // The harness `fn`/`const` pair alone matches handwritten `#[test]` modules,
-    // so require rstest-specific expansion provenance on the companion module
-    // before trusting it.
+    // so require macro-expansion provenance on the companion module before
+    // trusting it. `from_expansion()` proves only that some macro produced the
+    // module; it does not identify rstest.
     module_item.span.from_expansion() && module_has_inner_harness_descriptor_pairs(&items)
 }
 
@@ -233,9 +234,9 @@ fn is_harness_descriptor_const(item: &hir::Item<'_>) -> bool {
 /// # Complexity
 ///
 /// The import scan is `O(m)` and stops at the first `test` import. The
-/// function-to-const search is `O(p·m)` for `p` function candidates and `m`
-/// items; both the outer candidate search and the inner const search stop at
-/// the first match.
+/// function-to-const search then costs `O(p·m)` for `p` function candidates
+/// and `m` items, so the pair scan totals `O(m + p·m)`; both the outer
+/// candidate search and the inner const search stop at the first match.
 fn module_has_inner_harness_descriptor_pairs<'tcx>(items: &[&'tcx hir::Item<'tcx>]) -> bool {
     let imports_test_crate = module_imports_test_crate(items);
 
