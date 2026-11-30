@@ -135,90 +135,61 @@ fn single_violation<'a>(violations: &'a [String], context: &str) -> &'a str {
     }
 }
 
-/// A renamed slow test keeps its marker but loses the prefix.
-#[test]
-fn a_renamed_slow_test_that_keeps_the_marker_is_reported() {
-    let targets = [TestTarget::relative("extra", Classification::Slow)];
-    let violations = convention_violations(&targets, REQUIRED_DEFAULT_FILTER);
-    let violation = single_violation(
-        &violations,
-        "a slow declaration without the prefix must be reported exactly once",
-    );
-    assert!(
-        violation.contains("extra"),
-        "the failure must name the offending file; got {violation:?}"
-    );
-}
+/// One case in the classification regression table: the inputs and the
+/// single message each mistake must produce.
+type ClassificationCase = (&'static [(&'static str, Classification)], &'static str);
 
-/// A split adds an unprefixed part that keeps the slow marker.
-#[test]
-fn a_split_with_an_unprefixed_marked_part_is_reported() {
-    let targets = [
-        TestTarget::relative("slow_extra", Classification::Slow),
-        TestTarget::relative("extra_part", Classification::Slow),
-    ];
-    let violations = convention_violations(&targets, REQUIRED_DEFAULT_FILTER);
-    let violation = single_violation(&violations, "only the unprefixed split part is wrong");
-    assert!(
-        violation.contains("extra_part"),
-        "the failure must name the split part; got {violation:?}"
-    );
-}
+/// Every way a target's declaration can disagree with its prefix.
+///
+/// `None` marks the conforming set, which must report nothing. The table keeps
+/// the cases readable as a truth table rather than a run of near-identical
+/// functions, and each failing case names the text its message must contain.
+const CLASSIFICATION_CASES: &[ClassificationCase] = &[
+    (&[("extra", Classification::Slow)], "extra"),
+    (
+        &[
+            ("slow_extra", Classification::Slow),
+            ("extra_part", Classification::Slow),
+        ],
+        "extra_part",
+    ),
+    (
+        &[
+            ("slow_extra", Classification::Slow),
+            ("extra_part", Classification::Undeclared),
+        ],
+        FAST_MARKER,
+    ),
+    (
+        &[("new_slow_test", Classification::Undeclared)],
+        SLOW_MARKER,
+    ),
+    (&[("slow_extra", Classification::Undeclared)], SLOW_MARKER),
+    (&[("slow_extra", Classification::Fast)], FAST_MARKER),
+];
 
-/// A split whose unprefixed part carries no declaration is still reported.
-#[test]
-fn a_split_with_an_undeclared_part_is_reported() {
-    let targets = [
-        TestTarget::relative("slow_extra", Classification::Slow),
-        TestTarget::relative("extra_part", Classification::Undeclared),
-    ];
+/// A rename, split, contradiction, or missing declaration is reported by name.
+#[rstest::rstest]
+#[case::renamed_slow_test(0)]
+#[case::split_keeping_the_marker(1)]
+#[case::split_without_a_declaration(2)]
+#[case::new_undeclared_test(3)]
+#[case::prefixed_without_the_marker(4)]
+#[case::prefixed_fast_test(5)]
+fn a_misdeclared_target_is_reported(#[case] index: usize) {
+    let (entries, expected) = CLASSIFICATION_CASES
+        .get(index)
+        .copied()
+        .expect("every case index names a row");
+    let targets: Vec<TestTarget> = entries
+        .iter()
+        .map(|(name, classification)| TestTarget::relative(name, *classification))
+        .collect();
     let violations = convention_violations(&targets, REQUIRED_DEFAULT_FILTER);
-    let violation = single_violation(&violations, "the undeclared split part must be reported");
+    let violation = single_violation(&violations, "the mistake must be reported exactly once");
     assert!(
-        violation.contains("extra_part") && violation.contains(FAST_MARKER),
-        "the failure must name the split part and the marker it needs; got {violation:?}"
-    );
-}
-
-/// A new slow test that never declares itself is reported.
-#[test]
-fn a_new_undeclared_test_is_reported() {
-    let targets = [TestTarget::relative(
-        "new_slow_test",
-        Classification::Undeclared,
-    )];
-    let violations = convention_violations(&targets, REQUIRED_DEFAULT_FILTER);
-    let violation = single_violation(&violations, "an undeclared test must be reported");
-    assert!(
-        violation.contains("new_slow_test"),
-        "the failure must name the undeclared test; got {violation:?}"
-    );
-}
-
-/// A prefixed file without the slow marker cannot survive a later rename.
-#[test]
-fn a_prefixed_test_without_the_marker_is_reported() {
-    let targets = [TestTarget::relative(
-        "slow_extra",
-        Classification::Undeclared,
-    )];
-    let violations = convention_violations(&targets, REQUIRED_DEFAULT_FILTER);
-    let violation = single_violation(&violations, "a prefix without the marker must be reported");
-    assert!(
-        violation.contains(SLOW_MARKER),
-        "the failure must name the marker the file needs; got {violation:?}"
-    );
-}
-
-/// A fast-marked file that carries the prefix contradicts itself.
-#[test]
-fn a_prefixed_fast_test_is_reported() {
-    let targets = [TestTarget::relative("slow_extra", Classification::Fast)];
-    let violations = convention_violations(&targets, REQUIRED_DEFAULT_FILTER);
-    let violation = single_violation(&violations, "a prefixed fast test must be reported");
-    assert!(
-        violation.contains(FAST_MARKER),
-        "the failure must name the contradiction; got {violation:?}"
+        violation.contains(expected),
+        "the failure must mention `{expected}`; got {violation:?}"
     );
 }
 
