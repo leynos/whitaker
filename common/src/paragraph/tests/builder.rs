@@ -217,3 +217,33 @@ fn a_def_use_overlap_wins_over_an_internal_conflict() {
 
     assert_eq!(builder.build(), Err(StmtIoError::DefinedAndUsed("b")));
 }
+
+#[test]
+fn rejects_a_simple_let_that_defines_beyond_its_binding() {
+    let mut builder = simple_let("x");
+    builder.define("y");
+
+    assert_eq!(builder.build(), Err(StmtIoError::ExtraDefinition("y")));
+}
+
+#[test]
+fn accepts_a_simple_let_that_defines_only_its_binding() {
+    let mut builder = simple_let("x");
+    builder.define("x");
+    builder.read("seed");
+
+    let io = builder
+        .build()
+        .expect("redefining the binding is not an extra definition");
+
+    assert_eq!(io.defs(), &BTreeSet::from(["x"]), "defs: {:?}", io.defs());
+}
+
+#[test]
+fn an_internal_conflict_wins_over_an_extra_definition() {
+    let mut builder = simple_let("x");
+    builder.bind_internal("x");
+    builder.define("y");
+
+    assert_eq!(builder.build(), Err(StmtIoError::DefinedAndInternal("x")));
+}

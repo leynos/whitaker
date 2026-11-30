@@ -184,6 +184,10 @@ pub enum StmtIoError<L> {
     /// A local is both a top-level definition and an internal binding.
     #[error("a local was defined at the top level and also bound inside the statement")]
     DefinedAndInternal(L),
+    /// A [`StmtForm::SimpleLet`] recorded a definition for a local other than
+    /// its binding, which would break `WF-3`.
+    #[error("a simple let statement may only define its own binding")]
+    ExtraDefinition(L),
 }
 
 /// Accumulates the facts of one statement.
@@ -267,15 +271,18 @@ impl<L: Ord + Copy> StmtIoBuilder<L> {
     /// Internal bindings are removed from every set first. A definition that
     /// remains read, killed, or modified is reported as
     /// [`StmtIoError::DefinedAndUsed`]; otherwise a definition that is also an
-    /// internal binding is reported as [`StmtIoError::DefinedAndInternal`].
-    /// When both apply, the def/use overlap wins and the smallest offending
-    /// local under [`Ord`] is named, so the outcome does not depend on the
-    /// order events arrived in.
+    /// internal binding is reported as [`StmtIoError::DefinedAndInternal`];
+    /// otherwise a [`StmtForm::SimpleLet`] whose defs are not exactly its
+    /// binding is reported as [`StmtIoError::ExtraDefinition`]. When several
+    /// apply, the def/use overlap wins, then the internal overlap, and within
+    /// each the smallest offending local under [`Ord`] is named, so the
+    /// outcome does not depend on the order events arrived in.
     ///
     /// # Errors
     ///
-    /// Returns [`StmtIoError::DefinedAndUsed`] or
-    /// [`StmtIoError::DefinedAndInternal`] as described above.
+    /// Returns [`StmtIoError::DefinedAndUsed`],
+    /// [`StmtIoError::DefinedAndInternal`], or
+    /// [`StmtIoError::ExtraDefinition`] as described above.
     pub fn build(mut self) -> Result<StmtIo<L>, StmtIoError<L>> {
         let internal = std::mem::take(&mut self.internal);
         for local in &internal {
@@ -293,6 +300,11 @@ impl<L: Ord + Copy> StmtIoBuilder<L> {
         }
         if let Some(local) = self.defs.iter().find(|local| internal.contains(*local)) {
             return Err(StmtIoError::DefinedAndInternal(*local));
+        }
+        if let StmtForm::SimpleLet { binding, .. } = self.form
+            && let Some(local) = self.defs.iter().find(|local| **local != binding)
+        {
+            return Err(StmtIoError::ExtraDefinition(*local));
         }
 
         Ok(StmtIo {

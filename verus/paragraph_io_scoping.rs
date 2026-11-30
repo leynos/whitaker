@@ -151,11 +151,16 @@ pub proof fn lemma_spec_inputs_contains(stmts: Seq<StmtFact>, u: int)
     }
 }
 
-/// A use-before-def-free, well-formed sequence never makes a definition an
-/// input.
+/// A use-before-def-free sequence whose statements satisfy WF-2 never makes a
+/// definition an input.
+///
+/// Only WF-2 is required: `OB-C5b` is a claim about defs not being free in
+/// their own statement and not being read before they are defined, and WF-1
+/// (a modification is also a read) plays no part in it. Requiring the
+/// stronger `all_well_formed` would exclude sequences the obligation covers.
 pub proof fn lemma_definitions_are_never_inputs(stmts: Seq<StmtFact>)
     requires
-        all_well_formed(stmts),
+        defs_are_never_free(stmts),
         use_before_def_free(stmts),
     ensures
         spec_defs(stmts).disjoint(spec_inputs(stmts)),
@@ -174,7 +179,8 @@ pub proof fn lemma_definitions_are_never_inputs(stmts: Seq<StmtFact>)
             assert(stmts[reading].uses.contains(u));
             assert(stmts[defining].defs.contains(u));
             if reading == defining {
-                assert(stmt_well_formed(stmts[reading]));
+                assert(defs_are_never_free(stmts));
+                assert(stmt_defs_are_free(stmts[reading]));
                 assert(stmts[reading].defs.disjoint(stmt_consumed(stmts[reading])));
                 assert(stmt_consumed(stmts[reading]).contains(u));
             } else if reading < defining {

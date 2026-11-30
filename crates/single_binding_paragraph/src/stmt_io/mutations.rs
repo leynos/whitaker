@@ -51,25 +51,41 @@ pub(crate) struct MutationSlots<'a> {
     pub(crate) body_root: HirId,
 }
 
+/// The outcome of collecting one body's mutation events.
+pub(crate) struct CollectedMutations {
+    /// The events that were attributed before the pass finished, or stopped.
+    pub(crate) events: Vec<AttributedMutation>,
+    /// Whether the pass walked the whole body.
+    ///
+    /// `ExprUseVisitor` visits as it consumes, so a failure leaves the events
+    /// collected so far in place. Callers must not present such a body's
+    /// mutation facts as complete: [`super::lower_body`] records a
+    /// block-level violation instead of silently reporting an empty set.
+    pub(crate) is_complete: bool,
+}
+
 /// Collects mutation events for one body and attributes them to statements.
 pub(crate) fn collect<'tcx>(
     cx: &LateContext<'tcx>,
     body_def_id: LocalDefId,
     body: &'tcx hir::Body<'tcx>,
     targets: &MutationSlots<'_>,
-) -> Vec<AttributedMutation> {
+) -> CollectedMutations {
     let mut delegate = MutationDelegate::new(cx, targets.slots, targets.body_root);
-    let consumed = {
+    let is_complete = {
         let visitor = ExprUseVisitor::for_clippy(cx, body_def_id, &mut delegate);
         visitor.consume_body(body).is_ok()
     };
-    if !consumed {
+    if !is_complete {
         debug!(
             target: LINT_NAME,
-            "mutation pass could not consume a body; mutation facts are incomplete",
+            "mutation pass could not consume a body; mutation facts are incomplete"
         );
     }
-    delegate.events
+    CollectedMutations {
+        events: delegate.events,
+        is_complete,
+    }
 }
 
 /// Returns the local a place denotes, when it denotes one.
@@ -167,39 +183,47 @@ impl<'a, 'tcx> MutationDelegate<'a, 'tcx> {
         }
     }
 
-    /// Attributes an event to the innermost listed statement that contains it.
-    fn attribute(&self, start: HirId) -> Option<(usize, usize)> {
+    /// Attributes an event to every listed statement that contains it.
+    ///
+    /// A mutation inside a nested user-written block belongs to the inner
+    /// statement and to each enclosing one: `let out = { total = seed; 0 };`
+    /// overwrites `total` as part of the outer `let` too. The walk continues
+    /// from the innermost slot to the body root, so callers see one event per
+    /// enclosing paragraph. It stops at the first listed block boundary
+    /// because a block that is not listed is lowered on its own, and its
+    /// statements are accounted for there.
+    fn attribute(&self, start: HirId) -> Vec<(usize, usize)> {
         let owner = self.body_root.owner;
+        let mut slots = Vec::new();
         let mut current = start;
         loop {
             if let Some(slot) = self.slots.get(&current) {
-                return Some(*slot);
+                slots.push(*slot);
             }
             if current == self.body_root {
-                return None;
+                return slots;
             }
             let parent = self.cx.tcx.parent_hir_id(current);
             if parent == current || parent.owner != owner {
-                return None;
+                return slots;
             }
             current = parent;
         }
     }
 
-    /// Records one event against its statement.
+    /// Records one event against every statement it belongs to.
     fn record(&mut self, place: &PlaceWithHirId<'tcx>, effect: MutationEffect) {
         let Some(local) = local_of(&place.place) else {
             return;
         };
-        let Some((block, statement)) = self.attribute(place.hir_id) else {
-            return;
-        };
-        self.events.push(AttributedMutation {
-            block,
-            statement,
-            local,
-            effect,
-        });
+        for (block, statement) in self.attribute(place.hir_id) {
+            self.events.push(AttributedMutation {
+                block,
+                statement,
+                local,
+                effect,
+            });
+        }
     }
 }
 

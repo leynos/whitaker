@@ -250,10 +250,12 @@ impl<'tcx> Visitor<'tcx> for FactsVisitor<'_, 'tcx> {
 impl<'tcx> FactsVisitor<'_, 'tcx> {
     /// Handles a desugared `?` or `.await` match, reporting whether it was one.
     ///
-    /// The whole match is walked with guard recording suppressed, so its
-    /// compiler-generated loop, `break`, and `yield` are not mistaken for the
-    /// user's control flow, while the arm patterns still mark the desugaring's
-    /// temporaries as internal bindings.
+    /// The scrutinee is the user's own operand — `(if flag { a } else { b }).await`
+    /// is a branch before it is an await — so it is visited with guard
+    /// recording enabled. Only the arms are suppressed: they hold the
+    /// compiler-generated loop, `break`, and `yield` that would otherwise be
+    /// mistaken for the user's control flow, and their patterns still mark the
+    /// desugaring's temporaries as internal bindings.
     fn visit_desugared_match(&mut self, expr: &'tcx hir::Expr<'tcx>, source: MatchSource) -> bool {
         let guard = match source {
             MatchSource::AwaitDesugar => GuardKind::Await,
@@ -266,8 +268,14 @@ impl<'tcx> FactsVisitor<'_, 'tcx> {
             }
         };
         self.guard(guard);
+        let hir::ExprKind::Match(scrutinee, arms, _) = expr.kind else {
+            return false;
+        };
+        self.visit_expr(scrutinee);
         self.suppressed += 1;
-        intravisit::walk_expr(self, expr);
+        for arm in arms {
+            self.visit_arm(arm);
+        }
         self.suppressed -= 1;
         true
     }

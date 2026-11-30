@@ -5113,12 +5113,16 @@ Use it as follows:
 
 - `StmtIoBuilder` records `define`, `bind_internal`, `read`, `kill`, `modify`,
   and `guard` events for one statement, then `build` either returns a `StmtIo`
-  or reports `StmtIoError::{DefinedAndUsed, DefinedAndInternal}`. `modify` also
-  records a read, so `muts ⊆ uses` holds by construction.
+  or reports one of `StmtIoError`'s variants. `modify` also records a read, so
+  `muts ⊆ uses` holds by construction; `build` reports `DefinedAndUsed`,
+  `DefinedAndInternal`, or `ExtraDefinition` in that precedence order, each
+  naming the smallest offending local so the verdict does not depend on event
+  order.
 - `StmtIo` exposes `form`, `defs`, `kills`, `uses`, `muts`, and `guards`.
   A *kill* replaces a local's whole value without reading it; a *mutation*
   keeps part of the old value or exposes it mutably, and is tagged with
-  `MutationKind`.
+  `MutationKind`. A `SimpleLet` fact always has exactly its binding in `defs`,
+  because `ExtraDefinition` rejects anything else.
 - `ParagraphIo::from(&stmt)` lifts one fact; `followed_by` composes two
   paragraphs; `preceded_by` prepends one statement; `summarize` folds a
   sequence from the left. `external_overwrites` reports kills that the

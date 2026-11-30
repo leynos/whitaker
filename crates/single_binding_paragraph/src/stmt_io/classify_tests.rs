@@ -2,16 +2,24 @@
 
 use rstest::rstest;
 use rustc_hir::{
+    self as hir,
+    BindingMode,
     ClosureKind,
     CoroutineDesugaring,
     CoroutineKind,
     CoroutineSource,
+    HirId,
+    ItemLocalId,
     LocalSource,
     LoopSource,
     MatchSource,
+    OwnerId,
+    PatKind,
     YieldSource,
+    def_id::CRATE_DEF_ID,
 };
-use whitaker_common::paragraph::GuardKind;
+use rustc_span::{DUMMY_SP, Ident, sym};
+use whitaker_common::paragraph::{GuardKind, StmtForm};
 
 use super::{
     guard_for_closure_kind,
@@ -19,7 +27,45 @@ use super::{
     guard_for_match_source,
     guard_for_yield_source,
     is_user_local_source,
+    macro_guard,
+    simple_let_form,
 };
+
+/// The local a synthetic binding pattern names.
+const BINDING_LOCAL: ItemLocalId = ItemLocalId::from_u32(7);
+
+/// The pattern's own HIR id, distinct from the binding it records.
+const PAT_LOCAL: ItemLocalId = ItemLocalId::from_u32(99);
+
+/// Builds a synthetic pattern carrying `kind` for a pure-classification test.
+fn synthetic_pat(kind: PatKind<'static>) -> hir::Pat<'static> {
+    hir::Pat {
+        hir_id: HirId {
+            owner: OwnerId {
+                def_id: CRATE_DEF_ID,
+            },
+            local_id: PAT_LOCAL,
+        },
+        kind,
+        span: DUMMY_SP,
+        default_binding_modes: true,
+    }
+}
+
+/// Returns the `PatKind` for a plain binding.
+fn plain_binding() -> PatKind<'static> {
+    PatKind::Binding(
+        BindingMode::NONE,
+        HirId {
+            owner: OwnerId {
+                def_id: CRATE_DEF_ID,
+            },
+            local_id: BINDING_LOCAL,
+        },
+        Ident::with_dummy_span(sym::underscore_const_names),
+        None,
+    )
+}
 
 #[rstest]
 #[case::normal(MatchSource::Normal, Some(GuardKind::Branch))]
@@ -77,4 +123,73 @@ fn every_loop_source_records_a_loop_guard(#[case] source: LoopSource) {
 #[case::assign_desugar(LocalSource::AssignDesugar, false)]
 fn only_normal_locals_are_user_written(#[case] source: LocalSource, #[case] expected: bool) {
     assert_eq!(is_user_local_source(source), expected);
+}
+
+/// Returns the sink form a plain, initialized binding classifies to.
+fn plain_sink(is_ascribed: bool) -> Option<StmtForm<ItemLocalId>> {
+    Some(StmtForm::SimpleLet {
+        binding: BINDING_LOCAL,
+        is_ascribed,
+    })
+}
+
+#[test]
+fn a_plain_initialized_binding_is_the_sink_form() {
+    let pat = synthetic_pat(plain_binding());
+
+    assert_eq!(simple_let_form(&pat, false, true), plain_sink(false));
+    assert_eq!(
+        simple_let_form(&pat, true, true),
+        plain_sink(true),
+        "an ascription keeps the sink form"
+    );
+}
+
+#[rstest]
+#[case::no_initializer(plain_binding(), false, None)]
+#[case::ref_binding(
+    PatKind::Binding(
+        BindingMode::REF,
+        HirId { owner: OwnerId { def_id: CRATE_DEF_ID }, local_id: BINDING_LOCAL },
+        Ident::with_dummy_span(sym::underscore_const_names),
+        None,
+    ),
+    true,
+    None
+)]
+#[case::ref_mut_binding(
+    PatKind::Binding(
+        BindingMode::REF_MUT,
+        HirId { owner: OwnerId { def_id: CRATE_DEF_ID }, local_id: BINDING_LOCAL },
+        Ident::with_dummy_span(sym::underscore_const_names),
+        None,
+    ),
+    true,
+    None
+)]
+#[case::wildcard(PatKind::Wild, true, None)]
+fn other_patterns_are_not_sinks(
+    #[case] kind: PatKind<'static>,
+    #[case] has_initializer: bool,
+    #[case] expected: Option<StmtForm<ItemLocalId>>,
+) {
+    let pat = synthetic_pat(kind);
+
+    assert_eq!(simple_let_form(&pat, false, has_initializer), expected);
+}
+
+#[test]
+fn the_sink_form_ignores_the_statement_ascription_on_rejection() {
+    let pat = synthetic_pat(PatKind::Wild);
+
+    assert_eq!(
+        simple_let_form(&pat, false, false),
+        None,
+        "a missing initializer has no sink form even without an ascription"
+    );
+}
+
+#[test]
+fn an_unexpanded_span_earns_no_macro_guard() {
+    assert_eq!(macro_guard(DUMMY_SP), None);
 }

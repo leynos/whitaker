@@ -10,11 +10,6 @@
 #[cfg(feature = "dylint-driver")]
 extern crate rustc_driver;
 
-use std::{
-    path::PathBuf,
-    sync::atomic::{AtomicU64, Ordering},
-};
-
 use dylint_testing::ui::Test;
 use whitaker_common::test_support::{ChildRole, child_test_path, run_in_child, run_test_runner};
 use whitaker_lint_core::testing::ui::run_with_runner;
@@ -47,8 +42,16 @@ fn run_example(example: &str) {
 /// happens in a child process that re-runs `test_fn` with the variable set at
 /// spawn time. The parent reads the summary after the child exits and removes
 /// the file. Returns `None` in the child, which has nothing further to check.
+///
+/// The summary lives in an owned temporary directory. A path built from the
+/// PID alone can collide after PID reuse, and the writer appends rather than
+/// truncates, so the snapshot would then receive two summaries.
 fn collect_statement_io_summary(test_fn: &str, example: &str) -> Option<String> {
-    let summary_path = unique_summary_path();
+    let scratch = match tempfile::tempdir() {
+        Ok(scratch) => scratch,
+        Err(error) => panic!("a scratch directory should be created: {error}"),
+    };
+    let summary_path = scratch.path().join("summary.txt");
     let Some(summary_value) = summary_path.to_str() else {
         panic!("the summary path should be valid UTF-8");
     };
@@ -77,6 +80,13 @@ fn example_harness_records_statement_io() {
     else {
         return;
     };
+
+    // The kill switch is observable only as an absence: the allowed body's
+    // binding never reaches the summary, while every other body is lowered.
+    assert!(
+        !summary.contains("doubled"),
+        "an allowed body must contribute nothing, got:\n{summary}"
+    );
     insta::assert_snapshot!(summary);
 }
 
@@ -85,11 +95,4 @@ fn trybuild_cases_compile_without_diagnostics() {
     let cases = trybuild::TestCases::new();
     cases.pass("tests/ui/bootstrap_zero_diagnostic.rs");
     cases.pass("tests/ui/stmt_io_model.rs");
-}
-
-/// Returns a fresh summary path for one test run.
-fn unique_summary_path() -> PathBuf {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let suffix = COUNTER.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!("stmt-io-{suffix}-{}.txt", std::process::id()))
 }

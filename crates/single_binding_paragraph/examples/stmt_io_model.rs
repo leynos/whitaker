@@ -70,6 +70,20 @@ fn reference(seed: u32) -> u32 {
     *r
 }
 
+fn no_initializer() -> u32 {
+    // A simple let with no initializer is not a sink: there is no single
+    // expression to extract.
+    let later: u32;
+    later = 1;
+    later
+}
+
+fn wildcard_pattern(pair: (u32, u32)) -> u32 {
+    // A wildcard pattern is neither a simple let nor a sink candidate.
+    let (_, kept) = pair;
+    kept
+}
+
 fn destructuring(pair: (u32, u32)) -> u32 {
     // A destructuring let defines each binding; an or-pattern defines one.
     let (a, b) = pair;
@@ -262,4 +276,27 @@ fn nested_block(a: u32) -> u32 {
         t + 1
     };
     y
+}
+
+fn nested_block_mutation(seed: u32) -> u32 {
+    // An overwrite inside a nested block belongs to the inner statement and to
+    // the enclosing `let`, which otherwise looks as though it never wrote
+    // `total`.
+    let mut total = seed;
+    let out = {
+        total = seed + 1;
+        0_u32
+    };
+    total + out
+}
+
+// Plain `cargo check` does not load the lint, so naming it here is an unknown
+// lint there; the harness does load it, where `expect` would be unfulfilled.
+#[allow(unknown_lints)]
+#[allow(single_binding_paragraph)]
+fn allow_kill_switch(seed: u32) -> u32 {
+    // The allow attribute must keep this body out of the summary entirely, so
+    // nothing below is rendered.
+    let doubled = seed * 2;
+    doubled
 }

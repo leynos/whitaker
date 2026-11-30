@@ -117,8 +117,8 @@ Load these skills during implementation:
 - `nextest` for the per-package overrides and test groups.
 - `rust-verification` only if the proof or test split needs to be revisited.
 - `codegraph-mcp` and `leta` for navigation (callers of
-  `recover_user_editable_hir_span`, `span_recovery_frames`, `with_env_var`, and
-  `write_collection_summary`).
+  `recover_user_editable_hir_span`, `span_recovery_frames`,
+  `write_collection_summary`, and the `run_in_child` test helper).
 - `arch-decision-records` for the ADR.
 - `en-gb-oxendict` for prose and comments.
 - `commit-message` for each commit.
@@ -148,8 +148,12 @@ Load these skills during implementation:
   comment, and document every function with `///`.
 - No `unsafe`, no `.expect()` or `.unwrap()` outside tests, and no lint
   suppression without a tightly scoped `#[expect(..., reason = "...")]`.
-- Tests must not mutate the process environment directly. Use
-  `whitaker_common::test_support::with_env_var`, as the 8.2.2 harness does.
+- Tests must not mutate the process environment directly. The rebased `main`
+  retired `with_env_var`; use the child-process pattern instead — a path-taking
+  helper for the writer's file behaviour, and
+  `whitaker_common::test_support::{run_in_child, child_test_path, ChildRole}`
+  for the environment wrapper, which the parent spawns with the variable set.
+  See `crates/whitaker_lint_core/src/testing/summary_tests.rs`.
 - Verus proofs must not use `assume`, `admit`, `#[verifier::external_body]`, or
   any trusted shortcut to discharge a planned obligation.
 - Size accounting excludes this ExecPlan file from every file-count and
@@ -226,7 +230,7 @@ conflict in `Decision log`, and escalate.
   contain it because the error is reported before the panic. Severity: high
   once 8.5.1 ships the lint; nil while the crate is unregistered. Likelihood:
   low. Mitigation: skip lowering when the lint level at the body is `Allow`, so
-  users have a kill switch; record the residual risk in ADR-0014.
+  users have a kill switch; record the residual risk in ADR-0023.
 
 - Risk: the Dylint example and `trybuild` harnesses exceed nextest's 300-second
   base timeout or run concurrently with other nested Cargo builds, because the
@@ -625,7 +629,8 @@ Key existing code:
   `mod declaration`, and `check_crate_post` writes the test-only summary
   (`write_collection_summary`) using `cap_std` and `camino`. `tests/ui.rs` runs
   `examples/*.rs` through `dylint_testing::ui::Test::example` and asserts on
-  the summary using `with_env_var`.
+  the summary; the rebased `main` sets the summary variable through the
+  child-process helper `run_in_child` rather than `with_env_var`.
 - `crates/bumpy_road_function/` shows an ungated pure module beside a
   `dylint-driver`-gated driver.
 - `crates/whitaker_lint_core/src/hir/mod.rs` provides
@@ -690,7 +695,8 @@ Upstream artefacts:
     user-editable spans).
   - `NG-1`: §Non-goals (no MIR, no SSA, no whole-program graphs).
 - Architecture decisions: ADR-0003 (Verus sidecar convention), ADR-0006
-  (module layout). A new ADR-0014 is planned in EP-M5.
+  (module layout). ADR-0023 records this work (planned in EP-M5; 0014 was
+  already allocated on `main`).
 - Governing standards: `AGENTS.md`, `docs/documentation-style-guide.md`.
 - No Terms of Reference document exists for this work.
 
@@ -1016,7 +1022,9 @@ Validation: `make check-fmt`, `make lint`, `make test`. Commit.
    variable, `cap_std` parent-directory capability, append mode, no-op when
    unset). Add `cap-std` to `whitaker_lint_core`. Replace the sibling's private
    writer with a call. Unit-test the helper with `rstest` and `tempfile`
-   (unset, set, non-UTF-8, no file name) using `with_env_var`. The sibling's
+   (unset, set, non-UTF-8, no file name); the rebased `main` retired
+   `with_env_var`, so test the path-taking helper directly and the environment
+   wrapper through `run_in_child`. The sibling's
    `example_harness_collects_call_site_evidence` must pass unchanged before and
    after. Run the gates; commit.
 2. Proxy commit. Create `crates/rustc_hir_typeck/` by copying
@@ -1098,7 +1106,8 @@ example runs the whole adapter.
 
 Add `examples/stmt_io_model.rs` (the fixture) and its `tests/ui` `trybuild`
 twin, and `example_harness_records_statement_io` in `tests/ui.rs`, which runs
-the example under `with_env_var` and asserts with `insta::assert_snapshot!`.
+the example in a child process (`run_in_child`) with the summary variable set
+and asserts with `insta::assert_snapshot!`.
 
 Red: write the expected snapshot by hand from the fixture comments and make the
 adapter a stub returning empty facts; the test must fail on every non-empty
@@ -1131,9 +1140,9 @@ correct definition and the proofs. Validation: `make verus-paragraph`,
   (including that `assert!` and `matches!` yield `Branch`, which matters for
   Lint C's assertion filter), the `uses`, `kills`, and `muts` definitions, the
   aliasing, interior-mutability, move, and drop limits, the Verus boundary, the
-  8.5.1 suite-macro note, and a reference to ADR-0014. Update the §Statement
+  8.5.1 suite-macro note, and a reference to ADR-0023. Update the §Statement
   I/O model code block so it no longer shows `BTreeSet<HirId>`.
-- `docs/adrs/adr-0014-statement-io-model-for-paragraph-lints.md`: record the
+- `docs/adrs/adr-0023-statement-io-model-for-paragraph-lints.md`: record the
   generic compiler-free model and algebra in `whitaker_common::paragraph` (with
   8.3.2's pure slicer committed to the same module), the HIR adapter in the
   lint crate, the `rustc_hir_typeck` proxy and `ExprUseVisitor` toolchain

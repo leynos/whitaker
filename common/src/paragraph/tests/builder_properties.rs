@@ -115,22 +115,6 @@ fn stmt_form(spec: FormSpec) -> StmtForm<u8> {
     }
 }
 
-/// Drops explicit definitions when the form already records the binding.
-///
-/// A [`StmtForm::SimpleLet`] promises exactly one definition, so a second
-/// `define` would make the generated fact violate well-formedness rule WF-3
-/// rather than exercise the builder.
-fn events_for_form(spec: FormSpec, events: &[Event]) -> Vec<Event> {
-    match spec {
-        FormSpec::Simple { .. } => events
-            .iter()
-            .filter(|event| !matches!(event, Event::Define(_)))
-            .cloned()
-            .collect(),
-        FormSpec::Other => events.to_vec(),
-    }
-}
-
 /// Applies one event to a real builder.
 fn apply(builder: &mut StmtIoBuilder<u8>, event: &Event) {
     match *event {
@@ -200,7 +184,11 @@ fn apply_expected(fact: &mut Expectation, internal: &mut BTreeSet<u8>, event: &E
 }
 
 /// Reports the reference model's first error, or its finished fact.
-fn finish_expected(fact: Expectation, internal: &BTreeSet<u8>) -> Outcome {
+///
+/// The three checks run in the documented precedence order: def/use overlap,
+/// then internal overlap, then a `SimpleLet` defining something beyond its
+/// binding. Each names the smallest offending local.
+fn finish_expected(spec: FormSpec, fact: Expectation, internal: &BTreeSet<u8>) -> Outcome {
     if let Some(local) = fact.defs.iter().find(|local| {
         fact.uses.contains(*local) || fact.kills.contains(*local) || fact.muts.contains_key(*local)
     }) {
@@ -208,6 +196,11 @@ fn finish_expected(fact: Expectation, internal: &BTreeSet<u8>) -> Outcome {
     }
     if let Some(local) = fact.defs.iter().find(|local| internal.contains(*local)) {
         return Outcome::Err(StmtIoError::DefinedAndInternal(*local));
+    }
+    if let FormSpec::Simple { binding } = spec
+        && let Some(local) = fact.defs.iter().find(|local| **local != binding)
+    {
+        return Outcome::Err(StmtIoError::ExtraDefinition(*local));
     }
     Outcome::Ok(fact)
 }
@@ -224,7 +217,7 @@ fn expected(spec: FormSpec, events: &[Event]) -> Outcome {
         fact.uses.remove(local);
         fact.muts.remove(local);
     }
-    finish_expected(fact, &internal)
+    finish_expected(spec, fact, &internal)
 }
 
 /// Asserts the well-formedness rules a built fact must satisfy.
@@ -272,13 +265,12 @@ proptest! {
         spec in arb_form_spec(),
         events in arb_planted_events(),
     ) {
-        let filtered = events_for_form(spec, &events);
-        let actual = build_outcome(spec, &filtered);
-        let classes: BTreeSet<&str> = filtered.iter().map(event_tag).collect();
+        let actual = build_outcome(spec, &events);
+        let classes: BTreeSet<&str> = events.iter().map(event_tag).collect();
 
         // Non-vacuity: the planted events always cover several classes at once.
         prop_assert!(classes.len() >= 3, "only planted classes: {classes:?}");
-        prop_assert_eq!(&actual, &expected(spec, &filtered));
+        prop_assert_eq!(&actual, &expected(spec, &events));
         if let Outcome::Ok(fact) = &actual {
             assert_well_formed(spec, fact);
         }
@@ -290,7 +282,7 @@ proptest! {
         spec in arb_form_spec(),
         (events, keys) in arb_events_with_keys(),
     ) {
-        let original = events_for_form(spec, &events);
+        let original = events.clone();
         let mut keyed: Vec<(u64, Event)> =
             keys.into_iter().zip(original.iter().cloned()).collect();
         keyed.sort_by_key(|(key, _)| *key);

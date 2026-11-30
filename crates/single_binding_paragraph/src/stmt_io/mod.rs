@@ -62,7 +62,7 @@ pub(crate) fn lower_body<'tcx>(
         return Vec::new();
     }
     let slots = slot_map(&planned);
-    let mut grouped = group_mutations(mutations::collect(
+    let collected = mutations::collect(
         cx,
         def_id,
         body,
@@ -70,7 +70,11 @@ pub(crate) fn lower_body<'tcx>(
             slots: &slots,
             body_root: body.value.hir_id,
         },
-    ));
+    );
+    // A failed pass leaves partial events behind. Reporting them as though the
+    // body were fully walked would understate the paragraph's effects, so the
+    // incompleteness is recorded against every block instead.
+    let mut grouped = group_mutations(collected.events);
     let internal_params = coroutine_parameters(cx, def_id, body);
     planned
         .iter()
@@ -81,7 +85,13 @@ pub(crate) fn lower_body<'tcx>(
                 block_index: index,
                 internal_params: &internal_params,
             };
-            lower_block(&context, block, &mut grouped)
+            let mut lowered = lower_block(&context, block, &mut grouped);
+            if !collected.is_complete {
+                lowered
+                    .violations
+                    .push(String::from("mutations-incomplete"));
+            }
+            lowered
         })
         .collect()
 }
@@ -335,6 +345,7 @@ fn describe_error(error: &StmtIoError<ItemLocalId>) -> String {
     match error {
         StmtIoError::DefinedAndUsed(_) => String::from("defined-and-used"),
         StmtIoError::DefinedAndInternal(_) => String::from("defined-and-internal"),
+        StmtIoError::ExtraDefinition(_) => String::from("extra-definition"),
     }
 }
 

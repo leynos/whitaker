@@ -534,8 +534,13 @@ standard lints.
   over `crates/single_binding_paragraph/examples/stmt_io_model.rs`, not proved.
   Aliasing through references and interior mutability are not modelled;
   by-value moves and significant drops are deferred to later roadmap items.
-  Because the backward slice stops at the first non-contributing statement,
-  these limits cause missed candidates rather than unsafe suggestions.
+  Stopping the backward slice at the first non-contributing statement does not
+  make extraction safe on its own: a significant drop inside a paragraph, such
+  as a `MutexGuard` whose sink is computed through the guard, would move to the
+  end of the extracted helper and release the guard earlier than the original
+  scope did. Extraction safety therefore still requires the deferred move and
+  drop analysis; until then these limits are candidate-suppressing, not
+  safety-certifying.
 - The lint honours `allow` at the body before lowering. `ExprUseVisitor` can
   raise an internal compiler error that `catch_unwind` cannot contain, so the
   lint level is the user's kill switch until the crate is registered with the

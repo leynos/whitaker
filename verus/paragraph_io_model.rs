@@ -199,6 +199,11 @@ pub open spec fn use_before_def_free(stmts: Seq<StmtFact>) -> bool {
         )
 }
 
+/// Every statement of the sequence satisfies WF-2.
+pub open spec fn defs_are_never_free(stmts: Seq<StmtFact>) -> bool {
+    forall|i: int| 0 <= i < stmts.len() ==> stmt_defs_are_free(#[trigger] stmts[i])
+}
+
 /// Every statement of the sequence is well formed under WF-1 and WF-2.
 pub open spec fn all_well_formed(stmts: Seq<StmtFact>) -> bool {
     forall|i: int|
