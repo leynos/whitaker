@@ -294,9 +294,20 @@ conflict in `Decision log`, and escalate.
   including all 10 new `paragraph` doctests. `make lint`'s `lint-whitaker` half
   is blocked by the stale installed suite recorded in
   `Surprises & discoveries`, not by this change.
-- [ ] EP-M2: shared summary writer refactor, proxy crate, lint crate
-  bootstrap, and nextest wiring.
-- [ ] EP-M3: HIR adapter and environment-gated summary snapshot.
+- [x] (2026-11-30T00:00Z) EP-M2: shared summary writer refactor, proxy crate,
+  lint crate bootstrap, and nextest wiring. Committed as three steps: the
+  writer extraction with its six unit tests; the `rustc_hir_typeck` proxy and
+  its wiring; and the crate bootstrap with both nextest profiles, the contract
+  tables, and the zero-diagnostic example and trybuild harnesses. Each step
+  passed `make check-fmt`, `make lint-clippy`, and `make test`; the latter two
+  steps also passed `make test-workflow-contracts`.
+- [x] (2026-11-30T00:00Z) EP-M3: HIR adapter and environment-gated summary
+  snapshot. The crate's own suite reports 21 tests passed, including the
+  reviewed 188-line snapshot. Two adapter defects were found by reviewing the
+  snapshot rather than accepting it: the `.await` desugaring's `__awaitee` arm
+  binding and the coroutine's implicit `_task_context` resume parameter leaked
+  as free locals. Walking the desugared arms with guards suppressed and marking
+  coroutine parameters internal fixed both.
 - [ ] EP-M4: Verus proof of the paragraph algebra.
 - [ ] EP-M5: documentation, ADR, roadmap update, and final gates.
 

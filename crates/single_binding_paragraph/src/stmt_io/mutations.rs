@@ -1,0 +1,247 @@
+//! Mutation and overwrite facts from rustc's `ExprUseVisitor`.
+//!
+//! `ExprUseVisitor` already accounts for adjustments, overloaded `IndexMut`,
+//! `ref mut` patterns, and closure captures, which a syntactic visitor would
+//! have to rediscover. Its events carry a diagnostic expression rather than a
+//! statement, so one bounded parent walk attributes each event to the
+//! statement of every enclosing listed block.
+
+use std::collections::HashMap;
+
+use log::debug;
+use rustc_hir::{self as hir, HirId, ItemLocalId, def_id::LocalDefId};
+use rustc_hir_typeck::expr_use_visitor::{Delegate, ExprUseVisitor};
+use rustc_lint::LateContext;
+use rustc_middle::{
+    hir::place::{Place, PlaceBase, PlaceWithHirId},
+    mir::FakeReadCause,
+    ty,
+};
+use whitaker_common::paragraph::MutationKind;
+
+/// The lint name used for diagnostic logging.
+const LINT_NAME: &str = "single_binding_paragraph";
+
+/// What one mutation event does to a local.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MutationEffect {
+    /// The whole value is replaced without reading it.
+    Kill,
+    /// Part of the value survives, or it is exposed mutably.
+    Modify(MutationKind),
+}
+
+/// One mutation event attributed to a statement slot.
+pub(crate) struct AttributedMutation {
+    /// Index of the block in the lowered body.
+    pub(crate) block: usize,
+    /// Index of the statement in that block.
+    pub(crate) statement: usize,
+    /// The local the event modifies.
+    pub(crate) local: ItemLocalId,
+    /// What the event does.
+    pub(crate) effect: MutationEffect,
+}
+
+/// The statement slots one body's mutation events are attributed to.
+pub(crate) struct MutationSlots<'a> {
+    /// Maps an attributable HIR id to its statement slot.
+    pub(crate) slots: &'a HashMap<HirId, (usize, usize)>,
+    /// The body's root expression, where the parent walk stops.
+    pub(crate) body_root: HirId,
+}
+
+/// Collects mutation events for one body and attributes them to statements.
+pub(crate) fn collect<'tcx>(
+    cx: &LateContext<'tcx>,
+    body_def_id: LocalDefId,
+    body: &'tcx hir::Body<'tcx>,
+    targets: &MutationSlots<'_>,
+) -> Vec<AttributedMutation> {
+    let mut delegate = MutationDelegate::new(cx, targets.slots, targets.body_root);
+    let consumed = {
+        let visitor = ExprUseVisitor::for_clippy(cx, body_def_id, &mut delegate);
+        visitor.consume_body(body).is_ok()
+    };
+    if !consumed {
+        debug!(
+            target: LINT_NAME,
+            "mutation pass could not consume a body; mutation facts are incomplete",
+        );
+    }
+    delegate.events
+}
+
+/// Returns the local a place denotes, when it denotes one.
+const fn local_of(place: &Place<'_>) -> Option<ItemLocalId> {
+    match place.base {
+        PlaceBase::Local(hir_id) => Some(hir_id.local_id),
+        PlaceBase::Upvar(upvar) => Some(upvar.var_path.hir_id.local_id),
+        PlaceBase::Rvalue | PlaceBase::StaticItem => None,
+    }
+}
+
+/// Receives `ExprUseVisitor` events and records mutation facts.
+struct MutationDelegate<'a, 'tcx> {
+    cx: &'a LateContext<'tcx>,
+    slots: &'a HashMap<HirId, (usize, usize)>,
+    body_root: HirId,
+    events: Vec<AttributedMutation>,
+}
+
+impl<'a, 'tcx> MutationDelegate<'a, 'tcx> {
+    /// Starts a delegate that records into its own event list.
+    const fn new(
+        cx: &'a LateContext<'tcx>,
+        slots: &'a HashMap<HirId, (usize, usize)>,
+        body_root: HirId,
+    ) -> Self {
+        Self {
+            cx,
+            slots,
+            body_root,
+            events: Vec::new(),
+        }
+    }
+
+    /// Classifies a `mutate` event as a kill, a compound assignment, or a
+    /// projection write.
+    fn classify_mutation(&self, place: &PlaceWithHirId<'tcx>) -> MutationEffect {
+        if place.place.projections.is_empty() {
+            match self.enclosing_expr_kind(place.hir_id) {
+                Some(hir::ExprKind::Assign(..)) => return MutationEffect::Kill,
+                Some(hir::ExprKind::AssignOp(..)) => {
+                    return MutationEffect::Modify(MutationKind::CompoundAssign);
+                }
+                _ => {}
+            }
+        }
+        MutationEffect::Modify(MutationKind::ProjectionWrite)
+    }
+
+    /// Returns the kind of the expression whose child is `id`, when it is an
+    /// expression.
+    fn enclosing_expr_kind(&self, id: HirId) -> Option<hir::ExprKind<'tcx>> {
+        match self.cx.tcx.parent_hir_node(id) {
+            hir::Node::Expr(expr) => Some(expr.kind),
+            _ => None,
+        }
+    }
+
+    /// Reports whether a mutable borrow is an auto-referenced method receiver.
+    ///
+    /// A closure capture whose place is a method receiver would otherwise look
+    /// identical, so an event raised inside a nested closure or coroutine body
+    /// is never a receiver of the enclosing statement.
+    fn is_method_receiver(&self, receiver: HirId) -> bool {
+        if self.is_inside_closure(receiver) {
+            return false;
+        }
+        let hir::Node::Expr(expr) = self.cx.tcx.parent_hir_node(receiver) else {
+            return false;
+        };
+        match expr.kind {
+            hir::ExprKind::MethodCall(_, place, ..) => place.hir_id == receiver,
+            _ => false,
+        }
+    }
+
+    /// Reports whether a node lies inside a closure or coroutine body.
+    fn is_inside_closure(&self, start: HirId) -> bool {
+        let owner = self.body_root.owner;
+        let mut current = start;
+        loop {
+            if current == self.body_root {
+                return false;
+            }
+            let parent = self.cx.tcx.parent_hir_id(current);
+            if parent == current || parent.owner != owner {
+                return false;
+            }
+            if let hir::Node::Expr(expr) = self.cx.tcx.hir_node(parent)
+                && matches!(expr.kind, hir::ExprKind::Closure(_))
+            {
+                return true;
+            }
+            current = parent;
+        }
+    }
+
+    /// Attributes an event to the innermost listed statement that contains it.
+    fn attribute(&self, start: HirId) -> Option<(usize, usize)> {
+        let owner = self.body_root.owner;
+        let mut current = start;
+        loop {
+            if let Some(slot) = self.slots.get(&current) {
+                return Some(*slot);
+            }
+            if current == self.body_root {
+                return None;
+            }
+            let parent = self.cx.tcx.parent_hir_id(current);
+            if parent == current || parent.owner != owner {
+                return None;
+            }
+            current = parent;
+        }
+    }
+
+    /// Records one event against its statement.
+    fn record(&mut self, place: &PlaceWithHirId<'tcx>, effect: MutationEffect) {
+        let Some(local) = local_of(&place.place) else {
+            return;
+        };
+        let Some((block, statement)) = self.attribute(place.hir_id) else {
+            return;
+        };
+        self.events.push(AttributedMutation {
+            block,
+            statement,
+            local,
+            effect,
+        });
+    }
+}
+
+impl<'tcx> Delegate<'tcx> for MutationDelegate<'_, 'tcx> {
+    fn consume(&mut self, _place: &PlaceWithHirId<'tcx>, _diag_expr_id: HirId) {}
+
+    fn use_cloned(&mut self, _place: &PlaceWithHirId<'tcx>, _diag_expr_id: HirId) {}
+
+    fn borrow(
+        &mut self,
+        place: &PlaceWithHirId<'tcx>,
+        diag_expr_id: HirId,
+        borrow_kind: ty::BorrowKind,
+    ) {
+        if !matches!(
+            borrow_kind,
+            ty::BorrowKind::Mutable | ty::BorrowKind::UniqueImmutable
+        ) {
+            return;
+        }
+        let kind = if self.is_method_receiver(diag_expr_id) {
+            MutationKind::MethodReceiver
+        } else {
+            MutationKind::MutBorrow
+        };
+        self.record(place, MutationEffect::Modify(kind));
+    }
+
+    fn copy(&mut self, _place: &PlaceWithHirId<'tcx>, _diag_expr_id: HirId) {}
+
+    fn mutate(&mut self, assignee_place: &PlaceWithHirId<'tcx>, _diag_expr_id: HirId) {
+        let effect = self.classify_mutation(assignee_place);
+        self.record(assignee_place, effect);
+    }
+
+    fn bind(&mut self, _place: &PlaceWithHirId<'tcx>, _diag_expr_id: HirId) {}
+
+    fn fake_read(
+        &mut self,
+        _place: &PlaceWithHirId<'tcx>,
+        _cause: FakeReadCause,
+        _diag_expr_id: HirId,
+    ) {
+    }
+}

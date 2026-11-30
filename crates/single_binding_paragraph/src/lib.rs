@@ -7,6 +7,8 @@
 
 #[cfg(feature = "dylint-driver")]
 mod driver;
+#[cfg(feature = "dylint-driver")]
+mod stmt_io;
 
 // Re-export only the documented lint surface. `impl_late_lint!` also expands
 // to the Dylint ABI entry point and lint-pass glue, which have no source
