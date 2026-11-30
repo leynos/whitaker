@@ -1,155 +1,63 @@
-//! Guards the slow-installer test convention that keeps these binaries out of
-//! the default nextest profile.
+//! Guards the installer test classifier that keeps slow integration tests out
+//! of the default nextest profile.
 //!
-//! Two things identify a slow installer test: its source file carries the
-//! `nextest-slow` marker, and its binary name starts with `slow_`. The default
-//! profile excludes the prefix with one regex clause, `binary(/^slow_/)`, so a
-//! new slow test is excluded by following the convention; no list in the
-//! configuration has to change.
+//! `.config/nextest.toml` excludes slow binaries with one regex clause,
+//! `binary(/^slow_/)`, so a slow installer test is excluded by naming its file
+//! `slow_<name>.rs`; no list in the configuration has to change. What makes
+//! that safe across edits is a declaration in the source itself, because a
+//! rename or a split is exactly the edit a name-based filter cannot observe.
 //!
-//! The marker is what survives a rename. A guard that only read `slow_*.rs`
-//! would accept a rename from `slow_extra.rs` to `extra.rs`: the file is no
-//! longer discovered, so nothing fails, and the binary quietly returns to the
-//! default profile. The same applies to a split whose unprefixed part keeps
-//! the marker while the original file remains. This guard scans every
-//! integration-test source, requires the marker and the prefix to agree in
-//! both directions, and is exercised by regression cases for exactly those two
-//! mistakes.
+//! The convention has two halves, both enforced here:
+//!
+//! - every installer test target declares its class, `nextest-slow` or `nextest-fast`, and the
+//!   declaration agrees with the binary name and the prefix; and
+//! - the set of discovered targets is pinned, so a target Cargo adds or loses without a matching
+//!   change fails by name rather than by silence.
+//!
+//! Cargo's own discovery rules are modelled rather than approximated. A test
+//! target is a direct `tests/*.rs` file, a `tests/<dir>/main.rs` (named after
+//! the directory), or an explicit `[[test]]` entry, and dotfiles are skipped.
+//! That closes the gap where a split into `tests/extra_part/main.rs` would be
+//! a real binary the prefix filter never sees.
 //!
 //! Run via `make test`.
 
-use camino::{Utf8Path, Utf8PathBuf};
+#[path = "nextest_slow_filter/classifier.rs"]
+mod classifier;
+#[path = "nextest_slow_filter/discovery.rs"]
+mod discovery;
+#[path = "nextest_slow_filter/manifest.rs"]
+mod manifest;
+#[path = "nextest_slow_filter/markers.rs"]
+mod markers;
+
+use camino::Utf8PathBuf;
 use cap_std::{ambient_authority, fs_utf8::Dir};
-use toml::Value;
+
+use self::{
+    classifier::{convention_violations, precedence_violation},
+    discovery::{TestTarget, cargo_test_targets},
+    manifest::{declared_test_targets, declared_test_targets_from},
+    markers::{
+        Classification,
+        EXPECTED_TEST_TARGETS,
+        FAST_MARKER,
+        REQUIRED_DEFAULT_FILTER,
+        SLOW_MARKER,
+    },
+};
 
 /// The configuration that defines the nextest profiles.
 const NEXTEST_CONFIG: &str = ".config/nextest.toml";
 
-/// The directory holding the installer's integration test sources.
-const SLOW_TEST_DIRECTORY: &str = "installer/tests";
-
-/// The file-name prefix every slow installer test binary carries.
-const SLOW_PREFIX: &str = "slow_";
-
-/// The source marker that declares an integration test binary slow.
-///
-/// The marker is deliberately plain text: it is copied with the file when a
-/// test is renamed or split, so the intent to be slow survives an edit that
-/// the binary-name filter alone cannot observe.
-const SLOW_MARKER: &str = "nextest-slow";
-
-/// The source marker that declares an integration test binary fast.
-///
-/// Requiring one of the two markers on every installer test target is what
-/// makes an undetected slow test fail rather than pass. A new slow test that is
-/// never marked, or a split part whose module documentation was not copied, is
-/// undeclared, and this guard names it. The markers say what the default
-/// profile must do with the binary, so marking is not optional for a file that
-/// becomes a test target.
-const FAST_MARKER: &str = "nextest-fast";
-
-/// The default filter the profile must carry.
-///
-/// The binary clause is a regular expression anchored with `^`, so it matches
-/// every binary whose name starts with [`SLOW_PREFIX`]. The parentheses are
-/// load-bearing: `not` binds tighter than `|`, so without them the example
-/// exclusion would be re-included by the union. `kind(example)` stays because
-/// Dylint fixture examples are spawned by their own UI harnesses; naming the
-/// whole filter here makes any change to the exclusion set a review event.
-const REQUIRED_DEFAULT_FILTER: &str = "not (binary(/^slow_/) | kind(example))";
-
-/// What one integration-test source declares about the default profile.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Classification {
-    /// Declared slow, so the default profile must exclude it.
-    Slow,
-    /// Declared fast, so the default profile must include it.
-    Fast,
-    /// Declared neither, which is ambiguous and therefore wrong.
-    Undeclared,
-}
-
-impl Classification {
-    /// Read the classification from a source's markers.
-    ///
-    /// Declaring both is [`Classification::Undeclared`] because the intent is
-    /// contradictory; [#rule] returns a message for it rather than guessing.
-    fn of(contents: &str) -> Self {
-        match (
-            contents.contains(SLOW_MARKER),
-            contents.contains(FAST_MARKER),
-        ) {
-            (true, false) => Self::Slow,
-            (false, true) => Self::Fast,
-            (true, true) | (false, false) => Self::Undeclared,
-        }
-    }
-}
-
-/// One integration-test source file and what it declares.
-#[derive(Debug)]
-struct TestSource {
-    /// The file stem, which is the nextest binary name.
-    name: String,
-    /// The declaration read from the source.
-    classification: Classification,
-}
-
-/// Return why this source breaks the convention, if it does.
-///
-/// The declaration and the binary name must agree with what the default filter
-/// does. A slow source must be excluded, so its name must carry the prefix; a
-/// prefixed source must declare itself slow, so a later rename cannot drop the
-/// declaration; and an undeclared source is refused because the guard cannot
-/// tell whether the default profile should run it.
-fn classification_violation(source: &TestSource) -> Option<String> {
-    let has_prefix = source.name.starts_with(SLOW_PREFIX);
-    match (source.classification, has_prefix) {
-        (Classification::Slow, false) => Some(format!(
-            "`{}` declares `{SLOW_MARKER}` but its binary name does not start with \
-             `{SLOW_PREFIX}`, so the default filter would run it; rename the file to \
-             `{SLOW_PREFIX}{}`",
-            source.name, source.name
-        )),
-        (Classification::Fast, true) => Some(format!(
-            "`{}` declares `{FAST_MARKER}` but starts with `{SLOW_PREFIX}`, so the default filter \
-             would skip a fast test; rename the file without the prefix",
-            source.name
-        )),
-        (Classification::Undeclared, _) => Some(format!(
-            "`{}` declares neither `{SLOW_MARKER}` nor `{FAST_MARKER}`, so it is not clear \
-             whether the default profile should exclude it; add `{FAST_MARKER}` for a fast test, \
-             or the `{SLOW_PREFIX}` prefix and `{SLOW_MARKER}` for a slow one",
-            source.name
-        )),
-        (Classification::Slow, true) | (Classification::Fast, false) => None,
-    }
-}
-
-/// Return every violation of the classification and prefix convention.
-///
-/// The filter must keep the anchored regex, because that is the clause that
-/// makes the prefix exclusion effective. Each message names the offending file
-/// so a failure is actionable without reading this guard.
-fn convention_violations(sources: &[TestSource], filter: &str) -> Vec<String> {
-    let mut violations = Vec::new();
-
-    if filter != REQUIRED_DEFAULT_FILTER {
-        violations.push(format!(
-            "the default profile filter is {filter:?}; expected {REQUIRED_DEFAULT_FILTER:?} so \
-             every `{SLOW_PREFIX}` binary is excluded and the Dylint examples stay excluded"
-        ));
-    }
-
-    violations.extend(sources.iter().filter_map(classification_violation));
-    violations
-}
+/// The installer package root, relative to the workspace.
+const INSTALLER_ROOT: &str = "installer";
 
 /// Return the repository root the test binary was built in.
 fn repository_root() -> Utf8PathBuf { Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR")) }
 
 /// Open the repository root as the capability the checks read through.
-fn open_repository(root: &Utf8Path) -> Result<Dir, String> {
+fn open_repository(root: &camino::Utf8Path) -> Result<Dir, String> {
     Dir::open_ambient_dir(root, ambient_authority())
         .map_err(|error| format!("cannot open repository root {root}: {error}"))
 }
@@ -159,100 +67,63 @@ fn default_filter(root: &Dir) -> Result<String, String> {
     let text = root
         .read_to_string(NEXTEST_CONFIG)
         .map_err(|error| format!("cannot read {NEXTEST_CONFIG}: {error}"))?;
-    let config: Value = toml::from_str(&text)
+    let config: toml::Value = toml::from_str(&text)
         .map_err(|error| format!("{NEXTEST_CONFIG} is not valid TOML: {error}"))?;
 
     config
         .get("profile")
         .and_then(|profiles| profiles.get("default"))
         .and_then(|profile| profile.get("default-filter"))
-        .and_then(Value::as_str)
+        .and_then(toml::Value::as_str)
         .map(str::to_owned)
         .ok_or_else(|| format!("{NEXTEST_CONFIG} declares no profile.default.default-filter"))
 }
 
-/// Return every integration-test source and what it declares.
-///
-/// Only `*.rs` files become test binaries, so the support directories beside
-/// the test files are skipped. The declaration is read from the source rather
-/// than inferred from the name, which is what lets a renamed file still declare
-/// its intent and lets an unmarked new file be caught.
-fn integration_test_sources(root: &Dir) -> Result<Vec<TestSource>, String> {
-    let entries = root
-        .read_dir(SLOW_TEST_DIRECTORY)
-        .map_err(|error| format!("cannot read {SLOW_TEST_DIRECTORY}: {error}"))?;
-
-    let mut sources = Vec::new();
-    for entry_result in entries {
-        let entry = entry_result.map_err(|error| {
-            format!("cannot read an entry under {SLOW_TEST_DIRECTORY}: {error}")
-        })?;
-        let is_file = entry
-            .file_type()
-            .map_err(|error| {
-                format!("cannot inspect an entry under {SLOW_TEST_DIRECTORY}: {error}")
-            })?
-            .is_file();
-        if !is_file {
-            continue;
-        }
-        let name = entry.file_name().map_err(|error| {
-            format!("cannot read an entry name under {SLOW_TEST_DIRECTORY}: {error}")
-        })?;
-        let path = Utf8Path::new(&name);
-        let is_rust_file = path
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("rs"));
-        let Some(stem) = path.file_stem() else {
-            continue;
-        };
-        if !is_rust_file {
-            continue;
-        }
-        let relative = format!("{SLOW_TEST_DIRECTORY}/{name}");
-        let contents = root
-            .read_to_string(&relative)
-            .map_err(|error| format!("cannot read {relative}: {error}"))?;
-        sources.push(TestSource {
-            name: stem.to_owned(),
-            classification: Classification::of(&contents),
-        });
-    }
-
-    sources.sort_by(|left, right| left.name.cmp(&right.name));
-    Ok(sources)
-}
-
-/// Build one source record for a convention regression case.
-fn source(name: &str, classification: Classification) -> TestSource {
-    TestSource {
-        name: name.to_owned(),
-        classification,
-    }
-}
-
-/// Check the classification/prefix convention against the repository's sources.
+/// Check the classifier against the repository's own installer tests.
 #[test]
 fn every_installer_test_declares_its_classification_and_matches_its_prefix() {
     let root_path = repository_root();
     let root = open_repository(&root_path).expect("the repository root must open");
 
     let filter = default_filter(&root).expect("the default profile must declare a default-filter");
-    let sources =
-        integration_test_sources(&root).expect("the installer test directory must be readable");
+    let targets = cargo_test_targets(&root, INSTALLER_ROOT)
+        .expect("the installer test targets must be discoverable");
 
-    let violations = convention_violations(&sources, &filter);
+    let mut violations = convention_violations(&targets, &filter);
+    violations.extend(precedence_violation(&targets, EXPECTED_TEST_TARGETS));
+
     assert!(
         violations.is_empty(),
         "the installer test convention is broken:\n{}",
         violations.join("\n")
     );
     assert!(
-        sources
+        targets
             .iter()
-            .any(|source| source.classification == Classification::Slow),
+            .any(|target| target.classification == Classification::Slow),
         "no installer test declares itself slow with the `{SLOW_MARKER}` marker, so this guard \
          would pass without checking anything"
+    );
+}
+
+/// The explicit `[[test]]` entries the installer manifest declares.
+///
+/// Cargo discovers a target from the layout, but a manifest entry can name any
+/// path, so it is the one way a target can bypass a directory scan. None exist
+/// today; requiring the empty set keeps a new entry a review event rather than
+/// a silent bypass.
+#[test]
+fn the_installer_manifest_declares_no_explicit_test_targets() {
+    let root_path = repository_root();
+    let root = open_repository(&root_path).expect("the repository root must open");
+
+    let declared = declared_test_targets(&root, INSTALLER_ROOT)
+        .expect("the installer manifest must be readable");
+    assert!(
+        declared.is_empty(),
+        "the installer manifest declares explicit test targets {declared:?}; a [[test]] entry can \
+         name any path and would bypass the discovery scan, so add it to the classifier's pinned \
+         set instead"
     );
 }
 
@@ -267,10 +138,8 @@ fn single_violation<'a>(violations: &'a [String], context: &str) -> &'a str {
 /// A renamed slow test keeps its marker but loses the prefix.
 #[test]
 fn a_renamed_slow_test_that_keeps_the_marker_is_reported() {
-    let violations = convention_violations(
-        &[source("extra", Classification::Slow)],
-        REQUIRED_DEFAULT_FILTER,
-    );
+    let targets = [TestTarget::relative("extra", Classification::Slow)];
+    let violations = convention_violations(&targets, REQUIRED_DEFAULT_FILTER);
     let violation = single_violation(
         &violations,
         "a slow declaration without the prefix must be reported exactly once",
@@ -284,11 +153,11 @@ fn a_renamed_slow_test_that_keeps_the_marker_is_reported() {
 /// A split adds an unprefixed part that keeps the slow marker.
 #[test]
 fn a_split_with_an_unprefixed_marked_part_is_reported() {
-    let sources = [
-        source("slow_extra", Classification::Slow),
-        source("extra_part", Classification::Slow),
+    let targets = [
+        TestTarget::relative("slow_extra", Classification::Slow),
+        TestTarget::relative("extra_part", Classification::Slow),
     ];
-    let violations = convention_violations(&sources, REQUIRED_DEFAULT_FILTER);
+    let violations = convention_violations(&targets, REQUIRED_DEFAULT_FILTER);
     let violation = single_violation(&violations, "only the unprefixed split part is wrong");
     assert!(
         violation.contains("extra_part"),
@@ -299,11 +168,11 @@ fn a_split_with_an_unprefixed_marked_part_is_reported() {
 /// A split whose unprefixed part carries no declaration is still reported.
 #[test]
 fn a_split_with_an_undeclared_part_is_reported() {
-    let sources = [
-        source("slow_extra", Classification::Slow),
-        source("extra_part", Classification::Undeclared),
+    let targets = [
+        TestTarget::relative("slow_extra", Classification::Slow),
+        TestTarget::relative("extra_part", Classification::Undeclared),
     ];
-    let violations = convention_violations(&sources, REQUIRED_DEFAULT_FILTER);
+    let violations = convention_violations(&targets, REQUIRED_DEFAULT_FILTER);
     let violation = single_violation(&violations, "the undeclared split part must be reported");
     assert!(
         violation.contains("extra_part") && violation.contains(FAST_MARKER),
@@ -314,10 +183,11 @@ fn a_split_with_an_undeclared_part_is_reported() {
 /// A new slow test that never declares itself is reported.
 #[test]
 fn a_new_undeclared_test_is_reported() {
-    let violations = convention_violations(
-        &[source("new_slow_test", Classification::Undeclared)],
-        REQUIRED_DEFAULT_FILTER,
-    );
+    let targets = [TestTarget::relative(
+        "new_slow_test",
+        Classification::Undeclared,
+    )];
+    let violations = convention_violations(&targets, REQUIRED_DEFAULT_FILTER);
     let violation = single_violation(&violations, "an undeclared test must be reported");
     assert!(
         violation.contains("new_slow_test"),
@@ -328,10 +198,11 @@ fn a_new_undeclared_test_is_reported() {
 /// A prefixed file without the slow marker cannot survive a later rename.
 #[test]
 fn a_prefixed_test_without_the_marker_is_reported() {
-    let violations = convention_violations(
-        &[source("slow_extra", Classification::Undeclared)],
-        REQUIRED_DEFAULT_FILTER,
-    );
+    let targets = [TestTarget::relative(
+        "slow_extra",
+        Classification::Undeclared,
+    )];
+    let violations = convention_violations(&targets, REQUIRED_DEFAULT_FILTER);
     let violation = single_violation(&violations, "a prefix without the marker must be reported");
     assert!(
         violation.contains(SLOW_MARKER),
@@ -342,10 +213,8 @@ fn a_prefixed_test_without_the_marker_is_reported() {
 /// A fast-marked file that carries the prefix contradicts itself.
 #[test]
 fn a_prefixed_fast_test_is_reported() {
-    let violations = convention_violations(
-        &[source("slow_extra", Classification::Fast)],
-        REQUIRED_DEFAULT_FILTER,
-    );
+    let targets = [TestTarget::relative("slow_extra", Classification::Fast)];
+    let violations = convention_violations(&targets, REQUIRED_DEFAULT_FILTER);
     let violation = single_violation(&violations, "a prefixed fast test must be reported");
     assert!(
         violation.contains(FAST_MARKER),
@@ -356,11 +225,11 @@ fn a_prefixed_fast_test_is_reported() {
 /// A conforming set, including an ordinary fast test, has no violations.
 #[test]
 fn a_conforming_set_has_no_violations() {
-    let sources = [
-        source("slow_extra", Classification::Slow),
-        source("fast_test", Classification::Fast),
+    let targets = [
+        TestTarget::relative("slow_extra", Classification::Slow),
+        TestTarget::relative("fast_test", Classification::Fast),
     ];
-    let violations = convention_violations(&sources, REQUIRED_DEFAULT_FILTER);
+    let violations = convention_violations(&targets, REQUIRED_DEFAULT_FILTER);
     assert!(
         violations.is_empty(),
         "a conforming set must not be reported; got {violations:?}"
@@ -375,5 +244,109 @@ fn a_filter_without_the_anchored_prefix_clause_is_reported() {
     assert!(
         violation.contains("default profile filter"),
         "the failure must identify the filter; got {violation:?}"
+    );
+}
+
+/// A directory target whose source is `<dir>/main.rs` is named after its
+/// directory, so a directory named `main` is still reported and excluded.
+#[test]
+fn a_directory_target_uses_its_directory_name() {
+    let target = TestTarget::directory("slow_extra", Classification::Slow);
+    assert_eq!(
+        target.name(),
+        "slow_extra",
+        "a directory target's binary name is its directory name"
+    );
+    assert!(
+        convention_violations(&[target], REQUIRED_DEFAULT_FILTER).is_empty(),
+        "a correctly classified directory target must pass"
+    );
+}
+
+/// A directory target that loses the prefix is reported like a file target.
+#[test]
+fn a_directory_target_without_the_prefix_is_reported() {
+    let target = TestTarget::directory("extra_part", Classification::Slow);
+    let violations = convention_violations(&[target], REQUIRED_DEFAULT_FILTER);
+    let violation = single_violation(&violations, "an unprefixed directory target is wrong");
+    assert!(
+        violation.contains("extra_part"),
+        "the failure must name the directory target; got {violation:?}"
+    );
+}
+
+/// The discovery regression: an undeclared `tests/*/main.rs` split is found.
+///
+/// This is the case a root-level `*.rs` scan misses. A split part at
+/// `tests/extra_part/main.rs` is a real Cargo target named after its directory,
+/// so [`TestTarget::directory`] must model it and the classifier must reject it
+/// for declaring nothing. The directory branch in [`cargo_test_targets`] pairs
+/// this model with the same rule, so the pure case and the real scan cannot
+/// drift apart.
+#[test]
+fn an_undeclared_directory_target_main_rs_is_reported() {
+    let targets = [
+        TestTarget::relative("slow_extra", Classification::Slow),
+        TestTarget::directory("extra_part", Classification::Undeclared),
+    ];
+    let violations = convention_violations(&targets, REQUIRED_DEFAULT_FILTER);
+    let violation = single_violation(
+        &violations,
+        "the undeclared directory split must be reported",
+    );
+    assert!(
+        violation.contains("extra_part") && violation.contains("tests/extra_part/main.rs"),
+        "the failure must name the directory target and its path; got {violation:?}"
+    );
+}
+
+/// An explicit `[[test]]` entry is a bypass, so it is reported by name.
+///
+/// The manifest branch of [`declared_test_targets`] is what this models: an
+/// entry names its own path, so it can sit outside the `tests` layout and the
+/// prefix filter would never match it. The repository relies on auto-discovery,
+/// so any entry is a review event rather than something to classify silently.
+#[test]
+fn an_explicit_test_entry_is_reported_as_a_bypass() {
+    let manifest: toml::Value = toml::from_str(
+        r#"
+[[test]]
+name = "extra_part"
+path = "tests/elsewhere.rs"
+"#,
+    )
+    .expect("the sample manifest must parse");
+    let declared = declared_test_targets_from(&manifest);
+    assert_eq!(
+        declared,
+        vec!["extra_part".to_owned()],
+        "an explicit entry must be reported by name"
+    );
+}
+
+/// A pinned set that gains a target names the newcomer.
+#[test]
+fn additivity_names_a_new_target() {
+    let targets = [
+        TestTarget::relative("slow_extra", Classification::Slow),
+        TestTarget::relative("brand_new", Classification::Fast),
+    ];
+    let reported = precedence_violation(&targets, &["slow_extra"]);
+    let message = reported.expect("an added target must be reported");
+    assert!(
+        message.contains("brand_new"),
+        "the failure must name the added target; got {message:?}"
+    );
+}
+
+/// A pinned set that loses a target names the removal.
+#[test]
+fn subtraction_names_a_removed_target() {
+    let targets = [TestTarget::relative("slow_extra", Classification::Slow)];
+    let reported = precedence_violation(&targets, &["slow_extra", "removed_target"]);
+    let message = reported.expect("a removed target must be reported");
+    assert!(
+        message.contains("removed_target"),
+        "the failure must name the removed target; got {message:?}"
     );
 }
