@@ -4937,59 +4937,99 @@ This helper is architecturally significant for two reasons:
   lint-specific ancestry logic, so other lints can reuse the same test-harness
   discovery rules if they need them later.
 - It only marks a function when a same-named sibling module in the same module
-  scope carries reliable rstest synthesis evidence, which prevents empty
-  modules, arbitrary const-only sibling modules, and hand-authored `#[test]`
-  modules from inheriting test status accidentally.
+  scope carries recognized rstest synthesis evidence. Empty modules, same-named
+  modules containing only unrelated items (including unrelated `const` items),
+  and hand-authored `#[test]` modules that lack both the marker and expansion
+  provenance are not treated as companions.
 
 Two independent kinds of evidence qualify a sibling module as an rstest
 companion:
 
-1. **Explicit marker.** The module exposes a `RSTEST_HARNESS_DESCRIPTOR` const.
-   This is unambiguous — no hand-authored test module emits that marker — so it
-   qualifies the module on its own, and manual regression fixtures that cannot
-   run the real proc-macro rely on it.
+1. **Explicit marker.** The module declares a `RSTEST_HARNESS_DESCRIPTOR`
+   const. The marker is treated as sufficient evidence regardless of the
+   module's expansion provenance. A handwritten module can declare it, and
+   manual regression fixtures that cannot run the real proc-macro do; the rule
+   recognizes the marker rather than proving who emitted it.
 2. **Harness pair with expansion provenance.** The module contains the in-module
-   `fn` / same-span (or adjacent split-span) `const` descriptor pair that
-   `rustc --test` synthesizes, **and** the module item itself originates from
-   macro expansion (`module_item.span.from_expansion()`).
+   `fn` / `const` descriptor pair that `rustc --test` synthesizes, **and** the
+   module item itself originates from macro expansion
+   (`module_item.span.from_expansion()`). The pair matches when the const has
+   the same name and a source-equal span, or when the const is adjacent in the
+   item list and the module imports the `test` crate (`extern crate test`,
+   including an alias such as `extern crate test as t`).
 
 The provenance guard in the second case is load-bearing. The `--test` harness
 emits the same-named, same-span `const` descriptor for **every** `#[test]`
 function, so the `fn`/`const` pair on its own is not rstest-specific: a
 hand-authored `mod foo { extern crate test as t; #[test] fn bar() {} }` sitting
 next to an ordinary `fn foo` has the identical HIR shape and would otherwise
-wrongly exempt `fn foo`. The distinguishing rstest/`rustc` invariant is that
-rstest generates the companion module through its attribute proc-macro, so the
-module item comes from macro expansion, whereas a handwritten module sits at
-the crate's root syntax context. The harness-pair heuristic is therefore only
-trusted for modules that come from expansion.
+wrongly exempt `fn foo`. The guard is evidence of macro expansion, not proof
+that rstest is the macro: `from_expansion()` does not identify which proc-macro
+produced the module, so another macro emitting the same layout would also
+qualify. The harness-pair heuristic is therefore only trusted for modules that
+come from expansion.
 
 The implementation follows three steps:
 
-1. Walk each module group recursively, so nested `mod tests` blocks and inline
-   modules are considered alongside crate-root items.
-2. For each function item, look for a same-named sibling module in the same
-   parent module.
+1. Scan a module item group, starting at the crate root and recursing into
+   every child module's own item list.
+2. For each function item, look for a differently identified, same-named
+   sibling module in the same group.
 3. Inspect that sibling module for rstest synthesis evidence before marking the
-   original function as a test context, applying the two-tier evidence rule
-   above. Empty modules, modules containing only unrelated items, and
-   hand-authored `#[test]` modules that lack expansion provenance are never
-   treated as companions.
+   original function as test context, applying the two-tier evidence rule above.
 
 That split lets the lint treat rstest companion modules as an extension of the
 existing `--test` harness model instead of a separate policy path.
 
-#### Known complexity limitation
+Sibling scoping is structural. The collector compares only items already
+collected for one group; it never walks to an enclosing module, the crate root,
+or an expansion parent. Consumer lints perform their own upward ancestry walks
+when they need call-site context — `no_expect_outside_tests` and
+`no_unwrap_or_else_panic` both do — but the companion collector neither needs
+nor performs one. The helper previously computed each item's parent with
+`hir_get_parent_item` and discarded the result at both call sites; that dead
+lookup has been removed.
 
-`collect_companion_in_group()` and
-`module_qualifies_as_rstest_companion_module()` in `src/hir/mod.rs` use nested
-iteration, giving O(n²) complexity within each module scope. This is acceptable
-in practice because module item counts are bounded at compile time and the
-functions execute during lint analysis, not at runtime.
+The shared `collect_harness_test_functions` helper in
+`crates/whitaker_lint_core/src/hir/mod.rs` is a separate, flat scan. It matches
+functions against consts by distinct HIR ID, equal name, and a `source_equal`
+span across all non-associated items in every module. It deliberately checks
+neither parent module equality, nor the const item's type, nor module grouping.
+That scan is `O(F × D)` for `F` candidate functions and `D` candidate consts,
+with the inner search stopping at the first match.
 
-Issue [#225](https://github.com/leynos/whitaker/issues/225) tracks adding
-complexity docstrings to those functions and evaluating a lookup-map
-optimization.
+#### Companion-detection cost and deferred optimization
+
+The companion collector lives in
+`crates/whitaker_lint_core/src/hir/rstest_companion.rs`; the shared harness
+scanner stays in `mod.rs`. The collector's cost is parameterized per item group
+rather than stated as a single per-scope figure. For a group of `n` items
+containing `f` functions that reach sibling matching, the attribute scan and
+the sibling scan together cost `O(n + f·n)`. Each sibling candidate that
+reaches the qualifier pays its own marker scan of `O(m)` and, when the
+expansion guard passes, a pair scan of `O(m + p·m)` for `m` candidate items and
+`p` functions. Attribute-path processing contributes `A` across the crate and
+is analysed separately.
+
+Qualification results are not cached, so one candidate can be qualified
+repeatedly when several same-named functions reach it. Recursion repeats both
+scans per group. Under a unit-cost model and without a nesting assumption, the
+coarse crate-wide bound is `O(N³ + A)` for `N` items. That bound is
+deliberately pessimistic and is not a claim about real crates: no hard
+module-size cap and no benchmark exist, and the cost is paid once per lint
+analysis of a crate, not at program run time.
+
+A lookup map or a per-candidate cache could replace the repeated scans. The
+optimization is deferred until a measurement shows it matters. Any future index
+must preserve the existential sibling match, the `RSTEST_HARNESS_DESCRIPTOR`
+marker rule, the expansion-provenance guard, and the span/adjacency
+alternatives that the pair scan accepts. An index that silently narrowed
+matching would change which functions are exempt from linting, so behaviour
+preservation matters more than the asymptotic improvement.
+
+Issue [#225](https://github.com/leynos/whitaker/issues/225) tracks the
+documentation and the dead parent-lookup removal described here; the lookup-map
+optimization remains deferred.
 
 ### UI test harness helpers (`lib_ui_tests.rs`)
 
