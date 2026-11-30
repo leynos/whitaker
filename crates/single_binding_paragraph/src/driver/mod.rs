@@ -71,6 +71,9 @@ fn is_allowed(cx: &LateContext<'_>, def_id: hir::def_id::LocalDefId) -> bool {
 }
 
 impl<'tcx> LateLintPass<'tcx> for SingleBindingParagraph {
+    // The signature is fixed by rustc's `LateLintPass` trait (2026-11-30), so
+    // the argument count below cannot be reduced.
+    // @codescene(disable:"Excess Number of Function Arguments")
     fn check_fn(
         &mut self,
         cx: &LateContext<'tcx>,

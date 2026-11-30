@@ -17,6 +17,7 @@ use crate::paragraph::{
     ParagraphIo,
     StmtForm,
     StmtIo,
+    stmt_io::StmtIoParts,
 };
 
 /// Generates any set of identifiers.
@@ -48,7 +49,14 @@ fn arb_stmt() -> impl Strategy<Value = StmtIo<u8>> {
                 .into_iter()
                 .filter(|(local, _)| uses.contains(local))
                 .collect();
-            StmtIo::from_parts(StmtForm::Expr, defs, kills, uses, muts, guards)
+            StmtIo::from_parts(StmtIoParts {
+                form: StmtForm::Expr,
+                defs,
+                kills,
+                uses,
+                muts,
+                guards,
+            })
         })
 }
 
@@ -78,29 +86,30 @@ fn spec_kills(stmts: &[StmtIo<u8>]) -> BTreeSet<u8> {
         .collect()
 }
 
-/// `spec_I`: reads that no earlier statement produced.
-fn spec_inputs(stmts: &[StmtIo<u8>]) -> BTreeSet<u8> {
-    let mut inputs = BTreeSet::new();
-    let mut produced = BTreeSet::new();
-    for statement in stmts {
-        inputs.extend(statement.uses().difference(&produced).copied());
-        produced.extend(statement.defs().iter().copied());
-        produced.extend(statement.kills().iter().copied());
-    }
-    inputs
+/// The declarative component that names one set of locals per statement.
+#[derive(Clone, Copy)]
+enum SpecLocals {
+    /// `spec_I`: the statement's reads.
+    Uses,
+    /// `spec_X`: the statement's in-place modifications.
+    Muts,
 }
 
-/// `spec_X`: modifications of locals no earlier statement produced.
-fn spec_external_muts(stmts: &[StmtIo<u8>]) -> BTreeSet<u8> {
-    let mut modified = BTreeSet::new();
+/// Collects the named component's locals, excluding everything an earlier
+/// statement produced.
+fn spec_unproduced(stmts: &[StmtIo<u8>], component: SpecLocals) -> BTreeSet<u8> {
+    let mut accumulated = BTreeSet::new();
     let mut produced = BTreeSet::new();
     for statement in stmts {
-        let locals: BTreeSet<u8> = statement.muts().keys().copied().collect();
-        modified.extend(locals.difference(&produced).copied());
+        let named: BTreeSet<u8> = match component {
+            SpecLocals::Uses => statement.uses().clone(),
+            SpecLocals::Muts => statement.muts().keys().copied().collect(),
+        };
+        accumulated.extend(named.difference(&produced).copied());
         produced.extend(statement.defs().iter().copied());
         produced.extend(statement.kills().iter().copied());
     }
-    modified
+    accumulated
 }
 
 /// `spec_Γ`: the union of every statement's guards.
@@ -178,14 +187,14 @@ fn well_scoped_sequence(len: usize, assignment: &[Option<usize>], seed: u64) -> 
         if len > 1 && index + 1 == len {
             uses.insert(0);
         }
-        statements.push(StmtIo::from_parts(
-            StmtForm::Expr,
+        statements.push(StmtIo::from_parts(StmtIoParts {
+            form: StmtForm::Expr,
             defs,
             kills,
             uses,
             muts,
-            GuardSet::empty(),
-        ));
+            guards: GuardSet::empty(),
+        }));
     }
     statements
 }
@@ -224,8 +233,14 @@ proptest! {
 
         prop_assert_eq!(summary.defs(), &spec_defs(&stmts));
         prop_assert_eq!(summary.kills(), &spec_kills(&stmts));
-        prop_assert_eq!(summary.inputs(), &spec_inputs(&stmts));
-        prop_assert_eq!(summary.external_muts(), &spec_external_muts(&stmts));
+        prop_assert_eq!(
+            summary.inputs(),
+            &spec_unproduced(&stmts, SpecLocals::Uses),
+        );
+        prop_assert_eq!(
+            summary.external_muts(),
+            &spec_unproduced(&stmts, SpecLocals::Muts),
+        );
         prop_assert_eq!(summary.guards(), spec_guards(&stmts));
     }
 

@@ -4,14 +4,14 @@
 //! tested through its path-taking helper, and the environment wrapper is
 //! exercised in a child process whose variable is set at spawn time.
 
-use std::{ffi::OsString, path::Path};
+use std::path::Path;
 
 use camino::{Utf8Path, Utf8PathBuf};
 use rstest::{fixture, rstest};
 use tempfile::TempDir;
 use whitaker_common::test_support::{ChildRole, child_test_path, run_in_child};
 
-use super::{append_summary_if_requested, append_summary_to, summary_path, utf8_path};
+use super::{append_summary_if_requested, append_summary_to, summary_path};
 
 /// The variable name these tests set, unique to this module.
 const SUMMARY_ENV: &str = "WHITAKER_LINT_CORE_SUMMARY_TEST";
@@ -70,17 +70,17 @@ fn rejects_a_path_directly_inside_a_root() {
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
 }
 
+#[cfg(unix)]
 #[rstest]
 fn rejects_a_non_utf8_path() {
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStrExt;
+    use std::{ffi::OsString, os::unix::ffi::OsStrExt};
 
-        let value = OsString::from(std::ffi::OsStr::from_bytes(b"/tmp/\xff\xfe.txt"));
-        let error = utf8_path(SUMMARY_ENV, value).expect_err("a non-UTF-8 path cannot be opened");
+    use super::utf8_path;
 
-        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
-    }
+    let value = OsString::from(std::ffi::OsStr::from_bytes(b"/tmp/\xff\xfe.txt"));
+    let error = utf8_path(SUMMARY_ENV, value).expect_err("a non-UTF-8 path cannot be opened");
+
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
 }
 
 #[test]

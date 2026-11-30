@@ -161,9 +161,9 @@ fn build_outcome(spec: FormSpec, events: &[Event]) -> Outcome {
     }
 }
 
-/// Computes the reference model's verdict for generated events.
-fn expected(spec: FormSpec, events: &[Event]) -> Outcome {
-    let mut fact = Expectation {
+/// Builds the reference model's empty fact for a statement form.
+fn initial_fact(spec: FormSpec) -> Expectation {
+    Expectation {
         defs: match spec {
             FormSpec::Simple { binding } => BTreeSet::from([binding]),
             FormSpec::Other => BTreeSet::new(),
@@ -172,35 +172,35 @@ fn expected(spec: FormSpec, events: &[Event]) -> Outcome {
         uses: BTreeSet::new(),
         muts: BTreeMap::new(),
         guards: GuardSet::empty(),
-    };
-    let mut internal = BTreeSet::new();
-    for event in events {
-        match *event {
-            Event::Define(local) => {
-                fact.defs.insert(local);
-            }
-            Event::Internal(local) => {
-                internal.insert(local);
-            }
-            Event::Read(local) => {
-                fact.uses.insert(local);
-            }
-            Event::Kill(local) => {
-                fact.kills.insert(local);
-            }
-            Event::Modify(local, kind) => {
-                fact.uses.insert(local);
-                let kinds = fact.muts.entry(local).or_default();
-                *kinds = kinds.with(kind);
-            }
-            Event::Guard(kind) => fact.guards = fact.guards.with(kind),
+    }
+}
+
+/// Applies one event to the reference model's state.
+fn apply_expected(fact: &mut Expectation, internal: &mut BTreeSet<u8>, event: &Event) {
+    match *event {
+        Event::Define(local) => {
+            fact.defs.insert(local);
         }
+        Event::Internal(local) => {
+            internal.insert(local);
+        }
+        Event::Read(local) => {
+            fact.uses.insert(local);
+        }
+        Event::Kill(local) => {
+            fact.kills.insert(local);
+        }
+        Event::Modify(local, kind) => {
+            fact.uses.insert(local);
+            let kinds = fact.muts.entry(local).or_default();
+            *kinds = kinds.with(kind);
+        }
+        Event::Guard(kind) => fact.guards = fact.guards.with(kind),
     }
-    for local in &internal {
-        fact.kills.remove(local);
-        fact.uses.remove(local);
-        fact.muts.remove(local);
-    }
+}
+
+/// Reports the reference model's first error, or its finished fact.
+fn finish_expected(fact: Expectation, internal: &BTreeSet<u8>) -> Outcome {
     if let Some(local) = fact.defs.iter().find(|local| {
         fact.uses.contains(*local) || fact.kills.contains(*local) || fact.muts.contains_key(*local)
     }) {
@@ -210,6 +210,21 @@ fn expected(spec: FormSpec, events: &[Event]) -> Outcome {
         return Outcome::Err(StmtIoError::DefinedAndInternal(*local));
     }
     Outcome::Ok(fact)
+}
+
+/// Computes the reference model's verdict for generated events.
+fn expected(spec: FormSpec, events: &[Event]) -> Outcome {
+    let mut fact = initial_fact(spec);
+    let mut internal = BTreeSet::new();
+    for event in events {
+        apply_expected(&mut fact, &mut internal, event);
+    }
+    for local in &internal {
+        fact.kills.remove(local);
+        fact.uses.remove(local);
+        fact.muts.remove(local);
+    }
+    finish_expected(fact, &internal)
 }
 
 /// Asserts the well-formedness rules a built fact must satisfy.

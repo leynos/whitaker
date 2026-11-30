@@ -141,32 +141,38 @@ impl<L: Ord + Copy> StmtIo<L> {
     #[must_use]
     pub const fn guards(&self) -> GuardSet { self.guards }
 
-    /// Assembles a fact from raw sets, bypassing the builder's checks.
+    /// Assembles a fact from raw parts, bypassing the builder's checks.
     ///
     /// Test-only: it lets property generators explore facts that the builder
     /// would reject, which is what the algebra obligations require.
     #[cfg(test)]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a test-only constructor mirrors the five set fields of the fact"
-    )]
-    pub(crate) const fn from_parts(
-        form: StmtForm<L>,
-        defs: BTreeSet<L>,
-        kills: BTreeSet<L>,
-        uses: BTreeSet<L>,
-        muts: BTreeMap<L, MutationKinds>,
-        guards: GuardSet,
-    ) -> Self {
+    pub(crate) fn from_parts(parts: StmtIoParts<L>) -> Self {
         Self {
-            form,
-            defs,
-            kills,
-            uses,
-            muts,
-            guards,
+            form: parts.form,
+            defs: parts.defs,
+            kills: parts.kills,
+            uses: parts.uses,
+            muts: parts.muts,
+            guards: parts.guards,
         }
     }
+}
+
+/// The raw parts a test assembles into a [`StmtIo`].
+#[cfg(test)]
+pub(crate) struct StmtIoParts<L> {
+    /// The statement's syntactic form.
+    pub(crate) form: StmtForm<L>,
+    /// The locals the statement introduces.
+    pub(crate) defs: BTreeSet<L>,
+    /// The free locals the statement overwrites whole.
+    pub(crate) kills: BTreeSet<L>,
+    /// The free locals the statement reads.
+    pub(crate) uses: BTreeSet<L>,
+    /// The free locals the statement modifies in place.
+    pub(crate) muts: BTreeMap<L, MutationKinds>,
+    /// The statement's guards.
+    pub(crate) guards: GuardSet,
 }
 
 /// A reason [`StmtIoBuilder::build`] rejected a statement.

@@ -183,7 +183,14 @@ fn lower_block<'tcx>(
             continue;
         };
         let effects = lowering.take_effects(statement_index);
-        match lower_statement(cx, stmt, effects, lowering.internal_params) {
+        let input = StatementInput {
+            form: statement_form(stmt),
+            span: stmt.span,
+            defs: statement_defs(stmt),
+            facts: facts::collect_statement(cx, stmt, lowering.internal_params),
+            effects,
+        };
+        match build(input) {
             Ok(io) => {
                 lowering.lowered.push((stmt.span, io.clone()));
                 stmts.push(Some(StmtEntry {
@@ -218,7 +225,14 @@ fn lower_tail_entry<'tcx>(
 ) -> Option<StmtEntry> {
     let expr = block.tail?;
     let effects = lowering.take_effects(block.stmts.len());
-    match lower_tail(cx, expr, effects, lowering.internal_params) {
+    let input = StatementInput {
+        form: StmtForm::Expr,
+        span: expr.span,
+        defs: Vec::new(),
+        facts: facts::collect_tail(cx, expr, lowering.internal_params),
+        effects,
+    };
+    match build(input) {
         Ok(io) => {
             lowering.lowered.push((expr.span, io.clone()));
             Some(StmtEntry {
@@ -234,66 +248,62 @@ fn lower_tail_entry<'tcx>(
     }
 }
 
-/// Lowers one statement.
-fn lower_statement<'tcx>(
-    cx: &LateContext<'tcx>,
-    stmt: &'tcx hir::Stmt<'tcx>,
-    effects: Vec<(ItemLocalId, MutationEffect)>,
-    internal_params: &BTreeSet<ItemLocalId>,
-) -> Result<StmtIo<ItemLocalId>, StmtIoError<ItemLocalId>> {
-    build(StatementInput {
-        form: statement_form(stmt),
-        span: stmt.span,
-        defs: statement_defs(stmt),
-        facts: facts::collect_statement(cx, stmt, internal_params),
-        effects,
-    })
-}
-
-/// Lowers a block's tail expression.
-fn lower_tail<'tcx>(
-    cx: &LateContext<'tcx>,
-    expr: &'tcx hir::Expr<'tcx>,
-    effects: Vec<(ItemLocalId, MutationEffect)>,
-    internal_params: &BTreeSet<ItemLocalId>,
-) -> Result<StmtIo<ItemLocalId>, StmtIoError<ItemLocalId>> {
-    build(StatementInput {
-        form: StmtForm::Expr,
-        span: expr.span,
-        defs: Vec::new(),
-        facts: facts::collect_tail(cx, expr, internal_params),
-        effects,
-    })
-}
-
 /// Builds a statement fact from its collected parts.
 fn build(input: StatementInput) -> Result<StmtIo<ItemLocalId>, StmtIoError<ItemLocalId>> {
     let mut builder = StmtIoBuilder::new(input.form);
-    for local in &input.defs {
+    apply_defs(&mut builder, &input.defs);
+    apply_facts(&mut builder, &input.facts);
+    apply_effects(&mut builder, input.effects);
+    apply_guards(&mut builder, input.span, &input.facts);
+    builder.build()
+}
+
+/// Records the statement's definitions.
+fn apply_defs(builder: &mut StmtIoBuilder<ItemLocalId>, defs: &[ItemLocalId]) {
+    for local in defs {
         builder.define(*local);
     }
-    for local in &input.facts.internal {
+}
+
+/// Records the statement's internal bindings and reads.
+fn apply_facts(builder: &mut StmtIoBuilder<ItemLocalId>, facts: &facts::StatementFacts) {
+    for local in &facts.internal {
         builder.bind_internal(*local);
     }
-    for local in &input.facts.uses {
+    for local in &facts.uses {
         builder.read(*local);
     }
-    for (local, effect) in input.effects {
+}
+
+/// Records the statement's kills and in-place modifications.
+fn apply_effects(
+    builder: &mut StmtIoBuilder<ItemLocalId>,
+    effects: Vec<(ItemLocalId, MutationEffect)>,
+) {
+    for (local, effect) in effects {
         match effect {
             MutationEffect::Kill => builder.kill(local),
             MutationEffect::Modify(kind) => builder.modify(local, kind),
         }
     }
-    for guard in input.facts.guards.iter() {
+}
+
+/// Records the statement's guards, including the span- and divergence-derived
+/// ones.
+fn apply_guards(
+    builder: &mut StmtIoBuilder<ItemLocalId>,
+    span: Span,
+    facts: &facts::StatementFacts,
+) {
+    for guard in facts.guards.iter() {
         builder.guard(guard);
     }
-    if let Some(kind) = macro_guard(input.span) {
+    if let Some(kind) = macro_guard(span) {
         builder.guard(kind);
     }
-    if input.facts.is_diverging {
+    if facts.is_diverging {
         builder.guard(GuardKind::Diverging);
     }
-    builder.build()
 }
 
 /// Returns the form of one statement.
