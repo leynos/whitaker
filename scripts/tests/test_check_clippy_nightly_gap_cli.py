@@ -32,6 +32,7 @@ class _Verdict:
     upstream: str
     status: int
     annotations: tuple[str, ...]
+    forbidden: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -47,12 +48,34 @@ class _Failure:
     "case",
     [
         pytest.param(
-            _Verdict("nightly-2031-01-01", "nightly-2031-01-01", 0, ()),
+            _Verdict(
+                "nightly-2031-01-01",
+                "nightly-2031-01-01",
+                0,
+                (),
+                ("::warning::", "::error::"),
+            ),
             id="gap-zero",
         ),
         pytest.param(
-            _Verdict("nightly-2031-01-01", "nightly-2031-02-15", 0, ("::warning::",)),
+            _Verdict(
+                "nightly-2031-01-01",
+                "nightly-2031-02-15",
+                0,
+                ("::warning::",),
+                ("::error::",),
+            ),
             id="warn-45",
+        ),
+        pytest.param(
+            _Verdict(
+                "nightly-2031-01-01",
+                "nightly-2031-03-02",
+                0,
+                ("::warning::",),
+                ("::error::",),
+            ),
+            id="warn-60",
         ),
         pytest.param(
             _Verdict(
@@ -76,11 +99,10 @@ def test_the_script_reports_the_verdict_it_earns(
     assert result.returncode == case.status, (result.stdout, result.stderr)
     assert case.local in output, output
     assert case.upstream in output, output
-    if not case.annotations:
-        assert "::warning::" not in output, output
-        assert "::error::" not in output, output
     for annotation in case.annotations:
         assert annotation in output, output
+    for forbidden in case.forbidden:
+        assert forbidden not in output, output
 
 
 def test_a_failing_gap_states_the_limits_of_the_signal(tmp_path: Path) -> None:
