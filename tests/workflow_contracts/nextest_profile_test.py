@@ -139,7 +139,7 @@ def test_each_profile_states_the_overrides_its_own_tests_need(
     lose the 20-minute allowance and fall back to the base 300 seconds.
 
     Only overrides that declare a budget are counted. The default
-    profile matches ``binary(behaviour_toolchain)`` twice, once for the
+    profile matches ``binary(slow_toolchain)`` twice, once for the
     allowance and once to serialize three scenarios that contend on
     shared rustup state, and the second carries no timeout to assert.
     """

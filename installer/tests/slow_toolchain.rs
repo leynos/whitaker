@@ -1,5 +1,9 @@
 //! Behavioural tests for toolchain auto-install functionality.
 //!
+//! The file name is part of the nextest contract: the default profile excludes
+//! binaries matching `binary(/^slow_/)` in `.config/nextest.toml`, so keep the
+//! `slow_` prefix if this file is renamed.
+//!
 //! These scenarios test that the installer correctly detects and, if needed,
 //! auto-installs the pinned toolchain from rust-toolchain.toml.
 //!

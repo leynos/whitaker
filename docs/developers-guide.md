@@ -595,8 +595,8 @@ the crate's dev-dependencies when extending the harness.
 
 ### Installer toolchain scenarios
 
-The installer toolchain scenarios in `installer/tests/behaviour_toolchain.rs`
-share their step implementations from `installer/tests/toolchain_steps`. The
+The installer toolchain scenarios in `installer/tests/slow_toolchain.rs` share
+their step implementations from `installer/tests/toolchain_steps`. The
 `ToolchainWorld` state is populated in scenario order: a `given` setup step
 records CLI arguments and its temporary target directory, install-oriented
 setup also records the pinned channel and isolated `RUSTUP_HOME` and
@@ -686,13 +686,18 @@ been taken on it, and the review is deferred to 1 April 2027.
 
 ### Test profiles
 
-By default, `make test` excludes slow installer integration tests
-(`behaviour_toolchain` and `behaviour_cli`) via a nextest default-filter
-defined in `.config/nextest.toml`. These tests perform real `rustup` installs
-and `cargo` builds, so they can take upwards of fifteen minutes. Note that the
-exclusion relies on hardcoded binary names in `.config/nextest.toml`; renaming
-or splitting these test binaries requires updating the filter to match (see
-[#180][issue-180]).
+By default, `make test` excludes slow installer integration tests via a nextest
+default-filter defined in `.config/nextest.toml`. The filter matches the
+`slow_` binary-name prefix (`binary(/^slow_/)`) instead of naming each binary,
+so `slow_toolchain` and `slow_cli` are excluded. These tests perform real
+`rustup` installs and `cargo` builds, so they can take upwards of fifteen
+minutes.
+
+Name any new slow installer test `slow_<name>.rs`. The prefix is part of the
+nextest contract, so the default profile excludes the binary without a
+configuration change. `tests/nextest_slow_filter.rs` fails if a known slow
+binary is missing or the filter no longer matches the convention, so a rename
+or split has to be deliberate (see [#180][issue-180]).
 
 To run the full suite including installer tests, pass the `ci` profile:
 
@@ -1459,10 +1464,10 @@ generation from the cached uv artefacts.
 
 Table: Test profiles and typical usage.
 
-| Profile   | What runs                                  | Typical use        |
-| --------- | ------------------------------------------ | ------------------ |
-| (default) | All tests **except** installer integration | Local development  |
-| `ci`      | All tests                                  | CI and pre-release |
+| Profile   | What runs                                                   | Typical use        |
+| --------- | ----------------------------------------------------------- | ------------------ |
+| (default) | All tests **except** `slow_`-prefixed installer integration | Local development  |
+| `ci`      | All tests                                                   | CI and pre-release |
 
 When working on `whitaker-installer` code, run the full suite locally before
 pushing to catch installer regressions early.

@@ -115,7 +115,7 @@ CORE_TEST_RUNNER ?= $(CARGO_NEXTEST) nextest run
 # `default-filter`, so COVERAGE_BASE_FILTER repeats the default profile's.
 TRYBUILD_CONTRACT_FILTER ?= test(ortho_config_and_clap_derives_compile_together) | test(dependency_check_result_contract_is_public) | test(fixture_expansion_lint_attribute_contract) | test(public_const_api_works_in_const_context) | test(renamed_common_apis_are_public_and_legacy_names_stay_removed) | test(renamed_sarif_api_is_public_and_legacy_names_stay_removed) | test(sha2_0_11_pre_migration_patterns_fail_to_compile) | test(trybuild_fixtures_compile_without_diagnostics)
 COVERAGE_SKIPPED_TRYBUILD_FILTER ?= test(ortho_config_and_clap_derives_compile_together) | test(dependency_check_result_contract_is_public) | test(public_const_api_works_in_const_context) | test(renamed_common_apis_are_public_and_legacy_names_stay_removed) | test(renamed_sarif_api_is_public_and_legacy_names_stay_removed) | test(sha2_0_11_pre_migration_patterns_fail_to_compile) | test(trybuild_fixtures_compile_without_diagnostics)
-COVERAGE_BASE_FILTER ?= not (binary(behaviour_toolchain) | binary(behaviour_cli) | kind(example))
+COVERAGE_BASE_FILTER ?= not (binary(/^slow_/) | kind(example))
 COVERAGE_NEXTEST_FILTER ?= $(COVERAGE_BASE_FILTER) & not ($(COVERAGE_SKIPPED_TRYBUILD_FILTER))
 COVERAGE_OUTPUT ?= lcov.info
 # Both the outer coverage driver and nested Cargo invocations must use this

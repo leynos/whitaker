@@ -2,11 +2,15 @@
 //!
 //! These scenarios invoke the installer binary and validate dry-run output,
 //! error handling, and (when possible) installation results.
+//!
+//! The file name is part of the nextest contract: the default profile excludes
+//! binaries matching `binary(/^slow_/)` in `.config/nextest.toml`, so keep the
+//! `slow_` prefix if this file is renamed.
 
 mod prebuilt_markers;
-#[path = "behaviour_cli/scenarios.rs"]
+#[path = "slow_cli/scenarios.rs"]
 mod scenarios;
-#[path = "behaviour_cli/support.rs"]
+#[path = "slow_cli/support.rs"]
 mod support;
 
 use std::process::Command;
