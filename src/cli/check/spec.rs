@@ -130,56 +130,29 @@ fn source_matches(source: &str, package: &PackageFacts) -> Option<bool> {
         .strip_prefix("path+file://")
         .or_else(|| source.strip_prefix("file://"))?;
     let trimmed = source_path.strip_suffix('/').unwrap_or(source_path);
-    let decoded = percent_decode(trimmed)?;
-    let bytes = decoded.as_bytes();
+    // Cargo compares the source URL literally: an escaped spelling such as
+    // `%5B` does not name a directory containing `[` (measured). The listing
+    // cannot decide that comparison without the package's own id, so an
+    // escaped selector leaves it unavailable rather than claiming a match.
+    if trimmed.contains('%') {
+        return None;
+    }
+    let bytes = trimmed.as_bytes();
     let is_drive = cfg!(windows)
         && bytes.len() >= 3
         && bytes.first() == Some(&b'/')
         && bytes.get(1).is_some_and(u8::is_ascii_alphabetic)
         && bytes.get(2) == Some(&b':');
     let normalized = if is_drive {
-        decoded.strip_prefix('/').unwrap_or(&decoded)
+        trimmed.strip_prefix('/').unwrap_or(trimmed)
     } else {
-        decoded.as_str()
+        trimmed
     };
     // Compare as paths, not as text: a file URL always spells separators as
     // `/`, while a Windows path uses `\`. `Utf8Path` equality treats the two
     // as the same separator there and leaves a Unix path's bytes untouched.
     let candidate = Utf8Path::new(normalized);
     Some(candidate == package.directory() || candidate == package.manifest_path)
-}
-
-/// Decode the percent escapes Cargo uses in a path URL.
-///
-/// An escape this decoder cannot read leaves the selector unresolved rather
-/// than comparing the encoded text, which would turn a real exclusion into a
-/// silent non-match.
-fn percent_decode(text: &str) -> Option<String> {
-    let bytes = text.as_bytes();
-    let mut decoded = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while let Some(&byte) = bytes.get(index) {
-        if byte != b'%' {
-            decoded.push(byte);
-            index += 1;
-            continue;
-        }
-        let high = hex_value(*bytes.get(index + 1)?)?;
-        let low = hex_value(*bytes.get(index + 2)?)?;
-        decoded.push(high * 16 + low);
-        index += 3;
-    }
-    String::from_utf8(decoded).ok()
-}
-
-/// Read one hexadecimal digit.
-const fn hex_value(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
 }
 
 /// Match the fragment of a source specification.
@@ -305,7 +278,6 @@ mod tests {
     #[case::pkgid_name_and_version("path+file:///work/app/member_a#member_a@0.1.0", true)]
     #[case::pkgid_version("path+file:///work/app/member_a#0.1.0", true)]
     #[case::pkgid_colon_version("path+file:///work/app/member_a#member_a:0.1.0", true)]
-    #[case::pkgid_percent_encoded("path+file:///work%2Fapp/member_a#member_a", true)]
     #[case::pkgid_partial("path+file:///work/app/member_a#0.1", true)]
     #[case::pkgid_name("path+file:///work/app/member_a#member_a", true)]
     #[case::pkgid_directory_only("path+file:///work/app/member_a", true)]
@@ -346,6 +318,26 @@ mod tests {
             Some(expected),
             "selector {spec:?} against {package_version}"
         );
+    }
+
+    /// Leave an escaped source selector unresolved.
+    ///
+    /// Cargo compares the source URL literally, so `%5B` does not name a
+    /// directory containing `[` (measured: Cargo excludes nothing and warns
+    /// that the spec was not found). The listing declines rather than claim a
+    /// match Cargo would not make.
+    #[test]
+    fn an_escaped_source_selector_is_unresolved() {
+        for spec in [
+            "path+file:///work%2Fapp/member_a#member_a",
+            "path+file:///work/%5Bapp%5D/member_a#member_a",
+        ] {
+            assert_eq!(
+                matches(&PackageSpec::from(spec), &package()),
+                None,
+                "selector {spec:?} must leave the listing unavailable"
+            );
+        }
     }
 
     /// Compare a drive-letter file URL against the native path it names.

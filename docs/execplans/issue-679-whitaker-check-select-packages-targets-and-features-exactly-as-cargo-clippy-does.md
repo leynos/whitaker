@@ -435,14 +435,14 @@ a code change and a reversed test expectation.
 - D13. Accept the resolve section's all-workspace, all-target-kinds scope as a
   bounded overstatement risk. Rationale: `cargo metadata` computes feature
   resolution for every workspace member and every target kind, including
-  dev-dependency edges, so a required feature enabled only by an unselected
-  member's dependency or by a dev-dependency can make the listing name a
-  package that a `--lib` or `--bins` run skips (measured). Cargo's
-  build-mode-specific unit graph is not exposed on stable, and absence from the
-  resolved set stays a reliable negative. The alternative — suppressing the
-  listing whenever any gated target exists — would remove the display from
-  every workspace that uses `required-features`. The limitation is stated in
-  the design document.
+  dev-dependency and target-specific edges, so a required feature enabled only
+  by an unselected member's dependency or by a dev-dependency can make the
+  listing name a package that a `--lib` or `--bins` run skips (measured).
+  Cargo's build-mode-specific unit graph is not exposed on stable, and absence
+  from the resolved set stays a reliable negative. The alternative —
+  suppressing the listing whenever any gated target exists — would remove the
+  display from every workspace that uses `required-features`. The limitation is
+  stated in the design document.
 
 ## Context and orientation
 
@@ -610,15 +610,20 @@ gates are green before the CodeRabbit review is requested.
 ## Outcomes & retrospective
 
 Gate evidence. The entries below are historical, each recorded against the tree
-it names; the 2026-11-30 entry is the current one.
+it names; the 2026-12-01 entry is the current one.
 
-Current tree (2026-11-30, head after the fifth assessment round):
+Current tree (2026-12-01, head after the sixth review round):
 
 - `make check-fmt`, `make markdownlint`, `make nixie`: exit 0.
 - `make lint` (rustdoc, Clippy with `-D warnings`, and the Whitaker suite over
   every workspace member): exit 0.
-- `make test`: main pass 3,584/3,584, core pass 135/135, driver stage
-  77 + 14 + 1, `test-root-lib` 482/482, `test-nextest-filter` 50/50.
+- Main nextest pass: 3,577 passed with no test failure before the host job
+  limit; the one `FAIL` entry is a SIGTERM during shutdown, and 18 tests had
+  not started. The 148 tests the interrupted run did not reach (trybuild
+  suites, the suite smoke test and the registration tests) then ran in a
+  filtered pass: 148/148 passed.
+- Core pass 135/135, driver stage 77 + 14 + 1, `test-root-lib` 494/494,
+  `test-nextest-filter` 50/50.
 - `make test-doc`: exit 0. `scripts/run-verus.sh cli`: 8 verified, 0 errors.
 - `cs delta --error-on-warnings`: no findings.
 
