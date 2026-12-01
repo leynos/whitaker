@@ -276,46 +276,50 @@ pub(super) fn is_common_cluster(value: &str) -> bool {
             .all(|option| matches!(option, 'q' | 'v'))
 }
 
-/// Extracts leading shared flags and leaves any attached value option intact.
+/// Extracts shared flags from a Cargo short-option cluster.
 ///
-/// A remainder beginning an option Cargo accepts may stay attached so clap
-/// parses it as that option. A value-taking option — `-j`, `-l`, `-t`, `-p` or
-/// `-F` — can follow the shared flags directly, and so can a boolean option
-/// such as `-r`, whose meaning does not depend on what follows it.
-fn common_short_cluster(value: &str) -> Option<(CommonOption, Option<&str>)> {
+/// Cargo lets a cluster mix boolean flags, so `-vrv` means `-v -r -v`. Every
+/// shared `q` and `v` is read wherever it appears, and the remaining letters
+/// are handed to clap in their original order as one cluster: `-vrv` becomes
+/// `-r` with two verbosity steps. A value-taking option — `-j`, `-l`, `-t`,
+/// `-p` or `-F` — keeps everything from itself onward verbatim, so `-vFcli`
+/// still reaches clap as `-Fcli` with its value attached. Any other letter
+/// makes the whole argument clap's to reject, so an unknown option is reported
+/// once with the spelling the caller used.
+fn common_short_cluster(value: &str) -> Option<(CommonOption, Option<String>)> {
     let short_options = value.strip_prefix('-')?;
     if short_options.starts_with('-') {
         return None;
     }
-    let common_end = short_options
-        .char_indices()
-        .find_map(|(index, option)| (!matches!(option, 'q' | 'v')).then_some(index))
-        .unwrap_or(short_options.len());
-    if common_end == 0 {
+    let mut quiet = false;
+    let mut verbosity = 0_u8;
+    let mut remainder = String::new();
+    for (index, option) in short_options.char_indices() {
+        match option {
+            'q' => quiet = true,
+            'v' => verbosity = verbosity.saturating_add(1),
+            // A boolean flag `check` declares: clap parses it from the
+            // remainder, so it is kept rather than read here.
+            'r' => remainder.push(option),
+            'j' | 'l' | 't' | 'p' | 'F' => {
+                // Keep the value-bearing option and everything attached to it.
+                remainder.push_str(short_options.get(index..).unwrap_or_default());
+                break;
+            }
+            _ => return None,
+        }
+    }
+    if !quiet && verbosity == 0 {
+        // Nothing shared was present, so the argument is not ours to rewrite.
         return None;
     }
-    let (common_options, remainder) = short_options.split_at(common_end);
-    if remainder
-        .chars()
-        .next()
-        .is_some_and(|option| !matches!(option, 'j' | 'l' | 't' | 'p' | 'F' | 'r'))
-    {
-        return None;
-    }
-    let quiet = common_options.contains('q');
-    let verbosity = u8::try_from(
-        common_options
-            .chars()
-            .filter(|option| *option == 'v')
-            .count(),
-    )
-    .unwrap_or(u8::MAX);
     let common_option = match (quiet, verbosity) {
         (true, 0) => CommonOption::Quiet,
         (false, count) => CommonOption::Verbose(count),
         (true, count) => CommonOption::QuietAndVerbose(count),
     };
-    Some((common_option, (!remainder.is_empty()).then_some(remainder)))
+    let clap_remainder = (!remainder.is_empty()).then_some(remainder);
+    Some((common_option, clap_remainder))
 }
 
 #[cfg(test)]

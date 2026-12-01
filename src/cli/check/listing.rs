@@ -200,11 +200,12 @@ const SUFFIX_NOTICE: &str = concat!(
     "put it before `--` to see the listing"
 );
 
-/// Say why a forwarded lockfile or network mode hides the listing.
+/// Say why a forwarded lockfile, network or configuration mode hides the
+/// listing.
 const SUFFIX_MODE_NOTICE: &str = concat!(
     "whitaker: cannot list the packages Cargo will check: ",
-    "`--offline`, `--locked` or `--frozen` after `--` also governs the query; ",
-    "put it before `--` to see the listing"
+    "`--offline`, `--locked`, `--frozen` or `--config` after `--` also governs ",
+    "the query; put it before `--` to see the listing"
 );
 
 /// Tell the user the listing is missing while the run continues.
@@ -279,16 +280,26 @@ const ATTACHED_SELECTORS: &[&str] = &[
 /// These modes apply to every Cargo invocation, so a forwarded one must shape
 /// the query too. The query cannot accept them without a native option for
 /// them here, so the listing is reported unavailable instead.
+///
+/// `--config` is declined outright. Cargo accepts the same restrictions as
+/// configuration — `--config net.offline=true`, a `build.target-dir` and the
+/// rest — and the listing cannot tell which keys an arbitrary value sets, so
+/// forwarding it to Cargo still leaves a configuration the query does not
+/// share. `--message-format` and `-q` change only Cargo's own output and keep
+/// the listing.
 fn suffix_forbids_metadata(suffix: &[OsString]) -> bool {
     suffix.iter().any(|argument| {
         argument
             .to_str()
-            .is_some_and(|text| MODE_FLAGS.contains(&text))
+            .is_some_and(|text| MODE_FLAGS.contains(&text) || text.starts_with(CONFIG_PREFIX))
     })
 }
 
 /// The Cargo flags that restrict the metadata query's writes and network use.
 const MODE_FLAGS: &[&str] = &["--offline", "--locked", "--frozen"];
+
+/// The prefix of Cargo's configuration override, in both spellings.
+const CONFIG_PREFIX: &str = "--config";
 
 /// Report whether a short-option group carries a selector.
 ///

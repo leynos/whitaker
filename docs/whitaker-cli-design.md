@@ -113,7 +113,7 @@ so the installer's generated lister remains available only through the legacy
 The compatibility requirement is to preserve existing calls such as
 `whitaker --all`, including the repository's Makefile and CI invocations. The
 legacy route keeps its arguments and exit status unchanged, but prints one
-notice when its own arguments — those before the `--` that introduces driver
+notice when its own arguments — those before the `--` that introduces Cargo
 arguments — carry `--all`:
 
 ```text
@@ -375,9 +375,11 @@ library" rather than "select the workspace". Lint selection never reuses a
 Cargo flag name: roadmap item 3.6 selects rules with `--select ALL` and family
 selectors.
 
-With no package flag, the selection is Cargo's own default, taken from
-`cargo metadata`'s `workspace_default_members` for the invocation's directory
-rather than recomputed:
+With no package flag, Cargo selects the packages for the run from its own
+default, and Whitaker never computes that set. The `-v` listing reads
+`workspace_default_members` from `cargo metadata` for the invocation's
+directory, the same answer Cargo uses, so the advisory display cannot drift
+from the selection it describes:
 
 | Invocation context                           | Default selection                                |
 | -------------------------------------------- | ------------------------------------------------ |

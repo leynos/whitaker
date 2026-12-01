@@ -222,9 +222,10 @@ fn required_features_gate_coverage(#[case] case: Case<'_>) {
 /// `app`'s binary requires `lib_dep/extra`. Cargo enables that feature through
 /// the enabler's activated optional dependency or through the qualified CLI
 /// feature, and skips the binary when nothing enables it. The listing must
-/// follow the same answer in all four cases. The hyphenated case also pins a
-/// qualifier naming the package rather than its library: `lib-dep`'s library
-/// is `special_dep`, so a resolve node's `deps[].name` alone would miss it.
+/// follow the same answer in all four cases. The last case pins a qualifier
+/// that names the manifest declaration rather than the library: the dependency
+/// is renamed `data-client`, its package is `lib-dep`, and its library is
+/// `special_dep`, so a resolve node's `deps[].name` alone would miss it.
 #[rstest]
 #[case::disabled(scenario("dependency_features", ".", &["--workspace", "--bins"]))]
 #[case::unified(scenario(
@@ -237,10 +238,10 @@ fn required_features_gate_coverage(#[case] case: Case<'_>) {
     ".",
     &["--workspace", "--bins", "--features", "lib_dep/extra"]
 ))]
-#[case::hyphenated(scenario(
+#[case::manifest_rename(scenario(
     "dependency_features",
     ".",
-    &["--workspace", "--bins", "--features", "lib-dep/extra"]
+    &["--workspace", "--bins", "--features", "data-client/extra"]
 ))]
 fn a_dependency_qualified_feature_gates_coverage(#[case] case: Case<'_>) {
     let observed = observe(case).expect("the differential case should run");

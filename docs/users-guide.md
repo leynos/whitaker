@@ -381,13 +381,14 @@ The second row is the one that catches people out. A workspace whose root is
 itself a package lints only that package by default; its other members are
 never checked unless `--workspace`, `-p`, or `default-members` selects them.
 `whitaker check -v` lists the packages Cargo will check before it runs, so the
-coverage can be seen without waiting for a build. The listing applies the
-target selectors too: a library-only member is not named under `--bins`, and a
-target gated by `required-features` follows Cargo's resolved feature set,
-including features unified through dependencies and requirements that name a
-dependency's feature, such as `lib_dep/extra`. Two limits remain, both in the
-direction of overstating coverage: `cargo metadata` resolves features for the
-whole workspace and every target kind, so a feature enabled only through an
+coverage can be seen without waiting for a build. `-q` suppresses the listing,
+as it does every other Whitaker diagnostic. The listing applies the target
+selectors too: a library-only member is not named under `--bins`, and a target
+gated by `required-features` follows Cargo's resolved feature set, including
+features unified through dependencies and requirements that name a dependency's
+feature, such as `lib_dep/extra`. Two limits remain, both in the direction of
+overstating coverage: `cargo metadata` resolves features for the whole
+workspace and every target kind, so a feature enabled only through an
 unselected member's dependency or through a dev-dependency can make the listing
 name a package a narrower run skips; and it reports no target `bench` flag, so
 a manifest's `bench = false` is invisible to `--benches`. A package, target or

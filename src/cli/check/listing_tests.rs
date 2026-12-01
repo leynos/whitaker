@@ -166,6 +166,8 @@ fn forwarded_selectors_are_recognized(#[case] suffix: &[&str], #[case] expected:
 #[case::frozen(&["--frozen"], true)]
 #[case::quiet(&["-q"], false)]
 #[case::message_format(&["--message-format=json"], false)]
+#[case::config_offline(&["--config", "net.offline=true"], true)]
+#[case::config_attached(&["--config=net.offline=true"], true)]
 #[case::none(&[], false)]
 fn a_forwarded_mode_restricts_the_query(#[case] suffix: &[&str], #[case] expected: bool) {
     let arguments: Vec<OsString> = suffix.iter().map(OsString::from).collect();
@@ -186,6 +188,7 @@ fn a_forwarded_mode_restricts_the_query(#[case] suffix: &[&str], #[case] expecte
 #[rstest]
 #[case::locked(&["--locked"])]
 #[case::offline(&["--offline"])]
+#[case::config(&["--config", "net.offline=true"])]
 fn a_forwarded_mode_hides_the_listing(#[case] suffix: &[&str]) {
     let query = FakeQuery {
         answer: Ok(facts()),
@@ -204,7 +207,7 @@ fn a_forwarded_mode_hides_the_listing(#[case] suffix: &[&str]) {
     let shown = String::from_utf8(stderr).expect("the notice is UTF-8");
 
     assert!(
-        shown.contains("`--offline`, `--locked` or `--frozen` after `--` also governs the query"),
+        shown.contains("`--config` after `--` also governs the query"),
         "the reason must name the forwarded mode, got {shown:?}"
     );
     assert!(

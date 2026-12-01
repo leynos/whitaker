@@ -11,6 +11,8 @@
 //! reference. Registry sources cannot name a workspace member, and percent
 //! escapes in a path URL are compared literally.
 
+use camino::Utf8Path;
+
 use super::glob;
 use crate::ports::{PackageFacts, PackageSpec};
 
@@ -62,14 +64,17 @@ impl<'a> VersionSpec<'a> {
 /// confirmed non-match and must suppress the listing instead.
 #[must_use]
 pub fn matches(spec: &PackageSpec, package: &PackageFacts) -> Option<bool> {
-    if glob::is_pattern(spec) {
-        return Some(glob::matches(spec, package));
-    }
+    // Cargo parses a source spec before it considers a glob, and a `file` URL
+    // may contain `[` or `]` in its path. Testing the pattern first would send
+    // such a selector to the bare-name matcher and lose the match.
     if let Some((source, fragment)) = split_source(spec) {
         if !source_matches(source, package)? {
             return Some(false);
         }
         return Some(fragment.is_empty() || fragment_matches(fragment, package));
+    }
+    if glob::is_pattern(spec) {
+        return Some(glob::matches(spec, package));
     }
     Some(named_matches(spec, package))
 }
@@ -137,7 +142,11 @@ fn source_matches(source: &str, package: &PackageFacts) -> Option<bool> {
     } else {
         decoded.as_str()
     };
-    Some(normalized == package.directory().as_str() || normalized == package.manifest_path.as_str())
+    // Compare as paths, not as text: a file URL always spells separators as
+    // `/`, while a Windows path uses `\`. `Utf8Path` equality treats the two
+    // as the same separator there and leaves a Unix path's bytes untouched.
+    let candidate = Utf8Path::new(normalized);
+    Some(candidate == package.directory() || candidate == package.manifest_path)
 }
 
 /// Decode the percent escapes Cargo uses in a path URL.

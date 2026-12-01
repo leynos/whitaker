@@ -59,11 +59,29 @@ pub fn is_pattern(spec: &PackageSpec) -> bool { spec.as_str().contains(['*', '?'
 /// matches nothing, which leaves the listing unavailable rather than guessing.
 #[must_use]
 pub fn matches_name(pattern: &str, name: &str) -> bool {
-    let Some(tokens) = parse(pattern) else {
+    // A name has no path separators, so a `**/` component can only match zero
+    // components — Cargo's whole-name exclusion `**/member_*` excludes every
+    // `member_*`, measured against the pinned Cargo. Any other separator has
+    // nothing to match against a bare name, and Cargo's `*` and `?` never
+    // cross one, so the pattern cannot match.
+    let relative = strip_leading_recursive(pattern);
+    if relative.contains('/') {
+        return false;
+    }
+    let Some(tokens) = parse(relative) else {
         return false;
     };
     let characters: Vec<char> = name.chars().collect();
     matches_from(&tokens, &characters)
+}
+
+/// Remove each leading `**/` component, which matches zero components.
+fn strip_leading_recursive(pattern: &str) -> &str {
+    let mut rest = pattern;
+    while let Some(tail) = rest.strip_prefix("**/") {
+        rest = tail;
+    }
+    rest
 }
 
 /// Match a package against a glob selector.
@@ -227,6 +245,12 @@ mod tests {
     #[case::class("member_[ab]", "member_a", true)]
     #[case::class_rejects("member_[bc]", "member_a", false)]
     #[case::class_range("member_[a-c]", "member_b", true)]
+    #[case::recursive_then_name("**/member_*", "member_a", true)]
+    #[case::recursive_exact("**/member_a", "member_a", true)]
+    #[case::recursive_rejects("**/other_*", "member_a", false)]
+    #[case::nested_recursive("**/**/member_a", "member_a", true)]
+    #[case::path_component("*/member_a", "member_a", false)]
+    #[case::double_star_alone("**", "member_a", true)]
     #[case::class_negated("member_[!b]", "member_a", true)]
     #[case::leading_bracket_is_literal("member_[]]", "member_]", true)]
     #[case::leading_bracket_is_not_empty("member_[]", "member_]", false)]

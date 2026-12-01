@@ -216,10 +216,11 @@ impl<'a> Resolution<'a> {
             .nodes
             .iter()
             .map(|node| {
-                (
-                    node.id.repr.as_str(),
-                    dependency_features(node, &features, &by_id),
-                )
+                let owner = by_id.get(node.id.repr.as_str()).copied();
+                let dependencies = owner.map_or_else(BTreeMap::new, |package| {
+                    dependency_features(node, &features, &by_id, package)
+                });
+                (node.id.repr.as_str(), dependencies)
             })
             .collect();
         Self {
@@ -229,29 +230,42 @@ impl<'a> Resolution<'a> {
     }
 }
 
-/// Collect one package's activated dependency features under every name a
-/// `required-features` qualifier may use.
+/// Collect one package's activated dependency features, keyed by the manifest
+/// name a `required-features` qualifier uses.
 ///
 /// Cargo lists only the dependencies it activated, so an optional dependency
 /// that nothing enabled is absent — exactly what the eligibility check needs.
-/// The node's `deps[].name` is the dependency's library target name: a rename
-/// appears as itself, while an unrenamed hyphenated package appears with
-/// underscores (`my-dep` becomes `my_dep`). A qualifier may name the package
-/// instead, so the package's own name is registered beside it.
+/// The key must be the name in the owning manifest, because that is what
+/// Cargo matches: a rename appears as written, including its hyphens, while a
+/// dependency's library target may be spelled quite differently (`my-dep`'s
+/// default library is `my_dep`). The owning package's declarations supply
+/// that name; the node's own `deps[].name` is only a fallback for an edge no
+/// declaration names.
 fn dependency_features(
     node: &cargo_metadata::Node,
     features: &BTreeMap<&str, Vec<String>>,
     by_id: &BTreeMap<&str, &cargo_metadata::Package>,
+    owner: &cargo_metadata::Package,
 ) -> BTreeMap<String, Vec<String>> {
     let mut map = BTreeMap::new();
     for dependency in &node.deps {
         let Some(enabled) = features.get(dependency.pkg.repr.as_str()) else {
             continue;
         };
-        map.insert(dependency.name.clone(), enabled.clone());
-        if let Some(package) = by_id.get(dependency.pkg.repr.as_str()) {
-            map.entry(package.name.to_string())
-                .or_insert_with(|| enabled.clone());
+        let target_name = by_id
+            .get(dependency.pkg.repr.as_str())
+            .map(|package| package.name.as_str());
+        let mut recorded = false;
+        for declaration in &owner.dependencies {
+            if Some(declaration.name.as_str()) != target_name {
+                continue;
+            }
+            let key = declaration.rename.as_deref().unwrap_or(&declaration.name);
+            map.insert(key.to_owned(), enabled.clone());
+            recorded = true;
+        }
+        if !recorded {
+            map.insert(dependency.name.clone(), enabled.clone());
         }
     }
     map

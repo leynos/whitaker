@@ -1,1 +1,1 @@
-fn main() { let _ = special_dep::dep(); }
+fn main() { let _ = data_client::dep(); }

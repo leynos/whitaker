@@ -68,12 +68,11 @@ fn assert_member_facts(member: &PackageFacts) {
     assert_eq!(
         member.dependency_features.as_ref(),
         Some(&BTreeMap::from([
-            ("hyphen-dep".to_owned(), vec!["extra".to_owned()]),
-            ("hyphen_dep".to_owned(), vec!["extra".to_owned()]),
+            ("client".to_owned(), vec!["extra".to_owned()]),
             ("rootpkg".to_owned(), vec!["default".to_owned()]),
         ])),
-        "an activated dependency must carry its resolved features under both spellings a \
-         qualifier may use"
+        "an activated dependency must be keyed by its manifest name: the rename replaces the \
+         library name a resolve node reports"
     );
 }
 

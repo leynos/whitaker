@@ -190,6 +190,16 @@ returned findings rather than clearance. Repaired and verified:
 - The legacy route prints a notice naming the selection difference when it
   carries `--all`, suppressed by `-q`, with its arguments and status unchanged.
 - The plan's `--all` attribution and file-count disposition were corrected.
+- `**/` in a package glob matches zero components, as Cargo's whole-name
+  exclusion does; a selector with an inner separator matches no bare name.
+- A source URL is parsed before a glob, so a `file` URL containing brackets
+  keeps its source match.
+- File URLs compare as paths, so a Windows drive-letter URL matches its native
+  spelling.
+- Shared short-option clusters are read wherever they appear before a value,
+  so `-vrv` is `-v -r -v` rather than a clap error.
+- A forwarded `--config` suppresses the listing, because it can change the
+  query's network or lockfile mode in a form the query does not model.
 
 Two assessment points are recorded as conflicts rather than repairs: arguments
 after `check --` reach Cargo through Dylint 6.3.0, which is the landed 3.5.2
@@ -221,6 +231,34 @@ four remaining findings, all repaired:
 - The design document and users' guide now say feature enablement is read
   from Cargo's resolution, and D9/D11 record the file-count disposition and the
   accepted `bench = false` overstatement.
+
+Sixth review round (2026-11-30): CodeRabbit's full review on the ready PR
+reported 10 inline findings. Nine were verified against the pinned Cargo or
+the code and produced changes:
+
+- `**/` in a package glob matches zero components, so `**/member_*` excludes
+  every `member_*`; a selector with an inner separator matches no bare name.
+- A source URL is parsed before a glob, so a `file` URL containing brackets
+  keeps its source match.
+- A file URL compares as a path, so a Windows drive-letter spelling matches
+  its native form.
+- Dependency features are keyed by the manifest declaration's name — the
+  rename if present — because that is what `required-features` names; the
+  resolve node's `deps[].name` is the library target and can differ in both
+  directions (`data-client` versus `data_client`, `lib-dep` versus
+  `special_dep`).
+- A forwarded `--config` suppresses the listing: it can set the same network
+  or lockfile restrictions in a form the query does not model.
+- Shared short-option clusters are read wherever they appear before a value,
+  so `-vrv` is `-v -r -v` rather than a clap error.
+- The plan's earlier gate evidence is labelled historical, and the design
+  document and users' guide state the quiet-mode suppression and the
+  Cargo-selects-versus-listing distinction.
+
+The tenth, a documentation claim that a forwarded suffix reaches the lint
+driver, was already corrected in the preceding commit. Each behavioural fix
+carries a regression case; the manifest-rename and custom-library cases fail
+when the corresponding mapping is removed.
 
 Fourth review round (2026-11-28): the local review reported 7 findings. Five
 produced changes: the target test harness flag and required features now gate
@@ -571,7 +609,20 @@ gates are green before the CodeRabbit review is requested.
 
 ## Outcomes & retrospective
 
-Gate evidence (2026-11-28, final tree):
+Gate evidence. The entries below are historical, each recorded against the tree
+it names; the 2026-11-30 entry is the current one.
+
+Current tree (2026-11-30, head after the fifth assessment round):
+
+- `make check-fmt`, `make markdownlint`, `make nixie`: exit 0.
+- `make lint` (rustdoc, Clippy with `-D warnings`, and the Whitaker suite over
+  every workspace member): exit 0.
+- `make test`: main pass 3,584/3,584, core pass 135/135, driver stage
+  77 + 14 + 1, `test-root-lib` 482/482, `test-nextest-filter` 50/50.
+- `make test-doc`: exit 0. `scripts/run-verus.sh cli`: 8 verified, 0 errors.
+- `cs delta --error-on-warnings`: no findings.
+
+Historical (2026-11-28, the tree then current):
 
 - `make check-fmt`: 137 files unchanged.
 - `make lint`: exits 0 (rustdoc, Clippy, and the Whitaker suite over every
