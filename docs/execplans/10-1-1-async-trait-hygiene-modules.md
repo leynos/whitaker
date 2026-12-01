@@ -6,7 +6,10 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Conformance basis`, and `Verification plan` must be kept up to date as work
 proceeds.
 
-Status: DRAFT
+Status: APPROVED (2026-12-01). The plan is approved as a whole, and the user
+accepted every recommendation in deviations D-1 to D-4, including D-2, which
+moves sibling lookup and adapter discovery forward from roadmap item 10.1.2
+into this item.
 
 This plan must be approved before implementation begins. Approval also accepts
 the design deviations D-1 to D-4 in the `Decision log`. D-2 is the deviation
@@ -188,7 +191,8 @@ and its re-use policy.
 - [x] (2026-11-11 18:40Z) Expert review by three independent reviewers
   (structure and contracts; verification rigour; alternatives, conventions, and
   pre-mortem). Revised the plan; see the revision note.
-- [ ] User approval of this ExecPlan, including deviations D-1 to D-4.
+- [x] (2026-12-01) User approval of this ExecPlan, including deviations D-1 to
+      D-4. The user accepted every recommendation for D-1 through D-4.
 - [ ] EP-M0: baseline gates on the unmodified branch.
 - [ ] EP-M1: Verus specification, lemmas, proofs, and mirror tripwire.
 - [ ] EP-M2: fact types, builder, caller-defect validation, and fact
@@ -232,6 +236,10 @@ and its re-use policy.
 
 ## Decision log
 
+- Decision D-0 (approval): on 2026-12-01 the user approved the plan as a
+  whole and accepted the recommendation for each of D-1, D-2, D-3, and D-4.
+  Implementation proceeds under those decisions without further approval.
+  Date/Author: 2026-12-01, implementing agent.
 - Decision D-1 (architecture deviation, needs approval): place the
   compiler-independent model in `whitaker_common::async_trait_hygiene`
   (`common/src/async_trait_hygiene/`). Place the compiler-bound adapter in
