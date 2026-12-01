@@ -49,7 +49,7 @@ if [ "${recorded}" = "${PLACEHOLDER}" ]; then
     exit 1
 fi
 
-markers=$(sed -n '/^\/\/ verus-mirror: begin$/,/^\/\/ verus-mirror: end$/p' "${KERNEL}")
+markers=$(sed -n '/^[[:space:]]*\/\/ verus-mirror: begin$/,/^[[:space:]]*\/\/ verus-mirror: end$/p' "${KERNEL}")
 if [ -z "${markers}" ]; then
     printf 'verus-mirror: no // verus-mirror: begin/end block in %s\n' "${KERNEL}" >&2
     exit 1
