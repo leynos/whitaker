@@ -193,14 +193,21 @@ and its re-use policy.
   pre-mortem). Revised the plan; see the revision note.
 - [x] (2026-12-01) User approval of this ExecPlan, including deviations D-1 to
       D-4. The user accepted every recommendation for D-1 through D-4.
-- [ ] EP-M0: baseline gates on the unmodified branch.
+- [ ] EP-M0: baseline gates on the unmodified branch. Partial: `make lint` ran
+      on the branch and reported only the new model's own compile errors, so
+      the branch was clean before those files landed. `make test` has not been
+      run on the unmodified branch; recorded as a gap.
 - [x] (2026-12-01) EP-M1: Verus specification, lemmas, proofs, and mirror
       tripwire. Three files under `verus/` verify 9 + 9 + 9 functions; the
       mirror script exists and rejects a missing kernel.
-- [ ] EP-M2: fact types, builder, caller-defect validation, and fact
-  queries.
-- [ ] EP-M3: derivations (closure, siblings, adapters, counts, anomalies).
-- [ ] EP-M4: `dylint-driver` adapter in `whitaker_lint_core`.
+- [x] (2026-12-01) EP-M2: fact types, builder, caller-defect validation, and
+      fact queries. Landed together with EP-M3: the index's derived fields have
+      no setter, so a facts-only index would have been an interim shape with no
+      release.
+- [x] (2026-12-01) EP-M3: derivations (closure, siblings, adapters, counts,
+      anomalies), the recorded kernel digest, and the tripwire wired into
+      `make verus-async-trait`.
+- [x] (2026-12-01) EP-M4: `dylint-driver` adapter in `whitaker_lint_core`.
 - [ ] EP-M5: documentation, ADR 0014, roadmap update, and final gates.
 
 ## Surprises & discoveries
@@ -393,6 +400,17 @@ and its re-use policy.
   `verus/async_trait_family_restrict.rs` (V-RESTRICT, with its non-vacuity
   witness and the counterexample that shows the no-foreign-to-local-edge
   premise is necessary). Date/Author: 2026-12-01, implementing agent.
+- Decision D-11 (milestone shape): EP-M2 and EP-M3 land as one change. Reason:
+  the derived fields have no setter, so an index with facts but no derivations
+  is an interim shape that no release could contain, and the plan forbids
+  compatibility machinery for pre-1.0 internal APIs. EP-M4 and EP-M5 remain
+  separate commits. Date/Author: 2026-12-01, implementing agent.
+- Decision D-12 (ADR number): the plan reserved ADR number 0014, but 0014 to
+  0024 are all allocated, most of them on unmerged branches. The record is
+  therefore `docs/adrs/adr-0025-async-trait-family-index-representation.md`.
+  Every remote branch was fetched and scanned before allocating, per the
+  ADR-number hazard the plan records. Date/Author: 2026-12-01, implementing
+  agent.
 - Decision D-9: impl-method shapes are out of scope.
   Rationale: `async_trait_signature_markers_present` needs only the trait-side
   `'async_trait` markers for local traits. Impls of foreign `#[async_trait]`
