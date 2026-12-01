@@ -34,6 +34,12 @@ proof_files_for_group() {
         paragraph)
             printf '%s\n' "${REPO_ROOT}/verus/paragraph_io_summary.rs"
             ;;
+        async-trait)
+            printf '%s\n' \
+                "${REPO_ROOT}/verus/async_trait_family_closure.rs" \
+                "${REPO_ROOT}/verus/async_trait_family_closure_witness.rs" \
+                "${REPO_ROOT}/verus/async_trait_family_restrict.rs"
+            ;;
         all)
             printf '%s\n' \
                 "${REPO_ROOT}/verus/decomposition_cosine_threshold.rs" \
@@ -47,7 +53,10 @@ proof_files_for_group() {
                 "${REPO_ROOT}/verus/whitaker_check_argv.rs" \
                 "${REPO_ROOT}/verus/node_origin.rs" \
                 "${REPO_ROOT}/verus/string_continuation_rewrite.rs" \
-                "${REPO_ROOT}/verus/paragraph_io_summary.rs"
+                "${REPO_ROOT}/verus/paragraph_io_summary.rs" \
+                "${REPO_ROOT}/verus/async_trait_family_closure.rs" \
+                "${REPO_ROOT}/verus/async_trait_family_closure_witness.rs" \
+                "${REPO_ROOT}/verus/async_trait_family_restrict.rs"
             ;;
         *)
             printf 'unknown Verus proof group: %s\n' "$1" >&2
@@ -73,7 +82,7 @@ set_proof_files_for_group all
 
 if [ $# -gt 0 ] && [ "${1:0:1}" != "-" ]; then
     case "$1" in
-        all|decomposition|clone-detector|cli|string-literals|paragraph)
+        all|decomposition|clone-detector|cli|string-literals|paragraph|async-trait)
             set_proof_files_for_group "$1"
             shift
             ;;

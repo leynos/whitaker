@@ -194,7 +194,9 @@ and its re-use policy.
 - [x] (2026-12-01) User approval of this ExecPlan, including deviations D-1 to
       D-4. The user accepted every recommendation for D-1 through D-4.
 - [ ] EP-M0: baseline gates on the unmodified branch.
-- [ ] EP-M1: Verus specification, lemmas, proofs, and mirror tripwire.
+- [x] (2026-12-01) EP-M1: Verus specification, lemmas, proofs, and mirror
+      tripwire. Three files under `verus/` verify 9 + 9 + 9 functions; the
+      mirror script exists and rejects a missing kernel.
 - [ ] EP-M2: fact types, builder, caller-defect validation, and fact
   queries.
 - [ ] EP-M3: derivations (closure, siblings, adapters, counts, anomalies).
@@ -233,6 +235,23 @@ and its re-use policy.
   `whitaker` (feature `dylint-driver`)") is stale since ADR 0012. Impact: EP-M5
   corrects it in its own documentation commit, because the new async-trait
   section sits beside it and would otherwise contradict it.
+- Observation: Verus does not carry a function's quantified `requires`, nor any
+  earlier asserted fact, into a loop body. Only loop invariants and the
+  function's own preconditions survive. Evidence: a probe asserting
+  `n == v@.len()` before a loop fails inside it, and passes once the fact is an
+  invariant. Impact: every bound the kernel relies on is repeated as an
+  invariant (`in_bounds`), which is why the model carries more invariant text
+  than the proof strictly discusses.
+- Observation: vstd's `Seq::remove` has no axioms, so a worklist built on
+  `Vec::remove` cannot be reasoned about. `Vec::pop` is specified through
+  `subrange`, whose axioms are in `group_seq_axioms`. Impact: the model pops.
+- Observation: `Vec::len`, `Vec::set`, `Vec::push`, and `Seq::update` reasoning
+  needs `broadcast use` of `vstd::std_specs::vec::group_vec_axioms` and
+  `vstd::seq::group_seq_axioms`; without them even `n == adj@.len()` is
+  unprovable. Set extensionality needs `vstd::set::group_set_axioms`.
+- Observation: a Verus proof file cannot import another, so the closure model,
+  its witness, and the restriction lemma each restate the specification block
+  they need. The 400-line rule forces that split; see D-10.
 
 ## Decision log
 
@@ -356,6 +375,24 @@ and its re-use policy.
   a new shape means instead of silently ignoring it. Errors and anomalies are
   informational, and new facts or rules will add variants. Date/Author:
   2026-11-11, planning agent.
+- Decision D-10 (verification formulation): V-CLOSURE is stated as the least
+  closed superset characterisation — contains the roots, closed under edges,
+  and contained in every set with those two properties — rather than as
+  `∀ y. visited[y] ⇔ ∃ k. reach_in(roots, adj, y, k)`. Rationale: the step-
+  indexed form needs an existential witness for every positive reachability
+  claim, and Verus's existential introduction only fires on a ground term that
+  the recursive definition does not expose; the unfolding of `reach_in` at
+  `k + 1` likewise does not automate. The plan's own abstract model records the
+  two forms as equivalent, and the least-closed-superset form is the property
+  every planned lint consumes. Uniqueness is proved separately
+  (`lemma_least_closed_unique`), so the characterisation still pins a single
+  set. V-RESTRICT is restated in the same style. The proof files are therefore
+  `verus/async_trait_family_closure.rs` (specification, kernel, V-CLOSURE),
+  `verus/async_trait_family_closure_witness.rs` (the concrete chain witness,
+  uniqueness, and the two seeded-fault refutations), and
+  `verus/async_trait_family_restrict.rs` (V-RESTRICT, with its non-vacuity
+  witness and the counterexample that shows the no-foreign-to-local-edge
+  premise is necessary). Date/Author: 2026-12-01, implementing agent.
 - Decision D-9: impl-method shapes are out of scope.
   Rationale: `async_trait_signature_markers_present` needs only the trait-side
   `'async_trait` markers for local traits. Impls of foreign `#[async_trait]`
@@ -364,9 +401,20 @@ and its re-use policy.
 
 ## Outcomes & retrospective
 
-Not started. This section is completed at each milestone boundary and at
-completion. It records the Verus summary counts, the mutation and
-counterexample runs, and the kernel and model side-by-side comparison.
+EP-M1 (2026-12-01). `make verus-async-trait` reports 9 verified functions for
+`verus/async_trait_family_closure.rs`, 9 for
+`verus/async_trait_family_closure_witness.rs`, and 9 for
+`verus/async_trait_family_restrict.rs`: 27 in total, with zero errors. The
+forbidden-construct scan prints nothing. The seeded faults are refuted by
+`lemma_chain_refutes_roots_only` (a kernel that never queued a newly visited
+successor would return only the roots, but node `2` is forced by the closure
+and is not a root) and `lemma_chain_refutes_mark_all` (a kernel that marked
+every node visited would include the isolated node `3`, which `{0, 1, 2}`
+excludes while staying closed). The V-RESTRICT counterexample
+`lemma_foreign_entry_breaks_restriction` proves that a foreign-to-local edge
+breaks the restriction, so the A-CRATE-DAG premise cannot be dropped. The
+kernel-and-model side-by-side comparison is deferred to EP-M3, when the kernel
+exists.
 
 ## Context and orientation
 
