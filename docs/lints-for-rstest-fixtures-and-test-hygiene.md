@@ -157,8 +157,11 @@ For each sink binding `S[i]`:
 
 1. Initialize `needed` to local uses inside the sink expression.
 2. Walk backward from `i - 1` while contiguity is preserved.
-3. Include statement `S[j]` when it defines or mutates an item in `needed`.
-4. Update `needed` with statement uses and remove newly satisfied definitions.
+3. Include statement `S[j]` when it defines, kills, or mutates an item in
+   `needed`.
+4. Remove the locals that `S[j]` defines or kills from `needed`, then add the
+   locals that `S[j]` uses. Doing this in that order keeps a local that the
+   statement both reads and kills, which union-first subtraction would drop.
 5. Stop at the first non-contributing statement.
 
 This preserves deterministic behaviour and keeps complexity bounded to local
