@@ -570,7 +570,12 @@ conflict in `Decision log`, and escalate.
   documentation set. No scope outside the plan was added; the overrun is
   recorded here rather than silently absorbed. Splitting the work into stacked
   pull requests would not reduce the sum, which the tolerance applies to.
-  Date/Author: 2026-11-30, implementation.
+  Escalation: the overrun is recorded here, restated in the pull request
+  description, and reported to the assignment's operator as the plan's
+  constraint requires; no approval for a larger budget was requested or
+  received, and none of the overrun is outside the plan's mandated
+  deliverables. Date/Author: 2026-11-30, implementation; escalation record
+  added 2026-12-01.
 
 - Decision: leave `docs/users-guide.md` unchanged in 8.3.1. Rationale: the lint
   is not installable, emits nothing, and has no configuration; there is no
@@ -910,10 +915,14 @@ Paragraph-algebra obligations, stated now and proved in EP-M4:
     `(needed ∪ U) \ (D ∪ K)` drops `x`). `lemma_naive_union_disagrees` keeps
     the red-stage mutant as a standing negative control. `rg` confirms zero
     occurrences of `assume`, `admit`, and `external_body` in the file.
-  - Non-vacuity (tests): the well-scoped generator plants a later read of an
-    earlier def, an external read (local 6), and a *kill-then-read* pair
-    (statement 0 kills local 7 without reading it; the last statement reads
-    it), so the subtraction of `P(p)` matters in every planted case. The
+  - Non-vacuity (tests): the well-scoped generator always produces at least
+    two statements and plants a later read of an earlier def, an external read
+    (local 6), and a *kill-then-read* pair: statement 0 kills local 7 with no
+    read of it (the generator removes 7 from the random read set and from
+    `muts`, keeping `muts ⊆ uses`), and the last statement reads it. The
+    property `a_planted_kill_suppresses_the_later_read` asserts each of those
+    facts and that the summary excludes 7 from inputs, so the subtraction of
+    `P(p)` is shown to matter rather than assumed. The
     planted sequence feeds `fold_agrees_with_the_declarative_specification`
     as well as the well-scoped property, and
     `the_slice_update_rule_keeps_a_read_and_kill` pins the OB-C6

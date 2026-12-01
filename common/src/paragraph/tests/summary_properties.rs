@@ -154,6 +154,8 @@ fn effective_assignment(assignment: &[Option<usize>], len: usize) -> Vec<Option<
 /// Builds a use-before-def-free sequence whose reads only name locals an
 /// earlier statement defines, or locals no statement defines.
 fn well_scoped_sequence(len: usize, assignment: &[Option<usize>], seed: u64) -> Vec<StmtIo<u8>> {
+    // The planted kill-then-read pair needs a later statement to read local 7.
+    let len = len.max(2);
     let effective = effective_assignment(assignment, len);
     let mut state = seed | 1;
     let mut statements = Vec::with_capacity(len);
@@ -178,7 +180,7 @@ fn well_scoped_sequence(len: usize, assignment: &[Option<usize>], seed: u64) -> 
             .copied()
             .filter(|_| next_bit(&mut state))
             .collect();
-        let muts: BTreeMap<u8, MutationKinds> = uses
+        let mut muts: BTreeMap<u8, MutationKinds> = uses
             .iter()
             .copied()
             .filter(|_| next_bit(&mut state))
@@ -188,6 +190,11 @@ fn well_scoped_sequence(len: usize, assignment: &[Option<usize>], seed: u64) -> 
             // Local 6 is read but never defined or killed, so the summary
             // always has an external input to observe.
             uses.insert(6);
+            // Statement 0 must kill local 7 without reading it, or the later
+            // read would already be an input and the kill-suppression path
+            // would go untested.
+            uses.remove(&7);
+            muts.remove(&7);
         }
         if len > 1 && index + 1 == len {
             uses.insert(0);
@@ -315,6 +322,29 @@ proptest! {
 
         let updated = paragraph.preceded_by(&statement);
         prop_assert_eq!(updated.inputs(), &expected_inputs);
+    }
+
+    /// The planted kill suppresses the later read: statement 0 kills local 7
+    /// without reading it, a later statement reads it, and the summary does
+    /// not list 7 as an input.
+    #[test]
+    fn a_planted_kill_suppresses_the_later_read(
+        len in 1_usize..=12,
+        assignment in prop::collection::vec(prop::option::of(0_usize..12), 8),
+        seed in any::<u64>(),
+    ) {
+        let statements = well_scoped_sequence(len, &assignment, seed);
+        let summary = ParagraphIo::summarize(statements.iter());
+
+        prop_assert!(statements.len() >= 2, "the planted case needs two statements");
+        prop_assert!(statements[0].kills().contains(&7), "statement 0 must kill local 7");
+        prop_assert!(!statements[0].uses().contains(&7), "statement 0 must not read local 7");
+        prop_assert!(
+            statements.iter().skip(1).any(|s| s.uses().contains(&7)),
+            "a later statement must read local 7",
+        );
+        prop_assert!(!summary.inputs().contains(&7), "the kill suppresses the later read");
+        prop_assert!(summary.inputs().contains(&6), "the external read keeps inputs non-empty");
     }
 
     /// OB-C6 for the read-and-kill operand order: a statement that both reads
