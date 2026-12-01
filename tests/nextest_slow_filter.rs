@@ -155,37 +155,47 @@ fn single_violation<'a>(violations: &'a [String], context: &str) -> &'a str {
     }
 }
 
-/// One case in the classification regression table: the inputs and the
-/// single message each mistake must produce.
-type ClassificationCase = (&'static [(&'static str, Classification)], &'static str);
+/// One case in the classification regression table: the inputs and every
+/// fragment each message must contain.
+type ClassificationCase = (
+    &'static [(&'static str, Classification)],
+    &'static [&'static str],
+);
 
 /// Every way a target's declaration can disagree with its prefix.
 ///
-/// `None` marks the conforming set, which must report nothing. The table keeps
-/// the cases readable as a truth table rather than a run of near-identical
-/// functions, and each failing case names the text its message must contain.
+/// The table keeps the cases readable as a truth table rather than a run of
+/// near-identical functions. Each row names the target and every fragment its
+/// single message must contain, so a rename that drops the offending name from
+/// the diagnostic fails even when the marker text survives.
 const CLASSIFICATION_CASES: &[ClassificationCase] = &[
-    (&[("extra", Classification::Slow)], "extra"),
+    (&[("extra", Classification::Slow)], &["extra"]),
     (
         &[
             ("slow_extra", Classification::Slow),
             ("extra_part", Classification::Slow),
         ],
-        "extra_part",
+        &["extra_part"],
     ),
     (
         &[
             ("slow_extra", Classification::Slow),
             ("extra_part", Classification::Undeclared),
         ],
-        FAST_MARKER,
+        &["extra_part", FAST_MARKER],
     ),
     (
         &[("new_slow_test", Classification::Undeclared)],
-        SLOW_MARKER,
+        &["new_slow_test", SLOW_MARKER],
     ),
-    (&[("slow_extra", Classification::Undeclared)], SLOW_MARKER),
-    (&[("slow_extra", Classification::Fast)], FAST_MARKER),
+    (
+        &[("slow_extra", Classification::Undeclared)],
+        &["slow_extra", SLOW_MARKER],
+    ),
+    (
+        &[("slow_extra", Classification::Fast)],
+        &["slow_extra", FAST_MARKER],
+    ),
 ];
 
 /// A rename, split, contradiction, or missing declaration is reported by name.
@@ -197,7 +207,7 @@ const CLASSIFICATION_CASES: &[ClassificationCase] = &[
 #[case::prefixed_without_the_marker(4)]
 #[case::prefixed_fast_test(5)]
 fn a_misdeclared_target_is_reported(#[case] index: usize) {
-    let (entries, expected) = CLASSIFICATION_CASES
+    let (entries, needles) = CLASSIFICATION_CASES
         .get(index)
         .copied()
         .expect("every case index names a row");
@@ -207,10 +217,12 @@ fn a_misdeclared_target_is_reported(#[case] index: usize) {
         .collect();
     let violations = convention_violations(&targets, REQUIRED_DEFAULT_FILTER);
     let violation = single_violation(&violations, "the mistake must be reported exactly once");
-    assert!(
-        violation.contains(expected),
-        "the failure must mention `{expected}`; got {violation:?}"
-    );
+    for needle in needles {
+        assert!(
+            violation.contains(needle),
+            "the failure must mention `{needle}`; got {violation:?}"
+        );
+    }
 }
 
 /// A conforming set, including an ordinary fast test, has no violations.
@@ -365,7 +377,7 @@ fn write_fixture(root: &Dir, path: &str, contents: &str) -> Result<(), String> {
 
 /// An explicit `[[test]]` entry is a bypass, so it is reported by name.
 ///
-/// The manifest branch of [`declared_test_targets`] is what this models: an
+/// The explicit-entry path of [`declared_test_targets_from`] is what this models: an
 /// entry names its own path, so it can sit outside the `tests` layout and the
 /// prefix filter would never match it. The repository relies on auto-discovery,
 /// so any entry is a review event rather than something to classify silently.
