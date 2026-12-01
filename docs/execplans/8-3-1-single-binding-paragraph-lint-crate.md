@@ -888,8 +888,12 @@ Paragraph-algebra obligations, stated now and proved in EP-M4:
     `from_parts` and the executable `modify` records its own read. That
     invariant is part of the model's contract, so a generator without it would
     explore facts the type cannot represent. A planted sequence always
-    contains a kill followed by a read of the same identifier, so the
-    `OB-C6` operand-order case occurs by construction rather than by chance.
+    contains a *kill-then-read* pair (statement 0 kills an identifier without
+    reading it, and a later statement reads it), which is the case where the
+    subtraction of `P(p)` matters. The separate *read-and-kill* operand-order
+    case for `OB-C6` — one statement that both reads and kills a local — is
+    pinned by `the_slice_update_rule_keeps_a_read_and_kill`, not by the
+    planted generator.
   - Evidence: `make verus-paragraph` prints
     `verification results:: N verified, 0 errors`; the focused `proptest`
     suite passes.

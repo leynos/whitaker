@@ -353,7 +353,9 @@ proptest! {
     }
 
     /// OB-C6 for the read-and-kill operand order: a statement that both reads
-    /// and kills a local must keep it, which subtracting first would lose.
+    /// and kills a local must keep it, which union-first subtraction would
+    /// lose. Subtracting the produced locals first, then adding the uses,
+    /// keeps it.
     #[test]
     fn the_slice_update_rule_keeps_a_read_and_kill(
         paragraph in arb_paragraph(),

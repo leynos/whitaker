@@ -151,8 +151,8 @@ pub proof fn lemma_spec_inputs_contains(stmts: Seq<StmtFact>, u: int)
     }
 }
 
-/// Membership in `spec_external_muts` names a read that no earlier statement
-/// produced.
+/// Membership in `spec_external_muts` names a modification that no earlier
+/// statement produced.
 pub proof fn lemma_spec_external_muts_contains(stmts: Seq<StmtFact>, u: int)
     ensures
         spec_external_muts(stmts).contains(u) == (exists|j: int|
