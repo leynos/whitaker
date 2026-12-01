@@ -4573,25 +4573,25 @@ The following table lists the reusable policy symbols exported from
 The policy layer has no dependency on `rustc_span` and can be unit-tested with
 any `Clone + PartialEq` span type (e.g., `miette::SourceSpan`).
 
-### Adapter layer — `whitaker` (feature `dylint-driver`)
+### Adapter layer — `whitaker_lint_core` (feature `dylint-driver`)
 
-`whitaker::hir` provides a thin adapter over `rustc_span::Span`:
+`whitaker_lint_core::hir` provides a thin adapter over `rustc_span::Span`:
 
-The following table lists the `whitaker::hir` adapter functions that bridge from
-`rustc_span::Span` into the shared recovery policy.
+The following table lists the `whitaker_lint_core::hir` adapter functions that
+bridge from `rustc_span::Span` into the shared recovery policy.
 
 | Symbol                                                             | Description                                                                                                                                                   |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `span_recovery_frames(span: Span) -> Vec<SpanRecoveryFrame<Span>>` | Walks `source_callsite()` from `span`, building an ordered frame list. Stops on dummy spans, non-expansion frames, or when the walk makes no progress.        |
 | `recover_user_editable_hir_span(span: Span) -> Option<Span>`       | Calls `span_recovery_frames` then delegates to `recover_user_editable_span`, returning the inner value of `Direct` or `Recovered`, or `None` for `MacroOnly`. |
 
-Both functions are re-exported from `whitaker` under
+Both functions are re-exported from `whitaker_lint_core` under
 `#[cfg(feature = "dylint-driver")]`.
 
 ### Consuming the helpers in a lint
 
 ```rust
-use whitaker::recover_user_editable_hir_span;
+use whitaker_lint_core::recover_user_editable_hir_span;
 
 // Recover a user-editable span for an attribute.
 let user_span: Option<Span> = recover_user_editable_hir_span(attr.span);
