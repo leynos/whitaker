@@ -87,18 +87,34 @@ pub(crate) enum Classification {
 }
 
 impl Classification {
-    /// Read the classification from a source's markers.
+    /// Read the classification from a source's module documentation.
     ///
-    /// Declaring both markers is [`Classification::Undeclared`] because the
-    /// intent is contradictory; the classifier reports it rather than guessing.
+    /// Only the leading `//!` block declares a class. Searching the whole file
+    /// would let a marker quoted in a test body or a fixture string flip the
+    /// declaration in either direction. Declaring both markers in that block
+    /// is [`Classification::Undeclared`] because the intent is contradictory;
+    /// the classifier reports it rather than guessing.
     pub(crate) fn of(contents: &str) -> Self {
+        let documentation = module_documentation(contents);
         match (
-            contents.contains(SLOW_MARKER),
-            contents.contains(FAST_MARKER),
+            documentation.contains(SLOW_MARKER),
+            documentation.contains(FAST_MARKER),
         ) {
             (true, false) => Self::Slow,
             (false, true) => Self::Fast,
             (true, true) | (false, false) => Self::Undeclared,
         }
     }
+}
+
+/// Return the leading `//!` documentation block of a source file.
+///
+/// The scan stops at the first line that is not module documentation, so an
+/// inner attribute or the first item ends the declaration block.
+fn module_documentation(contents: &str) -> String {
+    contents
+        .lines()
+        .take_while(|line| line.trim_start().starts_with("//!"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
