@@ -109,6 +109,7 @@ struct BlockCollector<'tcx> {
 impl<'tcx> Visitor<'tcx> for BlockCollector<'tcx> {
     type NestedFilter = nested_filter::None;
 
+    /// Records a block, then visits its statements and tail.
     fn visit_block(&mut self, block: &'tcx hir::Block<'tcx>) {
         if is_direct(block.span) {
             self.blocks.push(block);

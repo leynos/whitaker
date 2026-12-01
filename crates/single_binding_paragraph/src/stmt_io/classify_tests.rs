@@ -75,6 +75,7 @@ fn plain_binding() -> PatKind<'static> {
     MatchSource::TryDesugar(rustc_hir::CRATE_HIR_ID),
     Some(GuardKind::EscapingExit)
 )]
+/// Verifies that match sources map to their guards.
 #[case::await_desugar(MatchSource::AwaitDesugar, Some(GuardKind::Await))]
 #[case::format_args(MatchSource::FormatArgs, None)]
 fn match_sources_map_to_their_guards(
@@ -84,6 +85,7 @@ fn match_sources_map_to_their_guards(
     assert_eq!(guard_for_match_source(source), expected);
 }
 
+/// Verifies that yield sources map to their guards.
 #[rstest]
 #[case::plain_yield(YieldSource::Yield, GuardKind::EscapingExit)]
 #[case::await_yield(YieldSource::Await { expr: None }, GuardKind::Await)]
@@ -104,10 +106,12 @@ fn yield_sources_map_to_their_guards(#[case] source: YieldSource, #[case] expect
     ClosureKind::CoroutineClosure(CoroutineDesugaring::Async),
     GuardKind::AsyncBlock
 )]
+/// Verifies that closure kinds map to their guards.
 fn closure_kinds_map_to_their_guards(#[case] kind: ClosureKind, #[case] expected: GuardKind) {
     assert_eq!(guard_for_closure_kind(kind), expected);
 }
 
+/// Verifies that every loop source records a loop guard.
 #[rstest]
 #[case::plain(LoopSource::Loop)]
 #[case::while_loop(LoopSource::While)]
@@ -116,6 +120,7 @@ fn every_loop_source_records_a_loop_guard(#[case] source: LoopSource) {
     assert_eq!(guard_for_loop_source(source), GuardKind::Loop);
 }
 
+/// Verifies that only normal locals are user written.
 #[rstest]
 #[case::normal(LocalSource::Normal, true)]
 #[case::async_fn(LocalSource::AsyncFn, false)]
@@ -133,6 +138,7 @@ fn plain_sink(is_ascribed: bool) -> StmtForm<ItemLocalId> {
     }
 }
 
+/// Verifies that a plain initialized binding is the sink form.
 #[test]
 fn a_plain_initialized_binding_is_the_sink_form() {
     let pat = synthetic_pat(plain_binding());
@@ -170,6 +176,7 @@ fn a_plain_initialized_binding_is_the_sink_form() {
     true,
     None
 )]
+/// Verifies that other patterns are not sinks.
 #[case::wildcard(PatKind::Wild, true, None)]
 fn other_patterns_are_not_sinks(
     #[case] kind: PatKind<'static>,
@@ -184,6 +191,7 @@ fn other_patterns_are_not_sinks(
     );
 }
 
+/// Verifies that a let else statement is never the sink form.
 #[test]
 fn a_let_else_statement_is_never_the_sink_form() {
     let pat = synthetic_pat(plain_binding());
@@ -195,6 +203,7 @@ fn a_let_else_statement_is_never_the_sink_form() {
     );
 }
 
+/// Verifies that the sink form ignores the statement ascription on rejection.
 #[test]
 fn the_sink_form_ignores_the_statement_ascription_on_rejection() {
     let pat = synthetic_pat(PatKind::Wild);
@@ -206,6 +215,7 @@ fn the_sink_form_ignores_the_statement_ascription_on_rejection() {
     );
 }
 
+/// Verifies that an unexpanded span earns no macro guard.
 #[test]
 fn an_unexpanded_span_earns_no_macro_guard() {
     assert_eq!(macro_guard(DUMMY_SP), None);

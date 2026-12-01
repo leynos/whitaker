@@ -43,6 +43,7 @@ fn apply_conflict(builder: &mut StmtIoBuilder<&'static str>, conflict: Conflict)
     }
 }
 
+/// Verifies that simple let records its binding as a definition.
 #[test]
 fn simple_let_records_its_binding_as_a_definition() {
     use googletest::prelude::{assert_that, eq};
@@ -63,6 +64,7 @@ fn simple_let_records_its_binding_as_a_definition() {
     assert_that!(io.uses().len(), eq(0));
 }
 
+/// Verifies that ascription is preserved in the form.
 #[test]
 fn ascription_is_preserved_in_the_form() {
     let builder = StmtIoBuilder::new(StmtForm::SimpleLet {
@@ -80,6 +82,7 @@ fn ascription_is_preserved_in_the_form() {
     );
 }
 
+/// Verifies that redefining a simple let binding is idempotent.
 #[test]
 fn redefining_a_simple_let_binding_is_idempotent() {
     let mut builder = simple_let("out");
@@ -89,6 +92,7 @@ fn redefining_a_simple_let_binding_is_idempotent() {
     assert_eq!(io.defs(), &BTreeSet::from(["out"]));
 }
 
+/// Verifies that pattern let records explicit definitions.
 #[test]
 fn pattern_let_records_explicit_definitions() {
     let mut builder = StmtIoBuilder::new(StmtForm::PatternLet);
@@ -101,6 +105,7 @@ fn pattern_let_records_explicit_definitions() {
     assert_eq!(io.uses(), &BTreeSet::from(["seed"]));
 }
 
+/// Verifies that a kill coexists with a read of the same local.
 #[test]
 fn a_kill_coexists_with_a_read_of_the_same_local() {
     let mut builder = semi();
@@ -112,6 +117,7 @@ fn a_kill_coexists_with_a_read_of_the_same_local() {
     assert_eq!(io.kills(), &BTreeSet::from(["x"]));
 }
 
+/// Verifies that modify records a read and the kind.
 #[rstest]
 #[case(MutationKind::CompoundAssign)]
 #[case(MutationKind::ProjectionWrite)]
@@ -129,6 +135,7 @@ fn modify_records_a_read_and_the_kind(#[case] kind: MutationKind) {
     assert_eq!(io.muts(), &BTreeMap::from([("items", expected_kinds)]));
 }
 
+/// Verifies that modification kinds accumulate per local.
 #[test]
 fn modification_kinds_accumulate_per_local() {
     let mut builder = semi();
@@ -144,6 +151,7 @@ fn modification_kinds_accumulate_per_local() {
     assert_eq!(io.muts(), &BTreeMap::from([("items", expected_kinds)]));
 }
 
+/// Verifies that guards accumulate.
 #[test]
 fn guards_accumulate() {
     let mut builder = semi();
@@ -161,6 +169,7 @@ fn guards_accumulate() {
     );
 }
 
+/// Verifies that internal bindings leave every free set.
 #[test]
 fn internal_bindings_leave_every_free_set() {
     let mut builder = semi();
@@ -177,6 +186,7 @@ fn internal_bindings_leave_every_free_set() {
     assert!(io.muts().is_empty(), "muts: {:?}", io.muts());
 }
 
+/// Verifies that it reports a definition that is also used.
 #[rstest]
 #[case::read(Conflict::Read)]
 #[case::kill(Conflict::Kill)]
@@ -188,6 +198,7 @@ fn reports_a_definition_that_is_also_used(#[case] conflict: Conflict) {
     assert_eq!(builder.build(), Err(StmtIoError::DefinedAndUsed("x")));
 }
 
+/// Verifies that it reports a definition that is also bound internally.
 #[test]
 fn reports_a_definition_that_is_also_bound_internally() {
     let mut builder = simple_let("x");
@@ -196,6 +207,7 @@ fn reports_a_definition_that_is_also_bound_internally() {
     assert_eq!(builder.build(), Err(StmtIoError::DefinedAndInternal("x")));
 }
 
+/// Verifies that it names the smallest offending local.
 #[test]
 fn names_the_smallest_offending_local() {
     let mut builder = semi();
@@ -207,6 +219,7 @@ fn names_the_smallest_offending_local() {
     assert_eq!(builder.build(), Err(StmtIoError::DefinedAndUsed("a")));
 }
 
+/// Verifies that a def use overlap wins over an internal conflict.
 #[test]
 fn a_def_use_overlap_wins_over_an_internal_conflict() {
     let mut builder = semi();
@@ -218,6 +231,7 @@ fn a_def_use_overlap_wins_over_an_internal_conflict() {
     assert_eq!(builder.build(), Err(StmtIoError::DefinedAndUsed("b")));
 }
 
+/// Verifies that rejects a simple let that defines beyond its binding.
 #[test]
 fn rejects_a_simple_let_that_defines_beyond_its_binding() {
     let mut builder = simple_let("x");
@@ -226,6 +240,7 @@ fn rejects_a_simple_let_that_defines_beyond_its_binding() {
     assert_eq!(builder.build(), Err(StmtIoError::ExtraDefinition("y")));
 }
 
+/// Verifies that accepts a simple let that defines only its binding.
 #[test]
 fn accepts_a_simple_let_that_defines_only_its_binding() {
     let mut builder = simple_let("x");
@@ -239,6 +254,7 @@ fn accepts_a_simple_let_that_defines_only_its_binding() {
     assert_eq!(io.defs(), &BTreeSet::from(["x"]), "defs: {:?}", io.defs());
 }
 
+/// Verifies that an internal conflict wins over an extra definition.
 #[test]
 fn an_internal_conflict_wins_over_an_extra_definition() {
     let mut builder = simple_let("x");

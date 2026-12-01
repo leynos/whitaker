@@ -24,6 +24,7 @@ fn arb_guard_kinds() -> impl Strategy<Value = BTreeSet<GuardKind>> {
     vec![GuardKind::Loop, GuardKind::Branch, GuardKind::Loop],
     vec![GuardKind::Branch, GuardKind::Loop],
 )]
+/// Verifies that iterates members in declaration order.
 fn iterates_members_in_declaration_order(
     #[case] kinds: Vec<GuardKind>,
     #[case] expected: Vec<GuardKind>,
@@ -33,6 +34,7 @@ fn iterates_members_in_declaration_order(
     assert_eq!(guards.iter().collect::<Vec<_>>(), expected);
 }
 
+/// Verifies that it reports empty only for the empty set.
 #[rstest]
 fn reports_empty_only_for_the_empty_set() {
     assert!(GuardSet::empty().is_empty());

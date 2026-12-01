@@ -254,11 +254,13 @@ mod tests {
 
     use super::block_status;
 
+    /// Verifies that a clean block reads ok.
     #[test]
     fn a_clean_block_reads_ok() {
         assert_eq!(block_status(&[]), "ok");
     }
 
+    /// Verifies that violations are joined in recorded order.
     #[test]
     fn violations_are_joined_in_recorded_order() {
         let violations = [

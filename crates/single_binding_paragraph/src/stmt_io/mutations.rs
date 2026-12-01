@@ -257,10 +257,13 @@ impl<'a, 'tcx> MutationDelegate<'a, 'tcx> {
 }
 
 impl<'tcx> Delegate<'tcx> for MutationDelegate<'_, 'tcx> {
+    /// Ignores value consumption; only mutations and borrows are facts.
     fn consume(&mut self, _place: &PlaceWithHirId<'tcx>, _diag_expr_id: HirId) {}
 
+    /// Ignores a cloned use; it neither mutates nor borrows.
     fn use_cloned(&mut self, _place: &PlaceWithHirId<'tcx>, _diag_expr_id: HirId) {}
 
+    /// Records a mutable borrow as a modification.
     fn borrow(
         &mut self,
         place: &PlaceWithHirId<'tcx>,
@@ -281,15 +284,19 @@ impl<'tcx> Delegate<'tcx> for MutationDelegate<'_, 'tcx> {
         self.record(place, diag_expr_id, MutationEffect::Modify(kind));
     }
 
+    /// Ignores a copy; it neither mutates nor borrows.
     fn copy(&mut self, _place: &PlaceWithHirId<'tcx>, _diag_expr_id: HirId) {}
 
+    /// Records an assignment as a kill, compound assignment, or projection write.
     fn mutate(&mut self, assignee_place: &PlaceWithHirId<'tcx>, diag_expr_id: HirId) {
         let effect = self.classify_mutation(assignee_place);
         self.record(assignee_place, diag_expr_id, effect);
     }
 
+    /// Ignores a bind; `let` bindings are not overwrites.
     fn bind(&mut self, _place: &PlaceWithHirId<'tcx>, _diag_expr_id: HirId) {}
 
+    /// Ignores compiler-inserted fake reads.
     fn fake_read(
         &mut self,
         _place: &PlaceWithHirId<'tcx>,

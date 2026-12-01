@@ -41,6 +41,7 @@ fn reading(used: &'static str) -> StmtIo<&'static str> {
         .expect("a read of an unread local is well formed")
 }
 
+/// Verifies that empty is the identity.
 #[test]
 fn empty_is_the_identity() {
     let paragraph = ParagraphIo::from(&defining_and_reading("a", "seed"));
@@ -55,6 +56,7 @@ fn empty_is_the_identity() {
     );
 }
 
+/// Verifies that lift records every fact.
 #[test]
 fn lift_records_every_fact() {
     let mut builder = simple_let("out");
@@ -75,6 +77,7 @@ fn lift_records_every_fact() {
     );
 }
 
+/// Verifies that an earlier definition satisfies a later read.
 #[test]
 fn an_earlier_definition_satisfies_a_later_read() {
     let defines = ParagraphIo::from(&defining_and_reading("a", "seed"));
@@ -85,6 +88,7 @@ fn an_earlier_definition_satisfies_a_later_read() {
     assert_eq!(paragraph.inputs(), &BTreeSet::from(["seed"]));
 }
 
+/// Verifies that an earlier kill satisfies a later read.
 #[test]
 fn an_earlier_kill_satisfies_a_later_read() {
     let mut builder = semi();
@@ -96,6 +100,7 @@ fn an_earlier_kill_satisfies_a_later_read() {
     assert_eq!(paragraph.kills(), &BTreeSet::from(["total"]));
 }
 
+/// Verifies that an input read twice stays an input.
 #[test]
 fn an_input_read_twice_stays_an_input() {
     let paragraph = ParagraphIo::from(&defining_and_reading("a", "seed"))
@@ -104,6 +109,7 @@ fn an_input_read_twice_stays_an_input() {
     assert_eq!(paragraph.inputs(), &BTreeSet::from(["seed"]));
 }
 
+/// Verifies that guards are unioned.
 #[test]
 fn guards_are_unioned() {
     let mut branch = semi();
@@ -122,6 +128,7 @@ fn guards_are_unioned() {
     );
 }
 
+/// Verifies that external overwrites exclude definitions.
 #[test]
 fn external_overwrites_exclude_definitions() {
     let mut kills_a = semi();
@@ -134,6 +141,7 @@ fn external_overwrites_exclude_definitions() {
     assert!(paragraph.external_overwrites().is_empty());
 }
 
+/// Verifies that preceded by keeps a use that is also killed.
 #[test]
 fn preceded_by_keeps_a_use_that_is_also_killed() {
     // `x = x + 1;` both reads and kills `x`, so the input survives the
@@ -151,6 +159,7 @@ fn preceded_by_keeps_a_use_that_is_also_killed() {
     assert_eq!(paragraph.kills(), &BTreeSet::from(["x"]));
 }
 
+/// Verifies that preceded by accumulates definitions and guards.
 #[test]
 fn preceded_by_accumulates_definitions_and_guards() {
     let mut guard_builder = semi();
@@ -165,6 +174,7 @@ fn preceded_by_accumulates_definitions_and_guards() {
     assert_eq!(paragraph.inputs(), &BTreeSet::new());
 }
 
+/// Verifies that summarize of no statements is empty.
 #[test]
 fn summarize_of_no_statements_is_empty() {
     let empty: [StmtIo<&str>; 0] = [];
@@ -175,6 +185,7 @@ fn summarize_of_no_statements_is_empty() {
     );
 }
 
+/// Verifies that summarize folds from the left.
 #[test]
 fn summarize_folds_from_the_left() {
     let first = defining_and_reading("a", "seed");

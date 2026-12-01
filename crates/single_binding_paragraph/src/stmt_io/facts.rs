@@ -171,8 +171,10 @@ impl<'a, 'tcx> FactsVisitor<'a, 'tcx> {
 impl<'tcx> Visitor<'tcx> for FactsVisitor<'_, 'tcx> {
     type NestedFilter = OnlyBodies;
 
+    /// Returns the type context the visitor is walking.
     fn maybe_tcx(&mut self) -> TyCtxt<'tcx> { self.cx.tcx }
 
+    /// Records bindings as internal and visits the pattern's children.
     fn visit_pat(&mut self, pat: &'tcx hir::Pat<'tcx>) {
         if let hir::PatKind::Binding(_, hir_id, ..) = pat.kind {
             self.internal.insert(hir_id.local_id);
@@ -180,6 +182,7 @@ impl<'tcx> Visitor<'tcx> for FactsVisitor<'_, 'tcx> {
         intravisit::walk_pat(self, pat);
     }
 
+    /// Records reads, guards, and body boundaries for one expression.
     fn visit_expr(&mut self, expr: &'tcx hir::Expr<'tcx>) {
         match expr.kind {
             hir::ExprKind::Path(QPath::Resolved(_, path)) => {
