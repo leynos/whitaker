@@ -92,15 +92,24 @@ pub(crate) fn discover_test_targets(
             .is_dir();
         if is_directory {
             let main_source = format!("{tests_directory}/{file_name}/main.rs");
-            if root.metadata(&main_source).is_ok() {
-                let contents = root
-                    .read_to_string(&main_source)
-                    .map_err(|error| format!("cannot read {main_source}: {error}"))?;
-                targets.push(TestTarget {
-                    name: file_name,
-                    relative_path: main_source,
-                    classification: Classification::of(&contents),
-                });
+            match root.metadata(&main_source) {
+                Ok(_) => {
+                    let contents = root
+                        .read_to_string(&main_source)
+                        .map_err(|error| format!("cannot read {main_source}: {error}"))?;
+                    targets.push(TestTarget {
+                        name: file_name,
+                        relative_path: main_source,
+                        classification: Classification::of(&contents),
+                    });
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    return Err(format!(
+                        "cannot inspect {main_source}: {error}; a directory whose `main.rs` \
+                         cannot be inspected may be a target this scan would miss"
+                    ));
+                }
             }
             continue;
         }

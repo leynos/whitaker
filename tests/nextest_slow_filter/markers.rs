@@ -24,13 +24,21 @@ pub(crate) const FAST_MARKER: &str = "nextest-fast";
 
 /// The default filter the profile must carry.
 ///
-/// The binary clause is a regular expression anchored with `^`, so it matches
-/// every binary whose name starts with [`SLOW_PREFIX`]. The parentheses are
-/// load-bearing: `not` binds tighter than `|`, so without them the example
+/// The binary clause is scoped to the installer package, because the prefix is
+/// a naming convention rather than a workspace-wide namespace: an unrelated
+/// target named `slow_parser` elsewhere in the workspace must stay eligible.
+/// The clause is a regular expression anchored with `^`, so it matches every
+/// installer binary whose name starts with [`SLOW_PREFIX`]. The parentheses
+/// are load-bearing: `not` binds tighter than `|`, so without them the example
 /// exclusion would be re-included by the union. `kind(example)` stays because
 /// Dylint fixture examples are spawned by their own UI harnesses; naming the
 /// whole filter here makes any change to the exclusion set a review event.
-pub(crate) const REQUIRED_DEFAULT_FILTER: &str = "not (binary(/^slow_/) | kind(example))";
+///
+/// The package name is repeated from `installer/Cargo.toml`; the guard asserts
+/// the manifest still names it, so a rename cannot leave this clause pointing
+/// at nothing.
+pub(crate) const REQUIRED_DEFAULT_FILTER: &str =
+    "not ((package(whitaker-installer) & binary(/^slow_/)) | kind(example))";
 
 /// Every installer test target this repository ships today.
 ///
