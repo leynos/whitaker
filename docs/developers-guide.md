@@ -707,6 +707,13 @@ part must declare its class, and a new slow test cannot silently run in the
 default profile. The declaration travels with the source, so it survives a
 rename (see [#180][issue-180]).
 
+Adding, removing, or renaming an installer test target requires updating
+`EXPECTED_TEST_TARGETS` in `tests/nextest_slow_filter/markers.rs` in the same
+change. The guard treats a direct `installer/tests/*.rs` file and an
+`installer/tests/<dir>/main.rs` directory as targets, skips dotfiles, and
+rejects an explicit `[[test]]` entry or `[package] autotests = false`. Fix a
+failure where `tests/nextest_slow_filter.rs` names it.
+
 To run the full suite including installer tests, pass the `ci` profile:
 
 ```sh

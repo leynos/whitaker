@@ -5,23 +5,14 @@
 //! message each must produce. They are split out so the harness that reads the
 //! repository stays within the file-size limit `AGENTS.md` sets.
 
-use cap_std::fs_utf8::Dir;
-
 use super::{
     classifier::{convention_violations, precedence_violation},
-    discovery::{TestTarget, discover_test_targets},
+    discovery::TestTarget,
+    filter::{Identity, selects},
     manifest::{declared_test_targets_from, disables_test_auto_discovery},
     markers::{Classification, FAST_MARKER, REQUIRED_DEFAULT_FILTER, SLOW_MARKER},
-    open_repository,
+    support::single_violation,
 };
-
-/// Return the sole violation, failing when the count is not exactly one.
-fn single_violation<'a>(violations: &'a [String], context: &str) -> &'a str {
-    match violations {
-        [only] => only,
-        _ => panic!("{context}; got {violations:?}"),
-    }
-}
 
 /// One case in the classification regression table: the inputs and every
 /// fragment each message must contain.
@@ -174,75 +165,6 @@ fn a_directory_target_without_the_prefix_is_reported() {
     );
 }
 
-/// The discovery regression: an undeclared `tests/*/main.rs` split is found.
-///
-/// This is the case a root-level `*.rs` scan misses, and it drives the real
-/// [`discover_test_targets`] over a fixture tree rather than constructing a
-/// list. If directory discovery stopped working, only `slow_extra.rs` would be
-/// reported and the split would pass unremarked.
-#[test]
-fn an_undeclared_directory_target_main_rs_is_discovered_and_reported() {
-    let (_directory, root) = fixture_root().expect("the fixture root must open");
-    write_fixture(
-        &root,
-        "pkg/tests/slow_extra.rs",
-        "//! Declared slow.\n//! nextest-slow\n",
-    )
-    .expect("the slow fixture source must be written");
-    write_fixture(
-        &root,
-        "pkg/tests/extra_part/main.rs",
-        "//! A split part that declares nothing.\n",
-    )
-    .expect("the split fixture source must be written");
-    write_fixture(
-        &root,
-        "pkg/tests/support_module/mod.rs",
-        "//! A support module.\n",
-    )
-    .expect("the support fixture source must be written");
-
-    let targets = discover_test_targets(&root, "pkg/tests")
-        .expect("the fixture tests directory must be discoverable");
-    let names: Vec<&str> = targets.iter().map(TestTarget::name).collect();
-    assert_eq!(
-        names,
-        vec!["extra_part", "slow_extra"],
-        "discovery must report the directory target by its directory name and ignore a module \
-         directory with no main.rs"
-    );
-
-    let violations = convention_violations(&targets, REQUIRED_DEFAULT_FILTER);
-    let violation = single_violation(
-        &violations,
-        "the undeclared directory split must be reported",
-    );
-    assert!(
-        violation.contains("extra_part") && violation.contains("pkg/tests/extra_part/main.rs"),
-        "the failure must name the directory target and its path; got {violation:?}"
-    );
-}
-
-/// Build a temporary capability root for a discovery fixture.
-fn fixture_root() -> Result<(tempfile::TempDir, Dir), String> {
-    let directory = tempfile::tempdir()
-        .map_err(|error| format!("cannot create the fixture directory: {error}"))?;
-    let path = camino::Utf8Path::from_path(directory.path())
-        .ok_or_else(|| "the fixture path must be UTF-8".to_owned())?;
-    let root = open_repository(path)?;
-    Ok((directory, root))
-}
-
-/// Write one fixture source, creating its parent directories.
-fn write_fixture(root: &Dir, path: &str, contents: &str) -> Result<(), String> {
-    if let Some(parent) = camino::Utf8Path::new(path).parent() {
-        root.create_dir_all(parent)
-            .map_err(|error| format!("cannot create {parent}: {error}"))?;
-    }
-    root.write(path, contents)
-        .map_err(|error| format!("cannot write {path}: {error}"))
-}
-
 /// An explicit `[[test]]` entry is a bypass, so it is reported by name.
 ///
 /// The explicit-entry path of [`declared_test_targets_from`] is what this models: an
@@ -314,5 +236,76 @@ fn classification_reads_only_the_module_documentation() {
         Classification::of(undocumented_with_body_fast),
         Classification::Undeclared,
         "a marker quoted in the body must not declare a fast target"
+    );
+}
+
+/// The pinned filter scopes the prefix to the installer package.
+///
+/// Evaluating the expression against concrete identities shows the guarantee
+/// the string equality alone cannot: an unrelated `slow_*` target in another
+/// package stays eligible, while the installer's slow binaries and examples do
+/// not.
+#[test]
+fn the_pinned_filter_scopes_the_prefix_to_the_installer_package() {
+    let installer_slow = Identity {
+        package: "whitaker-installer",
+        binary: "slow_cli",
+        kind: "test",
+    };
+    assert!(
+        !selects(REQUIRED_DEFAULT_FILTER, installer_slow)
+            .expect("the pinned filter must be modelled"),
+        "the installer's slow binary must be excluded"
+    );
+
+    let other_slow = Identity {
+        package: "some-other-package",
+        binary: "slow_parser",
+        kind: "test",
+    };
+    assert!(
+        selects(REQUIRED_DEFAULT_FILTER, other_slow).expect("the pinned filter must be modelled"),
+        "an unrelated `slow_*` target must stay eligible"
+    );
+
+    let installer_fast = Identity {
+        package: "whitaker-installer",
+        binary: "behaviour_docs",
+        kind: "test",
+    };
+    assert!(
+        selects(REQUIRED_DEFAULT_FILTER, installer_fast)
+            .expect("the pinned filter must be modelled"),
+        "an ordinary installer test must stay eligible"
+    );
+
+    let example = Identity {
+        package: "whitaker-installer",
+        binary: "some-example",
+        kind: "example",
+    };
+    assert!(
+        !selects(REQUIRED_DEFAULT_FILTER, example).expect("the pinned filter must be modelled"),
+        "Dylint fixture examples must stay excluded"
+    );
+}
+
+/// Both markers in the leading documentation block are contradictory.
+#[test]
+fn both_documented_markers_are_undeclared() {
+    assert_eq!(
+        Classification::of("//! nextest-slow\n//! nextest-fast\n"),
+        Classification::Undeclared,
+        "declaring both classes must be reported, not guessed"
+    );
+}
+
+/// A marker after the first non-documentation line does not declare a class.
+#[test]
+fn a_marker_after_the_first_non_documentation_line_is_undeclared() {
+    assert_eq!(
+        Classification::of("//! no marker here\n#![allow(dead_code)]\n//! nextest-fast\n"),
+        Classification::Undeclared,
+        "only the leading `//!` block may declare a class"
     );
 }

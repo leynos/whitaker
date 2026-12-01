@@ -30,17 +30,23 @@ mod cases;
 mod classifier;
 #[path = "nextest_slow_filter/discovery.rs"]
 mod discovery;
+#[path = "nextest_slow_filter/discovery_tests.rs"]
+mod discovery_tests;
+#[path = "nextest_slow_filter/filter.rs"]
+mod filter;
 #[path = "nextest_slow_filter/manifest.rs"]
 mod manifest;
 #[path = "nextest_slow_filter/markers.rs"]
 mod markers;
+#[path = "nextest_slow_filter/support.rs"]
+mod support;
 
 use camino::Utf8PathBuf;
 use cap_std::{ambient_authority, fs_utf8::Dir};
 
 use self::{
     classifier::{convention_violations, precedence_violation},
-    discovery::cargo_test_targets,
+    discovery::{TestTarget, cargo_test_targets},
     manifest::{
         declared_test_targets_from,
         disables_test_auto_discovery,
@@ -140,5 +146,43 @@ fn the_installer_manifest_leaves_test_discovery_to_the_layout() {
         !disables_test_auto_discovery(&manifest),
         "the installer manifest sets `[package] autotests = false`, so Cargo's scan no longer \
          matches the pinned inventory; remove the setting"
+    );
+}
+
+/// Every slow installer target is excluded from the suite that lints tests.
+///
+/// The by-name exclusions in `dylint.toml` are a second place a renamed target
+/// can fall out of step with the convention: the nextest filter would still
+/// skip it, but the Whitaker suite would begin linting it.
+#[test]
+fn every_slow_installer_target_is_excluded_from_the_whitaker_suite() {
+    let root_path = repository_root();
+    let root = open_repository(&root_path).expect("the repository root must open");
+
+    let targets = cargo_test_targets(&root, INSTALLER_ROOT)
+        .expect("the installer test targets must be discoverable");
+    let text = root
+        .read_to_string("dylint.toml")
+        .expect("dylint.toml must be readable");
+    let dylint: toml::Value = toml::from_str(&text).expect("dylint.toml must be valid TOML");
+    let excluded: Vec<&str> = dylint
+        .get("no_std_fs_operations")
+        .and_then(|table| table.get("excluded_crates"))
+        .and_then(toml::Value::as_array)
+        .expect("dylint.toml must declare [no_std_fs_operations] excluded_crates")
+        .iter()
+        .filter_map(toml::Value::as_str)
+        .collect();
+
+    let missing: Vec<&str> = targets
+        .iter()
+        .filter(|target| target.classification == Classification::Slow)
+        .map(TestTarget::name)
+        .filter(|name| !excluded.contains(name))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "slow installer targets {missing:?} are missing from dylint.toml's excluded_crates; the \
+         nextest filter would skip them but the Whitaker suite would lint them"
     );
 }

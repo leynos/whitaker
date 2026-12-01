@@ -275,8 +275,15 @@ Whitaker Dylint suite over every workspace member (install via
     its module documentation: `nextest-slow` with a `slow_`-prefixed file, or
     `nextest-fast` otherwise. `tests/nextest_slow_filter.rs` rejects an
     undeclared target, so a new or split test cannot silently enter the default
-    profile. Use `make test NEXTEST_PROFILE=ci` to run the slow tests.
-    `make test` does not run doctests.
+    profile. Adding, removing, or renaming an installer test target requires
+    updating `EXPECTED_TEST_TARGETS` in
+    `tests/nextest_slow_filter/markers.rs` in the same change. The guard treats
+    a direct `installer/tests/*.rs` file and an `installer/tests/<dir>/main.rs`
+    directory as targets, skips dotfiles, and rejects an explicit `[[test]]`
+    entry or `[package] autotests = false`; fix a failure where
+    `tests/nextest_slow_filter.rs` names it. Use
+    `make test NEXTEST_PROFILE=ci` to run the slow tests. `make test` does not
+    run doctests.
   - `make test-doc` runs `cargo test --doc --workspace --all-features` over
     every package except those named in `DOCTEST_EXCLUDES`, then runs the
     `whitaker_lint_core` doctests in a feature-free pass. Its `RUSTFLAGS` omit

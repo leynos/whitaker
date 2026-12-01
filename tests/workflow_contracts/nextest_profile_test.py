@@ -194,6 +194,24 @@ COVERAGE_KEPT_CONTRACT_TEST: typ.Final[str] = (
 )
 
 
+def test_coverage_filter_matches_the_default_profile(
+    parsed_nextest: dict[str, typ.Any],
+) -> None:
+    """The Makefile filter must not drift from the nextest default.
+
+    ``make coverage`` replaces the profile's ``default-filter`` with
+    ``COVERAGE_BASE_FILTER``, so changing one and not the other silently
+    changes which tests coverage runs. Compare the live values rather than a
+    second copy of the string.
+    """
+    default_filter = parsed_nextest["profile"]["default"]["default-filter"]
+    coverage_filter = _makefile_variable("COVERAGE_BASE_FILTER")
+    assert coverage_filter == default_filter, (
+        "COVERAGE_BASE_FILTER must equal the default profile's default-filter; "
+        f"got {coverage_filter!r}, expected {default_filter!r}"
+    )
+
+
 def test_coverage_skips_the_override_contracts_but_the_one_that_counts() -> None:
     """The Makefile lists track the nextest override, less the one test that counts.
 
