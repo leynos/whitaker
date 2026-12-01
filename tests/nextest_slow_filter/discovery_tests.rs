@@ -108,3 +108,33 @@ fn a_missing_tests_directory_is_reported() {
         "a missing tests directory must be reported, not treated as empty"
     );
 }
+
+/// A `main.rs` that is a directory is a non-`NotFound` read failure.
+#[test]
+fn a_main_rs_directory_is_reported() {
+    let (_directory, root) = fixture_root().expect("the fixture root must open");
+    root.create_dir_all("pkg/tests/extra_part/main.rs")
+        .expect("the directory-shaped main must be created");
+    assert!(
+        discover_test_targets(&root, "pkg/tests").is_err(),
+        "a `main.rs` that cannot be read must be reported, not treated as absent"
+    );
+}
+
+/// A metadata failure other than `NotFound` is propagated.
+///
+/// A self-referential symlink makes `metadata` fail with a loop rather than
+/// `NotFound`, which is the branch a silent `is_ok()` check would swallow.
+#[cfg(unix)]
+#[test]
+fn a_metadata_failure_other_than_not_found_is_reported() {
+    let (_directory, root) = fixture_root().expect("the fixture root must open");
+    root.create_dir_all("pkg/tests/extra_part")
+        .expect("the split fixture directory must be created");
+    root.symlink("main.rs", "pkg/tests/extra_part/main.rs")
+        .expect("the self-referential symlink must be created");
+    assert!(
+        discover_test_targets(&root, "pkg/tests").is_err(),
+        "a metadata failure other than NotFound must be reported"
+    );
+}

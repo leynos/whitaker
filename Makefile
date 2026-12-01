@@ -1,4 +1,4 @@
-.PHONY: help all clean fetch test warm-test-builds trybuild-contracts test-doc mutation-baseline mutation-baseline-build coverage build release lint fmt check-fmt markdownlint nixie publish-check typecheck install-smoke installer-msrv-check release-installer-dry-run package-root-cli package-lints workflow-test workflow-test-deps test-workflow-contracts test-markdown-format test-glibc-baseline test-prune-safety test-sccache-health test-clippy-nightly-gap verus kani install-verus install-kani verus-clone-detector kani-clone-detector verus-string-literals kani-string-literals verus-node-origin spelling skill-frontmatter-lint skill-manifest-validate skill-metadata-check skill-manifest-check test-skill-metadata-check clippy-snapshot clippy-snapshot-bundle dylint-env dylint-smoke dylint-tools interrogate test-root-lib test-nextest-filter lint-python lint-clippy lint-whitaker
+.PHONY: help all clean fetch test warm-test-builds trybuild-contracts test-doc mutation-baseline mutation-baseline-build coverage build release lint fmt check-fmt markdownlint nixie publish-check typecheck install-smoke installer-msrv-check release-installer-dry-run package-root-cli package-lints workflow-test workflow-test-deps test-workflow-contracts test-markdown-format test-glibc-baseline test-prune-safety test-sccache-health test-clippy-nightly-gap verus kani install-verus install-kani verus-clone-detector kani-clone-detector verus-string-literals kani-string-literals verus-node-origin spelling skill-frontmatter-lint skill-manifest-validate skill-metadata-check skill-manifest-check test-skill-metadata-check clippy-snapshot clippy-snapshot-bundle dylint-env dylint-smoke dylint-tools interrogate test-root-lib test-nextest-filter test-nextest-slow-scope lint-python lint-clippy lint-whitaker
 
 # Make chooses the recipe shell itself, so the `shell: bash` default in the
 # workflows does not reach recipes; the `/bin/sh` it would otherwise use
@@ -394,6 +394,7 @@ test: fetch warm-test-builds ## Run tests with warnings treated as errors
 	RUSTUP_TOOLCHAIN="$(TEST_RUSTUP_TOOLCHAIN)" CARGO_TEST_DRIVER_EXAMPLE="$(CARGO_TEST_WRAPPER)" CARGO_NET_OFFLINE=true RUSTFLAGS="-C prefer-dynamic -Z force-unstable-if-unmarked $(RUST_FLAGS) $(DEV_STANDARD_FLAGS)" $(CARGO) test $(CARGO_LOCKED) -p dylint_testing --lib --test cargo_test_driver --no-default-features $(BUILD_JOBS); \
 	$(MAKE) test-root-lib; \
 	$(MAKE) test-nextest-filter; \
+	$(MAKE) test-nextest-slow-scope; \
 	if [ "$${ACT_WORKFLOW_TESTS:-0}" = "1" ]; then \
 		$(MAKE) workflow-test; \
 	fi
@@ -430,6 +431,29 @@ test-root-lib: ## Run the whitaker root library unit tests on their own
 test-nextest-filter: ## Run the nextest override regression guard the main pass skips
 	@export PATH="$$PATH:$(TOOL_PATH_SUFFIX)"; command -v cargo-nextest >/dev/null || { echo "Install cargo-nextest (cargo install cargo-nextest)"; exit 1; }
 	CARGO_NET_OFFLINE=true RUSTFLAGS="$(RUST_FLAGS)" $(CARGO) nextest run $(CARGO_LOCKED) -p whitaker_lint_core --test nextest_ui_filter --no-default-features $(BUILD_JOBS) $(if $(NEXTEST_PROFILE),--profile $(NEXTEST_PROFILE))
+
+# The in-process classifier proves the filter expression, but only Nextest can
+# prove the effective lists. This runs where the test binaries are already
+# built, so the listing does not add a workspace build: `make test` invokes it
+# after its test passes. The witness in `tests/slow_scope_witness.rs` is a
+# `slow_` target in another package, proving the installer scoping instead of
+# assuming it.
+test-nextest-slow-scope: ## Assert the nextest profiles select slow installer tests as intended
+	@export PATH="$$PATH:$(TOOL_PATH_SUFFIX)"; command -v cargo-nextest >/dev/null || { echo "Install cargo-nextest (cargo install cargo-nextest)"; exit 1; }
+	@set -eu; \
+	tmp=$$(mktemp); \
+	trap 'rm -f "$$tmp"' EXIT; \
+	CARGO_NET_OFFLINE=true RUSTUP_TOOLCHAIN="$(TEST_RUSTUP_TOOLCHAIN)" $(CARGO) nextest list $(CARGO_LOCKED) -p whitaker-installer --profile default > "$$tmp"; \
+	if grep -q 'whitaker-installer::slow_' "$$tmp"; then \
+		echo "the default profile must not list slow installer tests:"; cat "$$tmp"; exit 1; \
+	fi; \
+	CARGO_NET_OFFLINE=true RUSTUP_TOOLCHAIN="$(TEST_RUSTUP_TOOLCHAIN)" $(CARGO) nextest list $(CARGO_LOCKED) -p whitaker --profile default > "$$tmp"; \
+	if ! grep -q 'whitaker::slow_scope_witness' "$$tmp"; then \
+		echo "the default profile must keep an unrelated slow_ target:"; cat "$$tmp"; exit 1; \
+	fi; \
+	CARGO_NET_OFFLINE=true RUSTUP_TOOLCHAIN="$(TEST_RUSTUP_TOOLCHAIN)" $(CARGO) nextest list $(CARGO_LOCKED) -p whitaker-installer --profile ci > "$$tmp"; \
+	grep -q 'whitaker-installer::slow_toolchain' "$$tmp" || { echo "the ci profile must list slow_toolchain:"; cat "$$tmp"; exit 1; }; \
+	grep -q 'whitaker-installer::slow_cli' "$$tmp" || { echo "the ci profile must list slow_cli:"; cat "$$tmp"; exit 1; }
 
 # The scheduled mutation caller passes `--workspace` with no feature
 # selection, so cargo-mutants mutates every package and tests each one with
