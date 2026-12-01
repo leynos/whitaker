@@ -433,8 +433,9 @@ test-nextest-filter: ## Run the nextest override regression guard the main pass 
 	CARGO_NET_OFFLINE=true RUSTFLAGS="$(RUST_FLAGS)" $(CARGO) nextest run $(CARGO_LOCKED) -p whitaker_lint_core --test nextest_ui_filter --no-default-features $(BUILD_JOBS) $(if $(NEXTEST_PROFILE),--profile $(NEXTEST_PROFILE))
 
 # The in-process classifier proves the filter expression, but only Nextest can
-# prove the effective lists. This runs where the test binaries are already
-# built, so the listing does not add a workspace build: `make test` invokes it
+# prove the effective lists. Both listings use the prepared pass's environment,
+# RUSTFLAGS, and TEST_CARGO_FLAGS selection, so Cargo sees exactly the build
+# inputs the test pass used and reuses its artefacts: `make test` invokes this
 # after its test passes. The witness in `tests/slow_scope_witness.rs` is a
 # `slow_` target in another package, proving the installer scoping instead of
 # assuming it.
@@ -443,15 +444,14 @@ test-nextest-slow-scope: ## Assert the nextest profiles select slow installer te
 	@set -eu; \
 	tmp=$$(mktemp); \
 	trap 'rm -f "$$tmp"' EXIT; \
-	CARGO_NET_OFFLINE=true RUSTUP_TOOLCHAIN="$(TEST_RUSTUP_TOOLCHAIN)" $(CARGO) nextest list $(CARGO_LOCKED) -p whitaker-installer --profile default > "$$tmp"; \
+	$(TEST_PASS_ENV) RUSTFLAGS="$(MAIN_PASS_RUSTFLAGS)" $(CARGO_TEST_CARGO) nextest list $(CARGO_LOCKED) $(TEST_CARGO_FLAGS) --profile default > "$$tmp"; \
 	if grep -q 'whitaker-installer::slow_' "$$tmp"; then \
 		echo "the default profile must not list slow installer tests:"; cat "$$tmp"; exit 1; \
 	fi; \
-	CARGO_NET_OFFLINE=true RUSTUP_TOOLCHAIN="$(TEST_RUSTUP_TOOLCHAIN)" $(CARGO) nextest list $(CARGO_LOCKED) -p whitaker --profile default > "$$tmp"; \
 	if ! grep -q 'whitaker::slow_scope_witness' "$$tmp"; then \
 		echo "the default profile must keep an unrelated slow_ target:"; cat "$$tmp"; exit 1; \
 	fi; \
-	CARGO_NET_OFFLINE=true RUSTUP_TOOLCHAIN="$(TEST_RUSTUP_TOOLCHAIN)" $(CARGO) nextest list $(CARGO_LOCKED) -p whitaker-installer --profile ci > "$$tmp"; \
+	$(TEST_PASS_ENV) RUSTFLAGS="$(MAIN_PASS_RUSTFLAGS)" $(CARGO_TEST_CARGO) nextest list $(CARGO_LOCKED) $(TEST_CARGO_FLAGS) --profile ci > "$$tmp"; \
 	grep -q 'whitaker-installer::slow_toolchain' "$$tmp" || { echo "the ci profile must list slow_toolchain:"; cat "$$tmp"; exit 1; }; \
 	grep -q 'whitaker-installer::slow_cli' "$$tmp" || { echo "the ci profile must list slow_cli:"; cat "$$tmp"; exit 1; }
 

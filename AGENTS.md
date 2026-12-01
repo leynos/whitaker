@@ -269,19 +269,25 @@ Whitaker Dylint suite over every workspace member (install via
     flags; the driver tests add the `prefer-dynamic` pair. The
     `test-root-lib` and `test-nextest-filter` guards set only `-D warnings`.
     The default nextest profile excludes installer integration-test binaries
-    whose names carry the `slow_` prefix within the installer package
+    whose binary names carry the `slow_` prefix within the installer package
     (`package(whitaker-installer) & binary(/^slow_/)` in
-    `.config/nextest.toml`). Every installer test target declares its class in
-    its module documentation: `nextest-slow` with a `slow_`-prefixed file, or
-    `nextest-fast` otherwise. `tests/nextest_slow_filter.rs` rejects an
-    undeclared target, so a new or split test cannot silently enter the default
-    profile. Adding, removing, or renaming an installer test target requires
-    updating `EXPECTED_TEST_TARGETS` in
-    `tests/nextest_slow_filter/markers.rs` in the same change. The guard treats
-    a direct `installer/tests/*.rs` file and an `installer/tests/<dir>/main.rs`
-    directory as targets, skips dotfiles, and rejects an explicit `[[test]]`
-    entry or `[package] autotests = false`; fix a failure where
-    `tests/nextest_slow_filter.rs` names it. Use
+    `.config/nextest.toml`). The prefix applies to the binary name: a file
+    target `installer/tests/slow_<name>.rs` and a directory target
+    `installer/tests/slow_<name>/main.rs` both produce `slow_<name>`. Every
+    installer test target declares its class in its module documentation:
+    `nextest-slow` for a slow target, `nextest-fast` otherwise.
+    `tests/nextest_slow_filter.rs` rejects an undeclared target and a
+    declaration that disagrees with the name, so a new or split test cannot
+    silently enter the default profile; it does not judge whether the chosen
+    class is correct, which remains the author's and reviewer's decision.
+    Adding, removing, or renaming an installer test target requires updating
+    `EXPECTED_TEST_TARGETS` in `tests/nextest_slow_filter/markers.rs` in the
+    same change. The guard treats a direct `installer/tests/*.rs` file and an
+    `installer/tests/<dir>/main.rs` directory as targets, skips dotfiles, and
+    rejects an explicit `[[test]]` entry or `[package] autotests = false`; fix
+    a failure where `tests/nextest_slow_filter.rs` names it. `make test` also
+    runs `make test-nextest-slow-scope`, which uses `cargo nextest list` to
+    assert the real `default` and `ci` selections. Use
     `make test NEXTEST_PROFILE=ci` to run the slow tests. `make test` does not
     run doctests.
   - `make test-doc` runs `cargo test --doc --workspace --all-features` over

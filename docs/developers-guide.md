@@ -695,17 +695,21 @@ unrelated target elsewhere in the workspace. These tests perform real `rustup`
 installs and `cargo` builds, so they can take upwards of fifteen minutes.
 
 Every installer integration test declares its class in its module
-documentation, matching its binary name. A slow test is named `slow_<name>.rs`
-and carries `nextest-slow`; every other test carries `nextest-fast`. The prefix
-is part of the nextest contract, so the default profile excludes a slow binary
-without a configuration change.
+documentation, matching its binary name. The `slow_` prefix applies to the
+binary name, not necessarily the source filename: `installer/tests/slow_cli.rs`
+and `installer/tests/slow_cli/main.rs` both produce the binary `slow_cli`. A
+slow target carries `nextest-slow`; every other target carries `nextest-fast`.
+The prefix is part of the nextest contract, so the default profile excludes a
+slow binary without a configuration change.
 
-`tests/nextest_slow_filter.rs` requires the declaration and the name to agree
-in both directions, and rejects an undeclared target. That closes the rename
-and split cases: renaming a marked slow test without the prefix fails, a split
-part must declare its class, and a new slow test cannot silently run in the
-default profile. The declaration travels with the source, so it survives a
-rename (see [#180][issue-180]).
+`tests/nextest_slow_filter.rs` checks that the declared class agrees with the
+name and the prefix in both directions, and rejects an undeclared target. It
+does not judge whether the chosen class is correct: an author or reviewer must
+still decide that a test is slow, and the declaration makes that decision
+explicit. The guard closes the rename and split cases: renaming a marked slow
+test without the prefix fails, a split part must declare its class, and a new
+slow test cannot silently run in the default profile. The declaration travels
+with the source, so it survives a rename (see [#180][issue-180]).
 
 Adding, removing, or renaming an installer test target requires updating
 `EXPECTED_TEST_TARGETS` in `tests/nextest_slow_filter/markers.rs` in the same
@@ -713,6 +717,13 @@ change. The guard treats a direct `installer/tests/*.rs` file and an
 `installer/tests/<dir>/main.rs` directory as targets, skips dotfiles, and
 rejects an explicit `[[test]]` entry or `[package] autotests = false`. Fix a
 failure where `tests/nextest_slow_filter.rs` names it.
+
+`make test-nextest-slow-scope`, which `make test` runs after the test passes,
+asserts the real Nextest selections with `cargo nextest list`: the `default`
+profile lists no slow `whitaker-installer` tests but keeps
+`whitaker::slow_scope_witness`, a `slow_` target in another package, and the
+`ci` profile lists both `slow_toolchain` and `slow_cli`. These are the real
+listings, separate from the in-process guard above.
 
 To run the full suite including installer tests, pass the `ci` profile:
 
@@ -1985,7 +1996,17 @@ make check-fmt      # Verify Rust, Markdown, and Python formatting
 make fmt            # Apply Rust, Markdown, and Python formatting
 make test-root-lib  # Run the whitaker root library's unit tests
 make test-nextest-filter  # Run the nextest override regression guard
+make test-nextest-slow-scope  # Assert the real Nextest default/ci selections
 ```
+
+`make test-nextest-slow-scope` runs `cargo nextest list` against the `default`
+profile for `whitaker-installer` and `whitaker`, and against the `ci` profile
+for `whitaker-installer`. It asserts that the default profile lists no slow
+installer tests, that it still lists the cross-package `slow_scope_witness`,
+and that the `ci` profile lists both slow installer binaries. `make test` runs
+it after its test pass, so it reuses the built artefacts; it is the real
+Nextest check, separate from the in-process `tests/nextest_slow_filter.rs`
+guard.
 
 `make test-doc` is a separate lane, not a subset of `make test`:
 `cargo nextest` runs no doctests, and `--all-targets` excludes them, so only
