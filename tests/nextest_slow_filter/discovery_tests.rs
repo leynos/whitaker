@@ -138,3 +138,23 @@ fn a_metadata_failure_other_than_not_found_is_reported() {
         "a metadata failure other than NotFound must be reported"
     );
 }
+
+/// An unreadable direct source is reported and named.
+///
+/// A dangling symlink named `extra.rs` makes the source read fail; discovery
+/// must propagate that failure rather than silently omitting the target.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_direct_source_is_reported() {
+    let (_directory, root) = fixture_root().expect("the fixture root must open");
+    root.create_dir_all("pkg/tests")
+        .expect("the fixture tests directory must be created");
+    root.symlink("missing.rs", "pkg/tests/extra.rs")
+        .expect("the dangling symlink must be created");
+    let error = discover_test_targets(&root, "pkg/tests")
+        .expect_err("an unreadable direct source must be reported");
+    assert!(
+        error.contains("pkg/tests/extra.rs"),
+        "the failure must name the unreadable file; got {error:?}"
+    );
+}
