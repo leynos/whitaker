@@ -13,6 +13,7 @@ use super::{
     check::{self, CheckRequest, exit::CheckOutcome},
     dispatch::{Class, Subcommand, TokenTag, classify},
     exit::Outcome,
+    forwarding,
     parser::is_common_cluster,
 };
 use crate::{
@@ -68,7 +69,7 @@ where
     let raw: Vec<OsString> = arguments.into_iter().map(Into::into).collect();
     let route = classify(&tokenize_process_args(&raw));
     if route == Class::Forward {
-        return forward_arguments(&raw, services, streams.stderr);
+        return forwarding::forward_arguments(&raw, services, streams.stderr);
     }
     match Cli::try_parse_localized_from(raw, localizer) {
         Ok(cli) => run_command(&cli, services, localizer, streams),
@@ -107,13 +108,20 @@ fn run_command(
         Command::Ls(arguments) => run_list(arguments, services, streams),
         // The root flags travel with the request so an implicit repair
         // inherits them: `whitaker -q check` must not print an installer's
-        // progress.
-        Command::Check(arguments) => check::run_check_command(
-            CheckRequest::new(arguments, cli.diagnostic_settings()),
-            localizer,
-            services.check,
-            streams.stderr,
-        ),
+        // progress. The working directory is resolved here because it decides
+        // Cargo's default selection, and every later step must see one answer.
+        Command::Check(arguments) => {
+            let current_dir = check::working_directory();
+            check::run_check_command(
+                CheckRequest::new(arguments, cli.diagnostic_settings(), current_dir.as_deref()),
+                localizer,
+                check::CheckAdapters {
+                    check: services.check,
+                    packages: services.packages,
+                },
+                streams.stderr,
+            )
+        }
     }
 }
 
@@ -150,7 +158,7 @@ fn run_list(
 fn outcome_for_result<T>(result: Result<T, CliError>, stderr: &mut dyn Write) -> Outcome {
     match result {
         Ok(_) => Outcome::Success,
-        Err(error) => print_cli_error(&error, stderr),
+        Err(error) => forwarding::print_cli_error(&error, stderr),
     }
 }
 
@@ -172,20 +180,6 @@ fn write_inventory(
         )
     };
     writeln!(stdout, "{output}").map_err(|source| CliError::Output { source })
-}
-
-/// Writes an operational CLI error and returns its failure outcome.
-///
-/// A failed write cannot change the outcome, because the command has already
-/// failed. It is still reported through `tracing` and counted as a failed
-/// diagnostic so a broken stream is visible rather than silently discarded.
-fn print_cli_error(error: &CliError, stderr: &mut dyn Write) -> Outcome {
-    let written = writeln!(stderr, "{error}");
-    if let Err(source) = &written {
-        tracing::error!(%source, "failed to write the CLI error to stderr");
-    }
-    telemetry::record_diagnostic_write(DiagnosticStream::Stderr, written.is_ok());
-    Outcome::OperationalFailure
 }
 
 /// The outcome to report when a clap diagnostic never reached its stream.
@@ -253,15 +247,6 @@ fn deliver(stream: &mut dyn Write, error: &clap::Error) -> std::io::Result<()> {
     stream.flush()
 }
 
-/// Forwards legacy lint arguments to cargo-dylint and preserves its status.
-fn forward_arguments(raw: &[OsString], services: &Services<'_>, stderr: &mut dyn Write) -> Outcome {
-    let arguments: Vec<OsString> = raw.iter().skip(1).cloned().collect();
-    match services.lint_runner.forward(&arguments, stderr) {
-        Ok(code) => Outcome::Forwarded(code),
-        Err(error) => print_cli_error(&error, stderr),
-    }
-}
-
 /// Classifies every process argument after argv[0] for route selection.
 fn tokenize_process_args(arguments: &[OsString]) -> Vec<TokenTag> {
     arguments
@@ -293,19 +278,8 @@ mod tests {
 
     use std::io::{self, Write};
 
-    use super::{CheckOutcome, CommandStreams, Outcome, print_cli_error, run_from};
-    use crate::{adapters::SystemServices, ports::CliError};
-
-    /// A stream that refuses every write, standing in for a closed stderr.
-    struct FailingWriter;
-
-    impl Write for FailingWriter {
-        fn write(&mut self, _buffer: &[u8]) -> io::Result<usize> {
-            Err(io::Error::other("stderr is closed"))
-        }
-
-        fn flush(&mut self) -> io::Result<()> { Ok(()) }
-    }
+    use super::{CheckOutcome, CommandStreams, Outcome, run_from};
+    use crate::adapters::SystemServices;
 
     /// A buffered stream that accepts bytes it can never deliver.
     struct UnflushableWriter;
@@ -316,20 +290,6 @@ mod tests {
         fn flush(&mut self) -> io::Result<()> {
             Err(io::Error::other("the buffer could not be flushed"))
         }
-    }
-
-    #[test]
-    fn a_failing_diagnostic_stream_still_reports_operational_failure() {
-        let error = CliError::Inventory {
-            message: "the inventory is unavailable".to_owned(),
-        };
-        let mut stderr = FailingWriter;
-
-        assert_eq!(
-            print_cli_error(&error, &mut stderr),
-            Outcome::OperationalFailure,
-            "the command has already failed, so a lost diagnostic cannot change the outcome"
-        );
     }
 
     /// Report a help text the buffer never delivered as lost output.

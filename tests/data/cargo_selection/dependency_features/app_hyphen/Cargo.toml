@@ -1,0 +1,13 @@
+[package]
+name = "app_hyphen"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+data-client = { path = "../lib-dep", package = "lib-dep" }
+
+[[bin]]
+name = "app_hyphen"
+path = "src/main.rs"
+required-features = ["data-client/extra"]

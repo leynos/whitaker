@@ -1,0 +1,11 @@
+[package]
+name = "enabler"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+enable = ["dep:lib_dep"]
+
+[dependencies]
+lib_dep = { path = "../lib_dep", optional = true, features = ["extra"] }

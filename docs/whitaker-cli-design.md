@@ -111,14 +111,23 @@ so the installer's generated lister remains available only through the legacy
 ### Legacy Dylint forwarding
 
 The compatibility requirement is to preserve existing calls such as
-`whitaker --all`, including the repository's Makefile and CI invocations. When
-the first non-global argument is not `install`, `ls`, `check`, root help, or
-root version, the root executable passes every argument after its own
-executable name to `cargo dylint` in order. This includes the `--` separator
-and any arguments after it. The exit status from `cargo dylint` is returned to
-the caller; a failure to start the subprocess is an operational error with exit
-code 1. Root help and version are handled by Whitaker only when they precede a
-Dylint option, so `whitaker --all --version` reaches Dylint.
+`whitaker --all`, including the repository's Makefile and CI invocations. The
+legacy route keeps its arguments and exit status unchanged, but prints one
+notice when its own arguments — those before the `--` that introduces Cargo
+arguments — carry `--all`:
+
+```text
+warning: legacy `whitaker --all` loads every lint library; `whitaker check --all` selects the whole workspace
+```
+
+The notice names the selection difference between the two routes and is
+suppressed by `-q`. When the first non-global argument is not `install`, `ls`,
+`check`, root help, or root version, the root executable passes every argument
+after its own executable name to `cargo dylint` in order. This includes the
+`--` separator and any arguments after it. The exit status from `cargo dylint`
+is returned to the caller; a failure to start the subprocess is an operational
+error with exit code 1. Root help and version are handled by Whitaker only when
+they precede a Dylint option, so `whitaker --all --version` reaches Dylint.
 
 The forwarded invocation runs through the installed bootstrap rather than
 starting `cargo dylint` directly. The bootstrap exports the verified Clippy
@@ -280,11 +289,14 @@ until an embedding application supplies a recorder. Visibility is therefore per
 signal: `warn` events by default, `info` events with `-v`, and metrics only
 when a recorder is installed.
 
-The shipped surface today is `--no-install` and the Cargo suffix after `--`;
+The shipped surface today is `--no-install`, the Cargo selection flags
+described in §Selection is Cargo's, and the Cargo suffix after `--`;
 `whitaker check --help` prints the exit table after its help text. The block
 below is the proposed surface for roadmap item 3.5.4, not what the parser
-accepts now: `--offline`, `--build-from-source` and the selection flags are
-rejected until that item lands.
+accepts now: `--build-from-source`, the rule selectors, and the general
+controls are rejected until that item lands. `--offline` is already shipped and
+is Cargo's, so item 3.5.4's install-offline behaviour must not reuse that
+spelling; it needs a name that cannot be mistaken for Cargo's option.
 
 ```plaintext
 Proposed surface (roadmap item 3.5.4):
@@ -298,7 +310,6 @@ Rule selection:
 
 Install behaviour:
   --no-install
-  --offline
   --build-from-source
 
 General:
@@ -321,21 +332,114 @@ workspace metadata names, and a library path with no suite in it would exit `0`
 having run no lints, while `--no-metadata` stops a workspace that built its own
 `whitaker_suite` from shadowing the recorded library. Each option renders as a
 single argument that is never `--`, so the first separator in the vector is
-always Whitaker's. Dylint-level options (`--fix`, `--keep-going`,
-`--manifest-path`, and Dylint's own `-p`) are not exposed, so
-`whitaker check -p x` is a usage error that advises writing `-- -p x`.
-`--manifest-path` is therefore a Cargo option: it selects the package Dylint
-lints, and it does not change which installation `check` provisions, because
-provisioning is per host and toolchain rather than per manifest. Run `check`
-from inside the target workspace: Dylint 6.3.0 reads workspace metadata from
-the current directory before it forwards Cargo arguments, so
-`whitaker check -- --manifest-path /work/app/Cargo.toml` fails before
-`cargo check` starts when the current directory is not a Cargo workspace.
-`--no-metadata` does not skip that lookup; the workaround is to change to the
-target workspace first.
+always Whitaker's.
+
+#### Selection is Cargo's
+
+`whitaker check` selects packages, targets and features exactly as
+`cargo clippy` does, and for the same reason: a user who knows Clippy should
+not have to learn a Whitaker spelling, and a selection that quietly differs
+turns a green gate into a false clean. The native surface is Clippy's:
+
+| Group    | Flags                                                                                                                                           |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Packages | `-p`, `--package <SPEC>` (repeatable, pkgid specs and globs), `--workspace`, `--exclude <SPEC>`, `--all`                                        |
+| Targets  | `--lib`, `--bins`, `--bin <NAME>`, `--tests`, `--test <NAME>`, `--examples`, `--example <NAME>`, `--benches`, `--bench <NAME>`, `--all-targets` |
+| Features | `--features <FEATURES>` (`-F`), `--all-features`, `--no-default-features`                                                                       |
+| Build    | `--manifest-path <PATH>`, `--target <TRIPLE>`, `--profile <NAME>`, `--release` (`-r`), `--locked`, `--frozen`, `--offline`, `-j`/`--jobs <N>`   |
+
+They are parsed by Whitaker, then re-emitted after Whitaker's own `--` in a
+fixed order that leaves every value untouched. Cargo is the only owner of what
+they mean: Whitaker duplicates neither the package matcher nor the selection
+defaults, and an invalid combination such as `--exclude` without `--workspace`
+reaches Cargo and keeps Cargo's own status and diagnostic.
+
+Two options are exceptions because Dylint's own invocation constrains them.
+`--manifest-path` is emitted before Whitaker's separator as Dylint's own
+option: Dylint reads its target directory from the manifest before it forwards
+anything after `--`, and its help requires the option before the separator when
+the manifest carries metadata. Dylint also adds that option to the
+`cargo check` it builds, so Whitaker must not repeat it in the suffix.
+`--target-dir` is refused with a usage error instead: Dylint always injects its
+own target directory and Cargo rejects a second occurrence, so Whitaker cannot
+honour the override without patching Dylint. The refusal names that reason
+rather than letting a doomed run start.
+
+`--all` is Cargo's deprecated alias for `--workspace`; it is forwarded as
+itself, and Whitaker prints
+`warning: --all is deprecated in favour of --workspace` on standard error when
+the invocation is not quiet. Cargo 1.98 documents the alias but emits no
+runtime warning of its own, so the notice belongs to Whitaker; it also prevents
+confusion with the legacy `whitaker --all`, which means "load every lint
+library" rather than "select the workspace". Lint selection never reuses a
+Cargo flag name: roadmap item 3.6 selects rules with `--select ALL` and family
+selectors.
+
+With no package flag, Cargo selects the packages for the run from its own
+default, and Whitaker never computes that set. The `-v` listing reads
+`workspace_default_members` from `cargo metadata` for the invocation's
+directory, the same answer Cargo uses, so the advisory display cannot drift
+from the selection it describes:
+
+| Invocation context                           | Default selection                                |
+| -------------------------------------------- | ------------------------------------------------ |
+| Inside a member package                      | That package                                     |
+| At a workspace root with a root package      | The root package, or `default-members` where set |
+| At the root of a virtual workspace           | `default-members`, or every member               |
+| `--manifest-path` naming a member's manifest | That package                                     |
+| `--manifest-path` naming the workspace root  | As for the workspace root                        |
+
+The root-package row is the one that catches people out: in a workspace with a
+root package, other members are not linted unless `--workspace`, `-p` or
+`default-members` selects them. A wider default can be debated only in a way
+that also changes Clippy's mental model; Whitaker does not diverge quietly.
+
+`-v` lists the packages the child is about to check, in Cargo's own
+`Checking <name> v<version> (<directory>)` shape, on standard error. The
+listing resolves Cargo's package-ID forms — a name, a full or partial
+`name@version` or `name:version`, `*`/`?`/`[...]` patterns, and a
+`path+file://` source with its fragment — and applies the target selectors,
+including their glob patterns, so a library-only member is not claimed under
+`--bins` and a member with only implicit benchmark targets is not omitted under
+`--benches`. It also applies Cargo's feature and harness rules: a target whose
+`required-features` the invocation does not enable is not counted, and a
+library that sets `test = false` is not counted under `--tests`. Feature
+enablement is read from Cargo's own resolution rather than modelled: the
+metadata query resolves the dependency graph with the invocation's feature
+flags and its lockfile and network mode (`--locked`, `--frozen`, `--offline`),
+so the query cannot write or fetch what the run was told not to, and each
+package's resolve node lists the features Cargo enabled, including features
+unified through dependencies and package-qualified selections such as
+`member/cli`. A `required-features` entry that names a dependency's feature,
+such as `lib_dep/extra`, is matched against that dependency's resolved set; a
+qualifier Cargo did not activate makes the target ineligible, which is what
+Cargo does after warning. When a target has required features and Cargo reports
+no resolved node for its package, the listing is reported unavailable rather
+than guessed. The resolve section describes the whole workspace and every
+target kind, so a feature enabled only through an unselected member's
+dependency or through a member's dev-dependency can make the listing overstate
+coverage for a `--lib` or `--bins` run; an absent feature remains a reliable
+negative, and Cargo's build-mode-specific set is not exposed by
+`cargo metadata`. `cargo metadata` does not report a target's `bench` flag, so
+`--benches` follows the target kinds and a manifest's `bench = false` is the
+other case the listing can overstate. An exclusion that names nothing is a
+Cargo warning, not an error, so the listing ignores it; a `-p` selector that
+names nothing is validated even in workspace mode, because Cargo rejects the
+invocation. The listing is advisory: a metadata failure is noted and the run
+continues, and Cargo reports any real workspace defect with the status the exit
+contract already gives it. A package, target or feature selector written after
+`--` reaches Cargo but not the listing's model, so the listing is reported
+unavailable rather than showing a set that differs from the run. `-q`
+suppresses the listing and the deprecation notice.
+
+`--manifest-path` makes the run work from outside the workspace: Whitaker
+passes it to Dylint, whose metadata lookup then reads that manifest. It does
+not change which installation `check` provisions, because provisioning is per
+host and toolchain rather than per manifest.
 
 The root `-q` and `-v` flags control Whitaker's own diagnostics only. To
-quieten Cargo, write `-- -q`.
+quieten Cargo, write `-- -q`; to pass Cargo any option not listed above, such as
+`--message-format`, write it after `--`.
 
 Exit codes preserve the lint-failure semantics of the underlying execution
 path, while install and configuration failures produce distinct operational

@@ -1,0 +1,15 @@
+[package]
+name = "lib-dep"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "special_dep"
+
+[features]
+extra = []
+
+[[bin]]
+name = "lib-dep"
+path = "src/main.rs"

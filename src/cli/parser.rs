@@ -105,6 +105,21 @@ impl Cli {
                 "the argument '--quiet' cannot be used with '--verbose'",
             ));
         }
+        // Dylint always passes its own `--target-dir` to `cargo check`, and
+        // Cargo refuses a second one, so accepting the option would start a run
+        // that cannot succeed. Refuse it here with the reason.
+        if let Command::Check(check) = &parsed.command
+            && check.cargo.target_dir.is_some()
+        {
+            return Err(ParsedCli::command().error(
+                clap::error::ErrorKind::ArgumentConflict,
+                concat!(
+                    "`--target-dir` is not supported by `whitaker check`: ",
+                    "Dylint injects its own target directory and Cargo ",
+                    "rejects a second one",
+                ),
+            ));
+        }
         Ok(Self {
             quiet,
             verbosity,
@@ -261,112 +276,52 @@ pub(super) fn is_common_cluster(value: &str) -> bool {
             .all(|option| matches!(option, 'q' | 'v'))
 }
 
-/// Extracts leading shared flags and leaves any attached value option intact.
-fn common_short_cluster(value: &str) -> Option<(CommonOption, Option<&str>)> {
+/// Extracts shared flags from a Cargo short-option cluster.
+///
+/// Cargo lets a cluster mix boolean flags, so `-vrv` means `-v -r -v`. Every
+/// shared `q` and `v` is read wherever it appears, and the remaining letters
+/// are handed to clap in their original order as one cluster: `-vrv` becomes
+/// `-r` with two verbosity steps. A value-taking option — `-j`, `-l`, `-t`,
+/// `-p` or `-F` — keeps everything from itself onward verbatim, so `-vFcli`
+/// still reaches clap as `-Fcli` with its value attached. Any other letter
+/// makes the whole argument clap's to reject, so an unknown option is reported
+/// once with the spelling the caller used.
+fn common_short_cluster(value: &str) -> Option<(CommonOption, Option<String>)> {
     let short_options = value.strip_prefix('-')?;
     if short_options.starts_with('-') {
         return None;
     }
-    let common_end = short_options
-        .char_indices()
-        .find_map(|(index, option)| (!matches!(option, 'q' | 'v')).then_some(index))
-        .unwrap_or(short_options.len());
-    if common_end == 0 {
+    let mut quiet = false;
+    let mut verbosity = 0_u8;
+    let mut remainder = String::new();
+    for (index, option) in short_options.char_indices() {
+        match option {
+            'q' => quiet = true,
+            'v' => verbosity = verbosity.saturating_add(1),
+            // A boolean flag `check` declares: clap parses it from the
+            // remainder, so it is kept rather than read here.
+            'r' => remainder.push(option),
+            'j' | 'l' | 't' | 'p' | 'F' => {
+                // Keep the value-bearing option and everything attached to it.
+                remainder.push_str(short_options.get(index..).unwrap_or_default());
+                break;
+            }
+            _ => return None,
+        }
+    }
+    if !quiet && verbosity == 0 {
+        // Nothing shared was present, so the argument is not ours to rewrite.
         return None;
     }
-    let (common_options, remainder) = short_options.split_at(common_end);
-    if remainder
-        .chars()
-        .next()
-        .is_some_and(|option| !matches!(option, 'j' | 'l' | 't'))
-    {
-        return None;
-    }
-    let quiet = common_options.contains('q');
-    let verbosity = u8::try_from(
-        common_options
-            .chars()
-            .filter(|option| *option == 'v')
-            .count(),
-    )
-    .unwrap_or(u8::MAX);
     let common_option = match (quiet, verbosity) {
         (true, 0) => CommonOption::Quiet,
         (false, count) => CommonOption::Verbose(count),
         (true, count) => CommonOption::QuietAndVerbose(count),
     };
-    Some((common_option, (!remainder.is_empty()).then_some(remainder)))
+    let clap_remainder = (!remainder.is_empty()).then_some(remainder);
+    Some((common_option, clap_remainder))
 }
 
 #[cfg(test)]
-mod tests {
-    //! Tests for localized parsing and the shared root flags.
-
-    use ortho_config::NoOpLocalizer;
-
-    use super::{Cli, Command, is_common_cluster};
-
-    #[test]
-    fn common_flags_are_accepted_before_and_after_subcommands() {
-        let before = Cli::try_parse_localized_from(
-            ["whitaker", "-q", "install", "--dry-run"],
-            &NoOpLocalizer::new(),
-        )
-        .expect("quiet before install should parse");
-        assert!(before.quiet, "quiet should be stored on the root command");
-        let after = Cli::try_parse_localized_from(
-            ["whitaker", "install", "-vv", "--dry-run"],
-            &NoOpLocalizer::new(),
-        )
-        .expect("repeated verbosity after install should parse");
-        assert_eq!(after.verbosity, 2, "repeated verbosity should be counted");
-    }
-
-    #[test]
-    fn root_flags_are_applied_to_the_shared_installer_request() {
-        let cli = Cli::try_parse_localized_from(
-            ["whitaker", "install", "--quiet", "--dry-run"],
-            &NoOpLocalizer::new(),
-        )
-        .expect("install command should parse");
-        let Command::Install(parsed) = &cli.command else {
-            panic!("command should be install");
-        };
-        let effective = cli.install_arguments(parsed);
-        assert!(
-            effective.quiet,
-            "shared quiet option should reach installer"
-        );
-        assert!(
-            effective.execution.dry_run,
-            "installer option should remain set"
-        );
-    }
-
-    #[test]
-    fn attached_value_options_are_not_classified_as_global_clusters() {
-        assert!(is_common_cluster("-vq"));
-        assert!(!is_common_cluster("-vj2"));
-        assert!(!is_common_cluster("-qj2"));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn invalid_utf8_arguments_remain_parseable_as_os_strings() {
-        use std::{ffi::OsString, os::unix::ffi::OsStringExt};
-
-        let invalid = OsString::from_vec(vec![0xff]);
-        let parsed = Cli::try_parse_localized_from(
-            [
-                OsString::from("whitaker"),
-                OsString::from("install"),
-                invalid,
-            ],
-            &NoOpLocalizer::new(),
-        );
-        assert!(
-            parsed.is_err(),
-            "invalid install argument should be rejected"
-        );
-    }
-}
+#[path = "parser_tests.rs"]
+mod tests;
