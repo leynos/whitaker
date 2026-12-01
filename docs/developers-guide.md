@@ -4650,7 +4650,7 @@ The async-trait architecture hygiene lints all query one shared analysis of
 async interface families, split across the same two layers as the span-recovery
 helpers. ADR 0025 records the representation decisions.
 
-### Model layer — `whitaker_common::async_trait_hygiene`
+### Async-trait model layer — `whitaker_common::async_trait_hygiene`
 
 The model is generic over its key type `K` and site type `S`, so unit tests use
 plain integers while lint crates use compiler types. It reads no compiler
@@ -4666,7 +4666,7 @@ The following table lists the model symbols that lint crates consume.
 | `FamilyIndexError<K>`                                                                                                                                                                                                                | A caller defect: a duplicate key, a key recorded under two item kinds, or a reference to an unrecorded key.                                                                                                                                                                                                                               |
 | `TraitInfo`, `ImplInfo`, `AsyncMethodShape`, `BoxedFutureAliasInfo`, `MethodKey`, `MethodDispatch`, `ReturnShape`, `AliasRef`, `SelfTyKind`, `SendBound`, `LifetimeBound`, `ImplCounts`, `SiblingMatch`, `FamilyAnomaly`, `FactKind` | The fact and result value types. Structs have private fields, constructors, and accessors.                                                                                                                                                                                                                                                |
 
-### Adapter layer — `whitaker_lint_core` (feature `dylint-driver`)
+### Async-trait adapter layer — `whitaker_lint_core` (feature `dylint-driver`)
 
 `whitaker_lint_core::async_trait_hygiene` supplies the compiler-bound
 instantiation and nothing else. It does not traverse HIR; item spans come from
