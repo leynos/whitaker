@@ -66,8 +66,8 @@ small set of support crates:
   `module_max_lines/`, `module_must_have_inner_docs/`,
   `no_expect_outside_tests/`, `no_std_fs_operations/`,
   `no_unwrap_or_else_panic/`, `rstest_helper_should_be_fixture/`,
-  `single_binding_paragraph/`,
-  `string_continuation_style/`, and `test_must_not_have_example/`.
+  `single_binding_paragraph/`, `string_continuation_style/`, and
+  `test_must_not_have_example/`.
 - Support crates such as `whitaker_clones_core/`, `whitaker_sarif/`, and
   `whitaker_lint_core/`, which owns the compiler-private driver and UI harness.
 - Pure-domain crates such as `whitaker_string_literals/`, which hold the
