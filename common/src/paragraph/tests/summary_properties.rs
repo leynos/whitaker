@@ -153,9 +153,13 @@ fn effective_assignment(assignment: &[Option<usize>], len: usize) -> Vec<Option<
 
 /// Builds a use-before-def-free sequence whose reads only name locals an
 /// earlier statement defines, or locals no statement defines.
-fn well_scoped_sequence(len: usize, assignment: &[Option<usize>], seed: u64) -> Vec<StmtIo<u8>> {
+fn well_scoped_sequence(
+    requested_len: usize,
+    assignment: &[Option<usize>],
+    seed: u64,
+) -> Vec<StmtIo<u8>> {
     // The planted kill-then-read pair needs a later statement to read local 7.
-    let len = len.max(2);
+    let len = requested_len.max(2);
     let effective = effective_assignment(assignment, len);
     let mut state = seed | 1;
     let mut statements = Vec::with_capacity(len);
@@ -336,9 +340,10 @@ proptest! {
         let statements = well_scoped_sequence(len, &assignment, seed);
         let summary = ParagraphIo::summarize(statements.iter());
 
+        let first = statements.first().expect("the generator produced a first statement");
         prop_assert!(statements.len() >= 2, "the planted case needs two statements");
-        prop_assert!(statements[0].kills().contains(&7), "statement 0 must kill local 7");
-        prop_assert!(!statements[0].uses().contains(&7), "statement 0 must not read local 7");
+        prop_assert!(first.kills().contains(&7), "statement 0 must kill local 7");
+        prop_assert!(!first.uses().contains(&7), "statement 0 must not read local 7");
         prop_assert!(
             statements.iter().skip(1).any(|s| s.uses().contains(&7)),
             "a later statement must read local 7",
