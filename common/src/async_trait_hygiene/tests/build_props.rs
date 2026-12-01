@@ -1,0 +1,209 @@
+//! Property coverage of the builder: fidelity, defect rejection, and order.
+//!
+//! P-FAITHFUL: every supplied fact reads back through the accessors.
+//! P-WELLFORMED: injecting exactly one defect yields the matching error.
+//! P-ORDER: any permutation of the same fact sequence builds an equal index.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use proptest::prelude::*;
+
+use super::support::{assert_well_formed, draw};
+use crate::async_trait_hygiene::{
+    AsyncMethodShape,
+    AsyncTraitFamilyFacts,
+    AsyncTraitFamilyIndex,
+    BoxedFutureAliasInfo,
+    FactKind,
+    FamilyIndexError,
+    ImplInfo,
+    LifetimeBound,
+    MethodDispatch,
+    MethodKey,
+    ReturnShape,
+    SelfTyKind,
+    SendBound,
+    TraitInfo,
+};
+
+/// One recorded fact, so a sequence of them can be permuted freely.
+#[derive(Clone, Debug)]
+enum Fact {
+    Trait(u32, &'static str, u32),
+    DynUse(u32, u32),
+    Supertrait(u32, u32),
+    Alias(u32),
+    Method(u32, u32),
+    Impl(u32, u32, u32),
+}
+
+/// Builds an index from a fact sequence in the order given.
+fn build_from(facts: &[Fact]) -> Result<AsyncTraitFamilyIndex<u32, u32>, FamilyIndexError<u32>> {
+    let mut builder: AsyncTraitFamilyFacts<u32, u32> = AsyncTraitFamilyFacts::new();
+    for fact in facts {
+        match *fact {
+            Fact::Trait(key, name, parent) => {
+                builder.add_trait(
+                    key,
+                    TraitInfo::new(name, format!("crate::{name}"), parent, false),
+                );
+            }
+            Fact::DynUse(key, site) => builder.add_dyn_use(key, site),
+            Fact::Supertrait(from, to) => builder.add_supertrait(from, to),
+            Fact::Alias(key) => builder.add_boxed_future_alias(
+                key,
+                BoxedFutureAliasInfo::new("BoxFuture", "crate::BoxFuture", SendBound::Send, true),
+            ),
+            Fact::Method(trait_key, method_key) => builder.add_method_shape(
+                MethodKey::new(trait_key, method_key),
+                AsyncMethodShape::new(
+                    "run",
+                    ReturnShape::BoxedFutureAlias {
+                        alias: crate::async_trait_hygiene::AliasRef::Foreign {
+                            def_path: "futures::future::BoxFuture".to_owned(),
+                        },
+                        send: SendBound::Send,
+                        lifetime: LifetimeBound::Absent,
+                    },
+                    method_key,
+                    MethodDispatch::new(true, 1, false),
+                ),
+            ),
+            Fact::Impl(key, trait_key, bound) => builder.add_impl(
+                key,
+                ImplInfo::new(
+                    trait_key,
+                    SelfTyKind::TypeParam {
+                        bounds: BTreeSet::from([bound]),
+                    },
+                    "crate::impls",
+                    false,
+                ),
+            ),
+        }
+    }
+    builder.build()
+}
+
+/// Draws a coherent fact sequence from a seed.
+fn draw_facts(seed: u64) -> Vec<Fact> {
+    let mut state = seed | 1;
+    let mut facts = vec![
+        Fact::Trait(0, "Tool", 0),
+        Fact::Trait(1, "NativeTool", 0),
+        Fact::Trait(2, "NativeNativeTool", 0),
+        Fact::Trait(3, "NativeTool", 1),
+    ];
+    for _ in 0..draw(&mut state, 4) {
+        facts.push(Fact::DynUse(draw(&mut state, 3), draw(&mut state, 8)));
+    }
+    for _ in 0..draw(&mut state, 4) {
+        facts.push(Fact::Supertrait(draw(&mut state, 3), draw(&mut state, 3)));
+    }
+    facts.push(Fact::Alias(10));
+    facts.push(Fact::Method(draw(&mut state, 3), 11 + draw(&mut state, 5)));
+    for slot in 0..draw(&mut state, 5) {
+        facts.push(Fact::Impl(
+            20 + slot,
+            draw(&mut state, 3),
+            draw(&mut state, 4),
+        ));
+    }
+    facts
+}
+
+/// Reads every fact back out of the index and compares with the input.
+fn assert_faithful(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
+    let expected_traits: BTreeSet<u32> = facts
+        .iter()
+        .filter_map(|fact| match fact {
+            Fact::Trait(key, ..) => Some(*key),
+            _ => None,
+        })
+        .collect();
+    for key in &expected_traits {
+        assert!(
+            index.trait_info(key).is_some(),
+            "trait {key} did not read back"
+        );
+    }
+    let expected_sites: BTreeMap<u32, BTreeSet<u32>> = facts
+        .iter()
+        .filter_map(|fact| match fact {
+            Fact::DynUse(key, site) => Some((*key, *site)),
+            _ => None,
+        })
+        .fold(BTreeMap::new(), |mut acc, (key, site)| {
+            acc.entry(key).or_default().insert(site);
+            acc
+        });
+    for (key, sites) in &expected_sites {
+        let recorded: BTreeSet<u32> = index.dyn_use_sites(key).copied().collect();
+        assert_eq!(&recorded, sites, "dyn use sites for {key} differ");
+    }
+    let expected_impls = facts
+        .iter()
+        .filter(|fact| matches!(fact, Fact::Impl(..)))
+        .count();
+    assert_eq!(index.impls().count(), expected_impls, "impl count differs");
+    let expected_methods = facts
+        .iter()
+        .filter(|fact| matches!(fact, Fact::Method(..)))
+        .count();
+    let recorded_methods: usize = index
+        .traits()
+        .map(|key| index.method_shapes_of(key).count())
+        .sum();
+    assert_eq!(recorded_methods, expected_methods, "method count differs");
+}
+
+proptest! {
+    #[test]
+    fn every_fact_reads_back_and_the_index_is_well_formed(seed in any::<u64>()) {
+        let facts = draw_facts(seed);
+        let index = build_from(&facts).expect("a coherent fact set");
+        assert_faithful(&facts, &index);
+        assert_well_formed(&index);
+    }
+
+    #[test]
+    fn permuting_the_fact_sequence_changes_nothing(seed in any::<u64>(), shuffle in any::<u64>()) {
+        let facts = draw_facts(seed);
+        let mut permuted = facts.clone();
+        let mut state = shuffle | 1;
+        for slot in (1..permuted.len()).rev() {
+            let bound = u32::try_from(slot + 1).expect("a small permutation");
+            let swap = usize::try_from(draw(&mut state, bound)).expect("a small index");
+            permuted.swap(slot, swap);
+        }
+        prop_assert!(permuted.len() >= 2);
+        prop_assert_eq!(build_from(&facts).ok(), build_from(&permuted).ok());
+    }
+}
+
+proptest! {
+    #[test]
+    fn injecting_one_defect_is_rejected(seed in any::<u64>()) {
+        let facts = draw_facts(seed);
+        let mut dangling = facts.clone();
+        dangling.push(Fact::Supertrait(0, 99));
+        prop_assert_eq!(
+            build_from(&dangling),
+            Err(FamilyIndexError::UnknownKey {
+                key: 99,
+                expected: FactKind::Trait,
+                referenced_by: FactKind::Supertrait,
+            })
+        );
+        let mut duplicate = facts.clone();
+        duplicate.push(Fact::Trait(0, "Tool", 0));
+        prop_assert_eq!(
+            build_from(&duplicate),
+            Err(FamilyIndexError::DuplicateKey {
+                key: 0,
+                first: FactKind::Trait,
+                second: FactKind::Trait,
+            })
+        );
+    }
+}

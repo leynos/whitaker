@@ -30,7 +30,7 @@ use vstd::prelude::*;
 
 verus! {
 
-// production-kernel-sha256: pending-EP-M3
+// production-kernel-sha256: b8d5cc504cf7876392e489d01347cbc311f4f702087036a021dfe8a0de43197d
 
 /// Reports whether the sequence `a` holds the node `y`.
 pub open spec fn seq_contains(a: Seq<usize>, y: int) -> bool {

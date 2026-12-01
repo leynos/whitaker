@@ -2,6 +2,7 @@
 //! path, expression, span, diagnostic, cohesion analysis, and brain
 //! type/trait metric collection utilities for Whitaker lints.
 
+pub mod async_trait_hygiene;
 pub mod attributes;
 pub mod brain_trait_metrics;
 pub mod brain_type_metrics;
@@ -20,6 +21,12 @@ pub mod rstest;
 pub mod span;
 pub mod test_support;
 
+pub use async_trait_hygiene::{
+    AsyncTraitFamilyFacts,
+    AsyncTraitFamilyIndex,
+    FamilyIndexError,
+    FamilyNamingPolicy,
+};
 pub use attributes::{
     Attribute,
     AttributeKind,

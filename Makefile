@@ -805,7 +805,8 @@ verus-clone-detector: ## Run clone-detector Verus proofs
 verus-string-literals: ## Run pure string-literal Verus proof
 	./scripts/run-verus.sh string-literals
 
-verus-async-trait: ## Run async-trait family Verus proofs
+verus-async-trait: ## Run async-trait family Verus proofs and the mirror tripwire
+	./scripts/check-verus-async-trait-mirror.sh
 	./scripts/run-verus.sh async-trait
 
 verus-node-origin: ## Run the node-origin provenance Verus proof

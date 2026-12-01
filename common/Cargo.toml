@@ -32,6 +32,9 @@ fluent-syntax = "0.12.0"
 # the parity property tests consult the same plural rules the loader applies.
 fluent-langneg = "0.13.1"
 intl_pluralrules = "7.0.2"
+cap-std = { workspace = true }
+googletest = { workspace = true }
+pretty_assertions = { workspace = true }
 whitaker_test_macros = { workspace = true }
 trybuild = { workspace = true }
 # Testing: Behavioural specs use rstest-bdd 0.5.x (workspace pin). Capture any
