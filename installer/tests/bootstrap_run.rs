@@ -1,5 +1,7 @@
 //! End-to-end behaviour of `whitaker-installer run` against a stub `cargo`.
 //!
+//! TARGET: installer integration test; nextest class: nextest-fast (default profile runs it)
+//!
 //! These run the real installer binary with a real Clippy snapshot
 //! generation in a temporary `XDG_DATA_HOME`, which is why they are Linux
 //! only: other platforms do not take the data root from that variable.

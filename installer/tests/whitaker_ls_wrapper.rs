@@ -1,6 +1,8 @@
 //! The generated `whitaker-ls` wrapper drives the installed bootstrap end to
 //! end, from the script through the real installer to a strict fake `cargo`.
 //!
+//! TARGET: installer integration test; nextest class: nextest-fast (default profile runs it)
+//!
 //! Linux only: the bootstrap takes its data root from `XDG_DATA_HOME`, which
 //! other platforms do not use.
 #![cfg(target_os = "linux")]

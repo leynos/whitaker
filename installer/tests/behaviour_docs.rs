@@ -1,5 +1,7 @@
 //! Behaviour-driven tests for documentation examples.
 //!
+//! TARGET: installer integration test; nextest class: nextest-fast (default profile runs it)
+//!
 //! These scenarios validate that documented TOML examples parse correctly
 //! and produce expected configurations. Examples are loaded directly from
 //! the user guide to prevent drift between documentation and tests.

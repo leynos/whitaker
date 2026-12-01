@@ -1,5 +1,7 @@
 //! Behaviour-driven tests for installer release archive packaging.
 //!
+//! TARGET: installer integration test; nextest class: nextest-fast (default profile runs it)
+//!
 //! These scenarios verify that the `installer_packaging` module produces
 //! archives matching the binstall `pkg-url` and `bin-dir` templates for
 //! all supported targets, and that error paths are handled correctly.

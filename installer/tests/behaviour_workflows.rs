@@ -1,5 +1,7 @@
 //! Behavioural tests for new installer workflows.
 //!
+//! TARGET: installer integration test; nextest class: nextest-fast (default profile runs it)
+//!
 //! These scenarios test the --skip-deps, --no-update, and --skip-wrapper flags
 //! added to support standalone installation without a pre-cloned repository.
 

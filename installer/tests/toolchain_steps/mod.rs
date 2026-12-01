@@ -1,7 +1,7 @@
 //! Step definitions for toolchain behavioural tests.
 //!
 //! These step implementations are used by the scenarios in
-//! `behaviour_toolchain.rs` via rstest-bdd macros.
+//! `slow_toolchain.rs` via rstest-bdd macros.
 
 mod scenario_setup;
 

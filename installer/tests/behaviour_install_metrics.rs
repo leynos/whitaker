@@ -1,4 +1,6 @@
 //! Behaviour tests for installer metrics recording.
+//!
+//! TARGET: installer integration test; nextest class: nextest-fast (default profile runs it)
 
 use std::{path::PathBuf, time::Duration};
 

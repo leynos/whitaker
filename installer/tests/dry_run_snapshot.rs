@@ -1,4 +1,6 @@
 //! Regression snapshot for the legacy installer's dry-run output.
+//!
+//! TARGET: installer integration test; nextest class: nextest-fast (default profile runs it)
 
 use std::{error::Error, io, path::Path, process::Command};
 

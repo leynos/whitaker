@@ -1,4 +1,6 @@
 //! Behaviour tests for dependency-binary installation and provenance output.
+//!
+//! TARGET: installer integration test; nextest class: nextest-fast (default profile runs it)
 
 use std::path::{Path, PathBuf};
 

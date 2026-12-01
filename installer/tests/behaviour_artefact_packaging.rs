@@ -1,5 +1,7 @@
 //! Behaviour-driven tests for artefact packaging.
 //!
+//! TARGET: installer integration test; nextest class: nextest-fast (default profile runs it)
+//!
 //! These scenarios validate the packaging pipeline defined in the
 //! `artefact::packaging` module against ADR-001 rules. Tests use the
 //! rstest-bdd v0.5.0 mutable world pattern with fallible steps.

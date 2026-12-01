@@ -1,5 +1,7 @@
 //! Property test of the bootstrap lock protocol through the real binary.
 //!
+//! TARGET: installer integration test; nextest class: nextest-fast (default profile runs it)
+//!
 //! Each case is a short schedule of rounds. A round optionally perturbs the
 //! driver slot, then launches several concurrent `whitaker-installer run`
 //! processes against the stub `cargo`, and compares what happened with a
