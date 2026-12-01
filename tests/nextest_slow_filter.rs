@@ -1,11 +1,13 @@
 //! Guards the installer test classifier that keeps slow integration tests out
 //! of the default nextest profile.
 //!
-//! `.config/nextest.toml` excludes slow binaries with one regex clause,
-//! `binary(/^slow_/)`, so a slow installer test is excluded by naming its file
-//! `slow_<name>.rs`; no list in the configuration has to change. What makes
-//! that safe across edits is a declaration in the source itself, because a
-//! rename or a split is exactly the edit a name-based filter cannot observe.
+//! `.config/nextest.toml` excludes slow binaries with one clause scoped to the
+//! installer package, `package(whitaker-installer) & binary(/^slow_/)`, so a
+//! slow installer test is excluded by naming its file `slow_<name>.rs`; no
+//! list in the configuration has to change, and an unrelated workspace target
+//! named `slow_*` stays eligible. What makes that safe across edits is a
+//! declaration in the source itself, because a rename or a split is exactly
+//! the edit a name-based filter cannot observe.
 //!
 //! The convention has two halves, both enforced here:
 //!
@@ -37,7 +39,12 @@ use cap_std::{ambient_authority, fs_utf8::Dir};
 use self::{
     classifier::{convention_violations, precedence_violation},
     discovery::{TestTarget, cargo_test_targets, discover_test_targets},
-    manifest::{declared_test_targets, declared_test_targets_from},
+    manifest::{
+        declared_test_targets_from,
+        disables_test_auto_discovery,
+        package_name,
+        read_manifest,
+    },
     markers::{
         Classification,
         EXPECTED_TEST_TARGETS,
@@ -106,24 +113,37 @@ fn every_installer_test_declares_its_classification_and_matches_its_prefix() {
     );
 }
 
-/// The explicit `[[test]]` entries the installer manifest declares.
+/// The installer manifest must leave test discovery to Cargo's layout scan.
 ///
-/// Cargo discovers a target from the layout, but a manifest entry can name any
-/// path, so it is the one way a target can bypass a directory scan. None exist
-/// today; requiring the empty set keeps a new entry a review event rather than
-/// a silent bypass.
+/// Cargo discovers a target from the layout, but a `[[test]]` entry can name
+/// any path and `[package] autotests = false` turns the layout scan off. Either
+/// one lets the effective target set differ from the pinned inventory without
+/// a check noticing. None apply today; requiring that state keeps a new entry
+/// or a disabled scan a review event rather than a silent bypass.
 #[test]
-fn the_installer_manifest_declares_no_explicit_test_targets() {
+fn the_installer_manifest_leaves_test_discovery_to_the_layout() {
     let root_path = repository_root();
     let root = open_repository(&root_path).expect("the repository root must open");
 
-    let declared = declared_test_targets(&root, INSTALLER_ROOT)
-        .expect("the installer manifest must be readable");
+    let manifest =
+        read_manifest(&root, INSTALLER_ROOT).expect("the installer manifest must be readable");
+    assert_eq!(
+        package_name(&manifest).as_deref(),
+        Some("whitaker-installer"),
+        "the package clause in REQUIRED_DEFAULT_FILTER names `whitaker-installer`; a renamed \
+         installer package would leave the slow-test exclusion pointing at nothing"
+    );
+    let declared = declared_test_targets_from(&manifest);
     assert!(
         declared.is_empty(),
         "the installer manifest declares explicit test targets {declared:?}; a [[test]] entry can \
-         name any path and would bypass the discovery scan, so add it to the classifier's pinned \
-         set instead"
+         name any path and would bypass the discovery scan, so remove the entry and rely on \
+         Cargo's auto-discovered targets pinned in EXPECTED_TEST_TARGETS"
+    );
+    assert!(
+        !disables_test_auto_discovery(&manifest),
+        "the installer manifest sets `[package] autotests = false`, so Cargo's scan no longer \
+         matches the pinned inventory; remove the setting"
     );
 }
 
@@ -215,6 +235,34 @@ fn a_filter_without_the_anchored_prefix_clause_is_reported() {
     assert!(
         violation.contains("default profile filter"),
         "the failure must identify the filter; got {violation:?}"
+    );
+}
+
+/// A workspace-wide prefix clause would skip an unrelated target by name.
+#[test]
+fn an_unscoped_prefix_filter_is_reported() {
+    let violations = convention_violations(&[], "not (binary(/^slow_/) | kind(example))");
+    let violation = single_violation(&violations, "an unscoped filter must be reported");
+    assert!(
+        violation.contains("default profile filter"),
+        "the failure must identify the filter; got {violation:?}"
+    );
+}
+
+/// `[package] autotests = false` is rejected; an omitted setting is accepted.
+#[test]
+fn autotests_false_is_reported_and_an_omitted_setting_is_accepted() {
+    let disabled: toml::Value =
+        toml::from_str("[package]\nname = \"p\"\nautotests = false\n").expect("sample manifest");
+    let omitted: toml::Value =
+        toml::from_str("[package]\nname = \"p\"\n").expect("sample manifest");
+    assert!(
+        disables_test_auto_discovery(&disabled),
+        "autotests = false must be rejected because Cargo's layout scan no longer runs"
+    );
+    assert!(
+        !disables_test_auto_discovery(&omitted),
+        "an omitted autotests setting must be accepted"
     );
 }
 

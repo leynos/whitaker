@@ -8,20 +8,13 @@
 
 use cap_std::fs_utf8::Dir;
 
-/// Return the names of the `[[test]]` targets `package_root/Cargo.toml` declares.
-///
-/// An empty list is the expected state: the installer relies on auto-discovery,
-/// so an explicit entry is a new bypass to review. The names are returned
-/// sorted so the failure message is stable.
-pub(crate) fn declared_test_targets(root: &Dir, package_root: &str) -> Result<Vec<String>, String> {
-    let manifest_path = format!("{package_root}/Cargo.toml");
-    let text = root
-        .read_to_string(&manifest_path)
-        .map_err(|error| format!("cannot read {manifest_path}: {error}"))?;
-    let manifest: toml::Value = toml::from_str(&text)
-        .map_err(|error| format!("{manifest_path} is not valid TOML: {error}"))?;
-
-    Ok(declared_test_targets_from(&manifest))
+/// Return the package name an already-parsed manifest declares.
+pub(crate) fn package_name(manifest: &toml::Value) -> Option<String> {
+    manifest
+        .get("package")
+        .and_then(|package| package.get("name"))
+        .and_then(toml::Value::as_str)
+        .map(str::to_owned)
 }
 
 /// Return the names an already-parsed manifest declares, sorted.
@@ -46,4 +39,29 @@ pub(crate) fn declared_test_targets_from(manifest: &toml::Value) -> Vec<String> 
         .collect();
     names.sort();
     names
+}
+
+/// Return whether the manifest disables test auto-discovery.
+///
+/// `[package] autotests = false` turns off the `tests` directory scan, so the
+/// explicit `[[test]]` reader and the discovered inventory would both be
+/// incomplete while every check still passed. Cargo treats the flag as
+/// `Some(false)` meaning disabled and anything else as enabled; the returned
+/// `true` here means "auto-discovery is disabled", which the guard treats as a
+/// bypass to report.
+pub(crate) fn disables_test_auto_discovery(manifest: &toml::Value) -> bool {
+    manifest
+        .get("package")
+        .and_then(|package| package.get("autotests"))
+        .and_then(toml::Value::as_bool)
+        == Some(false)
+}
+
+/// Read `package_root/Cargo.toml` and return its parsed manifest.
+pub(crate) fn read_manifest(root: &Dir, package_root: &str) -> Result<toml::Value, String> {
+    let manifest_path = format!("{package_root}/Cargo.toml");
+    let text = root
+        .read_to_string(&manifest_path)
+        .map_err(|error| format!("cannot read {manifest_path}: {error}"))?;
+    toml::from_str(&text).map_err(|error| format!("{manifest_path} is not valid TOML: {error}"))
 }

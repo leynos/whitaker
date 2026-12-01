@@ -269,7 +269,8 @@ Whitaker Dylint suite over every workspace member (install via
     flags; the driver tests add the `prefer-dynamic` pair. The
     `test-root-lib` and `test-nextest-filter` guards set only `-D warnings`.
     The default nextest profile excludes installer integration-test binaries
-    whose names carry the `slow_` prefix (`binary(/^slow_/)` in
+    whose names carry the `slow_` prefix within the installer package
+    (`package(whitaker-installer) & binary(/^slow_/)` in
     `.config/nextest.toml`). Every installer test target declares its class in
     its module documentation: `nextest-slow` with a `slow_`-prefixed file, or
     `nextest-fast` otherwise. `tests/nextest_slow_filter.rs` rejects an

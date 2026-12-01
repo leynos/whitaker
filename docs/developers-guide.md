@@ -688,10 +688,11 @@ been taken on it, and the review is deferred to 1 April 2027.
 
 By default, `make test` excludes slow installer integration tests via a nextest
 default-filter defined in `.config/nextest.toml`. The filter matches the
-`slow_` binary-name prefix (`binary(/^slow_/)`) instead of naming each binary,
-so `slow_toolchain` and `slow_cli` are excluded. These tests perform real
-`rustup` installs and `cargo` builds, so they can take upwards of fifteen
-minutes.
+`slow_` binary-name prefix within the installer package
+(`package(whitaker-installer) & binary(/^slow_/)`) instead of naming each
+binary, so `slow_toolchain` and `slow_cli` are excluded without affecting an
+unrelated target elsewhere in the workspace. These tests perform real `rustup`
+installs and `cargo` builds, so they can take upwards of fifteen minutes.
 
 Every installer integration test declares its class in its module
 documentation, matching its binary name. A slow test is named `slow_<name>.rs`

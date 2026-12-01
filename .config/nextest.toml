@@ -7,7 +7,7 @@
 # Dylint fixture examples are executed by their UI harnesses. `--all-targets`
 # would otherwise make Nextest discover and spawn them redundantly, racing the
 # harnesses that rebuild the same binaries.
-default-filter = "not (binary(/^slow_/) | kind(example))"
+default-filter = "not ((package(whitaker-installer) & binary(/^slow_/)) | kind(example))"
 # Nothing else bounds a single test here. The overrides below raise this for
 # the harnesses that legitimately need longer; without a base value, a test
 # that hangs is reported slow for ever and only the job timer ends it, which
