@@ -185,13 +185,14 @@ impl<L: Ord + Copy> StmtIo<L> {
 ```
 
 `defs` holds the locals the statement introduces, `kills` the free locals it
-overwrites whole without reading, `uses` the free locals it reads, and `muts`
-the free locals it modifies in place, tagged with `CompoundAssign`,
-`ProjectionWrite`, `MutBorrow`, or `MethodReceiver`. `muts ⊆ uses` holds by
-construction. Guards are a bitset of `GuardKind` values: `Branch`, `Loop`,
-`EscapingExit`, `Diverging`, `Await`, `Closure`, `AsyncBlock`, `LetElse`,
-`MacroGenerated`, and `ExternalMacroGenerated`. `BTreeSet` and `BTreeMap` keep
-iteration order stable for deterministic diagnostics and UI outputs.
+overwrites whole (an overwrite may also read the local), `uses` the free locals
+it reads, and `muts` the free locals it modifies in place, tagged with
+`CompoundAssign`, `ProjectionWrite`, `MutBorrow`, or `MethodReceiver`.
+`muts ⊆ uses` holds by construction. Guards are a bitset of `GuardKind` values:
+`Branch`, `Loop`, `EscapingExit`, `Diverging`, `Await`, `Closure`, `AsyncBlock`,
+`LetElse`, `MacroGenerated`, and `ExternalMacroGenerated`. `BTreeSet` and
+`BTreeMap` keep iteration order stable for deterministic diagnostics and UI
+outputs.
 
 ### Configuration example for lint B
 

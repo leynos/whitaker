@@ -5119,10 +5119,11 @@ Use it as follows:
   naming the smallest offending local so the verdict does not depend on event
   order.
 - `StmtIo` exposes `form`, `defs`, `kills`, `uses`, `muts`, and `guards`.
-  A *kill* replaces a local's whole value without reading it; a *mutation*
-  keeps part of the old value or exposes it mutably, and is tagged with
-  `MutationKind`. A `SimpleLet` fact always has exactly its binding in `defs`,
-  because `ExtraDefinition` rejects anything else.
+  A *kill* replaces a local's whole value; it may also read that local, as
+  `x = x + 1;` does. A *mutation* keeps part of the old value or exposes it
+  mutably, and is tagged with `MutationKind`. A `SimpleLet` fact always has
+  exactly its binding in `defs`, because `ExtraDefinition` rejects anything
+  else.
 - `ParagraphIo::from(&stmt)` lifts one fact; `followed_by` composes two
   paragraphs; `preceded_by` prepends one statement; `summarize` folds a
   sequence from the left. `external_overwrites` reports kills that the

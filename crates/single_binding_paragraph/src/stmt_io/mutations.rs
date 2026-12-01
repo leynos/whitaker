@@ -25,7 +25,7 @@ const LINT_NAME: &str = "single_binding_paragraph";
 /// What one mutation event does to a local.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MutationEffect {
-    /// The whole value is replaced without reading it.
+    /// The whole value is replaced; the statement may also read it.
     Kill,
     /// Part of the value survives, or it is exposed mutably.
     Modify(MutationKind),

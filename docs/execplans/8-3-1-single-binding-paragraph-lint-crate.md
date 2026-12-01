@@ -34,12 +34,13 @@ After this change:
    for Lint A.
 2. A compiler-free, generic statement I/O model lives in
    `whitaker_common::paragraph`. It records, per statement, the `defs` (locals
-   the statement binds), `kills` (free locals the statement overwrites whole
-   without reading), `uses` (free locals the statement reads), `muts` (free
-   locals the statement modifies in place, each tagged with how), and a set of
-   *guards* (reasons the statement may not be moved into a helper). It also
-   defines how statement facts compose over a contiguous range of statements
-   (the *paragraph algebra*), which 8.3.2's slicer and 8.4.2's Lint C rely on.
+   the statement binds), `kills` (free locals the statement overwrites whole;
+   such an overwrite may also read the local, as `x = x + 1;` does), `uses`
+   (free locals the statement reads), `muts` (free locals the statement
+   modifies in place, each tagged with how), and a set of *guards* (reasons the
+   statement may not be moved into a helper). It also defines how statement
+   facts compose over a contiguous range of statements (the *paragraph
+   algebra*), which 8.3.2's slicer and 8.4.2's Lint C rely on.
 3. A thin High-level Intermediate Representation (HIR) adapter inside the lint
    crate lowers each user-written `rustc_hir::Block` into that model, using
    rustc's `ExprUseVisitor` for mutation facts.
@@ -688,8 +689,8 @@ Terms used in this plan:
 - *Paragraph*: a contiguous range of statements in one block.
 - *Free local*: a local referenced by a statement whose binding is outside
   that statement.
-- *Kill*: an assignment that replaces a local's whole value without reading
-  it.
+- *Kill*: an assignment that replaces a local's whole value. It may also
+  read that local, as `x = x + 1;` does, so a kill and a read can coexist.
 - *Modification*: a write that keeps part of the old value or exposes it
   through a mutable reference.
 - *Guard*: a reason recorded on a statement that may make it unsafe or

@@ -102,7 +102,7 @@ impl FromIterator<MutationKind> for MutationKinds {
 /// The I/O facts and guards of one statement.
 ///
 /// `defs` holds the locals the statement introduces, `kills` the free locals
-/// it overwrites whole without reading, `uses` the free locals it reads, and
+/// it overwrites whole (which may also read it), `uses` the free locals it reads, and
 /// `muts` the free locals it modifies in place. [`StmtIo::muts`] is always a
 /// subset of [`StmtIo::uses`], because a modification keeps part of the old
 /// value.
@@ -125,7 +125,9 @@ impl<L: Ord + Copy> StmtIo<L> {
     #[must_use]
     pub const fn defs(&self) -> &BTreeSet<L> { &self.defs }
 
-    /// Returns the free locals the statement overwrites whole without reading.
+    /// Returns the free locals the statement overwrites whole.
+    ///
+    /// A whole-value overwrite may also read the local, as `x = x + 1;` does.
     #[must_use]
     pub const fn kills(&self) -> &BTreeSet<L> { &self.kills }
 
@@ -253,7 +255,7 @@ impl<L: Ord + Copy> StmtIoBuilder<L> {
     /// Records a local the statement reads.
     pub fn read(&mut self, local: L) { self.uses.insert(local); }
 
-    /// Records a local the statement overwrites whole without reading.
+    /// Records a local the statement overwrites whole; it may also read it.
     pub fn kill(&mut self, local: L) { self.kills.insert(local); }
 
     /// Records a local the statement modifies in place, which is also a read.
