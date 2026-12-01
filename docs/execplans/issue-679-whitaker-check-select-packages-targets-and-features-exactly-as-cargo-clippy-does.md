@@ -233,8 +233,8 @@ four remaining findings, all repaired:
   accepted `bench = false` overstatement.
 
 Sixth review round (2026-11-30): CodeRabbit's full review on the ready PR
-reported 10 inline findings. Nine were verified against the pinned Cargo or
-the code and produced changes:
+reported 10 inline findings. Nine were verified against the pinned Cargo or the
+code and produced changes:
 
 - `**/` in a package glob matches zero components, so `**/member_*` excludes
   every `member_*`; a selector with an inner separator matches no bare name.
