@@ -3098,6 +3098,21 @@ implementation itself. The repository therefore keeps the Verus proof honest:
 it mirrors the real branch order and `checked_mul` overflow behaviour, while
 Kani calls the actual constructor and checks its runtime behaviour directly.
 
+The async-trait family proofs follow the same discipline. The closure kernel in
+`common/src/async_trait_hygiene/closure.rs` is modelled by
+`verus/async_trait_family_closure.rs`, which proves that the worklist returns
+the least closed superset of the dyn-used traits for every finite graph, and by
+`verus/async_trait_family_closure_witness.rs`, which supplies the concrete
+witness and refutes two seeded faults. `verus/async_trait_family_restrict.rs`
+proves that keeping only local nodes loses nothing for local nodes, and its
+counterexample shows the no-foreign-to-local-edge premise is necessary. Because
+the workspace denies `indexing_slicing`, the kernel reads through `.get()` and
+can never be textually identical to the model, so
+`scripts/check-verus-async-trait-mirror.sh` fingerprints the kernel between its
+`verus-mirror` markers and fails when it changes without the recorded digest
+being revisited. An exhaustive small-scope test and a property test compare the
+real kernel with an independent fixpoint oracle.
+
 For the current clone-detector constructors, the split is:
 
 - Verus proves the `LshConfig::new` constructor model rejects zero bands,
@@ -4642,6 +4657,77 @@ Unit coverage for both rules lives in
 `crates/function_attrs_follow_docs/src/tests/order_detection.rs`
 (`parsed_attribute_span_recovers_whitelisted_kinds` and
 `attribute_within_item_span_boundaries`).
+
+## Shared async-trait hygiene helpers
+
+The async-trait architecture hygiene lints all query one shared analysis of
+async interface families, split across the same two layers as the span-recovery
+helpers. ADR 0025 records the representation decisions.
+
+### Model layer — `whitaker_common::async_trait_hygiene`
+
+The model is generic over its key type `K` and site type `S`, so unit tests use
+plain integers while lint crates use compiler types. It reads no compiler
+state: an extractor supplies facts and the model derives everything else.
+
+The following table lists the model symbols that lint crates consume.
+
+| Symbol                                                                                                                                                                                                                               | Description                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AsyncTraitFamilyFacts<K, S>`                                                                                                                                                                                                        | The fact set a caller fills in. Command methods are `add_trait`, `add_dyn_use`, `add_supertrait`, `add_boxed_future_alias`, `add_method_shape`, and `add_impl`.                                                                                                                                                                           |
+| `AsyncTraitFamilyIndex<K, S>`                                                                                                                                                                                                        | The sealed index. Queries return borrowed data in ascending key order: `traits`, `dyn_uses`, `dyn_use_sites`, `supertraits_of`, `is_dyn_required`, `dyn_required`, `boxed_future_alias`, `method_shapes_of`, `impls`, `impl_info`, `impls_of`, `native_sibling_of`, `native_of`, `adapters_of`, `impl_counts`, `anomalies`, and `policy`. |
+| `FamilyNamingPolicy`                                                                                                                                                                                                                 | The suite-level naming policy: the native-sibling prefix and whether siblings may cross modules.                                                                                                                                                                                                                                          |
+| `FamilyIndexError<K>`                                                                                                                                                                                                                | A caller defect: a duplicate key, a key recorded under two item kinds, or a reference to an unrecorded key.                                                                                                                                                                                                                               |
+| `TraitInfo`, `ImplInfo`, `AsyncMethodShape`, `BoxedFutureAliasInfo`, `MethodKey`, `MethodDispatch`, `ReturnShape`, `AliasRef`, `SelfTyKind`, `SendBound`, `LifetimeBound`, `ImplCounts`, `SiblingMatch`, `FamilyAnomaly`, `FactKind` | The fact and result value types. Structs have private fields, constructors, and accessors.                                                                                                                                                                                                                                                |
+
+### Adapter layer — `whitaker_lint_core` (feature `dylint-driver`)
+
+`whitaker_lint_core::async_trait_hygiene` supplies the compiler-bound
+instantiation and nothing else. It does not traverse HIR; item spans come from
+`tcx.def_span`.
+
+| Symbol                     | Description                                                                                                                          |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `LocalItemKey`             | A `#[derive(Ord)]` newtype over `rustc_span::def_id::DefIndex`, with `from_local_def_id`, `local_def_id`, `def_id`, and `def_index`. |
+| `HirAsyncTraitFamilyFacts` | `AsyncTraitFamilyFacts<LocalItemKey, Span>`.                                                                                         |
+| `HirAsyncTraitFamilyIndex` | `AsyncTraitFamilyIndex<LocalItemKey, Span>`.                                                                                         |
+
+`DefId` and `LocalDefId` deliberately do not implement `Ord`, so keys wrap the
+index rather than the id.
+
+### Re-use policy
+
+Build the index at most once per crate per lint pass, then query it. It is
+never mutated after construction and never persists beyond the pass.
+
+- New derived fields belong inside `AsyncTraitFamilyFacts::build_with`, so the
+  representation invariants keep holding by construction.
+- A new fact needs validation for its references, a defect case in
+  `common/src/async_trait_hygiene/tests/build_cases.rs`, and a read-back check
+  in `build_props.rs`.
+- A lint that receives `Err` must treat it as a Whitaker defect: log it at debug
+  level, emit no diagnostics, and never panic.
+- The naming policy is suite-level. A per-lint configuration table may filter
+  results but must not change the policy.
+
+### Consuming the index in a lint
+
+```rust
+use whitaker_lint_core::{HirAsyncTraitFamilyFacts, LocalItemKey};
+
+let mut facts = HirAsyncTraitFamilyFacts::new();
+// Populate from HIR in roadmap item 10.1.2.
+let index = match facts.build() {
+    Ok(index) => index,
+    Err(error) => {
+        log::debug!("family index build failed: {error}");
+        return;
+    }
+};
+if index.is_dyn_required(&key) {
+    // Report the finding.
+}
+```
 
 ## Writing an early pass
 

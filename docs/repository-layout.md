@@ -51,9 +51,9 @@ formal verification helpers.
 
 The `common/` crate holds reusable building blocks that would otherwise be
 duplicated across lint crates. Its `src/` tree contains shared diagnostics,
-complexity metrics, decomposition advice, internationalization helpers, and
-test-support utilities. Its `tests/` tree contains behaviour-driven coverage
-for those shared building blocks.
+complexity metrics, decomposition advice, async-trait family analysis,
+internationalization helpers, and test-support utilities. Its `tests/` tree
+contains behaviour-driven coverage for those shared building blocks.
 
 ### `crates/`
 
