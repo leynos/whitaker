@@ -519,17 +519,30 @@ the kernel on the witness graph `0 -> 1 -> 2` with isolated node `3` and roots
 | Queues roots, marks but does not queue successors | `{0, 1}`       |
 | Seeds `visited` as all-true                       | `{0, 1, 2, 3}` |
 
-Every mutant omits node `2`, which is what `lemma_chain_refutes_roots_only`
-refutes; the all-true seed also includes node `3`, which
-`lemma_chain_refutes_mark_all` refutes. The M-MIRROR negative control was run
-too: editing one character inside the kernel's markers made
-`scripts/check-verus-async-trait-mirror.sh` fail with a message naming both
-files, and reverting restored the pass.
+The two queueing mutants omit node `2`, which is what
+`lemma_chain_refutes_roots_only` refutes. The all-true seed includes node `2`
+but also includes the isolated node `3`, which `lemma_chain_refutes_mark_all`
+refutes. The M-MIRROR negative control was run too: editing one character
+inside the kernel's markers made `scripts/check-verus-async-trait-mirror.sh`
+fail with a message naming both files, and reverting restored the pass.
 
 The proof assessment's remaining caveat is recorded rather than repaired: a
 model proof, a matching digest, and oracle tests do not together constitute a
 refinement proof of the production kernel. That limit is stated in the proof
 files and in the developers' guide.
+
+Kernel-and-model comparison (EP-M3 acceptance). The kernel in
+`common/src/async_trait_hygiene/closure.rs` and the Verus `reachable_from` have
+the same control flow: mark the roots and queue the newly visited ones, then
+pop a node, read its successors, and mark and queue each newly visited
+successor. The three differences are deliberate and documented in both files:
+the kernel reads through `.get()` and `map_or(&[][..], Vec::as_slice)` where
+the model indexes, because the workspace denies `indexing_slicing`; the kernel
+skips out-of-range roots and successors while the model requires them in
+bounds; and the kernel collapses its two helpers into `enqueue_unvisited` and
+`mark_visited`, which the model mirrors function for function. The
+`verus-mirror` block covers all three helpers, so the digest covers the whole
+kernel rather than the outer function alone.
 
 ## Context and orientation
 
