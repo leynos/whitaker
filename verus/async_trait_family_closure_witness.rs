@@ -76,9 +76,9 @@ proof fn lemma_singleton_contains(v: usize)
 /// The first two conjuncts show that `{0, 1, 2}` qualifies. The third shows
 /// that every closed superset of the roots contains `1` and `2`, so the
 /// closure cannot be smaller; the last shows that `3` is not forced, so it
-/// cannot be larger. Together with the uniqueness lemma in
-/// `async_trait_family_closure.rs`, which turns the characterization into a
-/// single set, this pins the kernel's answer on the witness graph.
+/// cannot be larger. Together with `lemma_least_closed_unique` below, which
+/// turns the characterization into a single set, this pins the kernel's answer
+/// on the witness graph.
 proof fn lemma_chain_closed_and_isolated(adj: Seq<Vec<usize>>, roots: Seq<usize>, s: Set<int>)
     requires
         is_chain_graph(adj, roots),

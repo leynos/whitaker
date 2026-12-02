@@ -42,6 +42,26 @@ pub(crate) enum Fact {
     Impl(u32, u32, u32),
 }
 
+/// Returns the return shape the generator records for a foreign-alias method.
+pub(crate) fn foreign_alias_shape() -> ReturnShape<u32> {
+    ReturnShape::BoxedFutureAlias {
+        alias: AliasRef::Foreign {
+            def_path: "futures::future::BoxFuture".to_owned(),
+        },
+        send: SendBound::Send,
+        lifetime: LifetimeBound::Absent,
+    }
+}
+
+/// Returns the return shape the generator records for a local-alias method.
+pub(crate) fn local_alias_shape(alias_key: u32) -> ReturnShape<u32> {
+    ReturnShape::BoxedFutureAlias {
+        alias: AliasRef::Local(alias_key),
+        send: SendBound::Send,
+        lifetime: LifetimeBound::Absent,
+    }
+}
+
 /// Builds an index from a fact sequence in the order given.
 fn build_from(facts: &[Fact]) -> Result<AsyncTraitFamilyIndex<u32, u32>, FamilyIndexError<u32>> {
     let mut builder: AsyncTraitFamilyFacts<u32, u32> = AsyncTraitFamilyFacts::new();
@@ -63,11 +83,7 @@ fn build_from(facts: &[Fact]) -> Result<AsyncTraitFamilyIndex<u32, u32>, FamilyI
                 MethodKey::new(trait_key, method_key),
                 AsyncMethodShape::new(
                     "run",
-                    ReturnShape::BoxedFutureAlias {
-                        alias: AliasRef::Local(alias_key),
-                        send: SendBound::Send,
-                        lifetime: LifetimeBound::Absent,
-                    },
+                    local_alias_shape(alias_key),
                     method_key,
                     MethodDispatch::new(true, 1, false),
                 ),
@@ -222,6 +238,23 @@ proptest! {
         prop_assert!(permuted.len() >= 2);
         prop_assert!(build_from(&facts).is_err());
         prop_assert_eq!(build_from(&facts), build_from(&permuted));
+    }
+
+    /// A conflicting duplicate alone reports the same error in both orders.
+    #[test]
+    fn conflicting_duplicate_is_order_independent(seed in any::<u64>()) {
+        let facts = draw_facts(seed);
+        let forward = with_extra(&with_extra(&facts, Fact::Trait(0, "Tool", 0)), Fact::Trait(0, "OtherTool", 5));
+        let backward = with_extra(&with_extra(&facts, Fact::Trait(0, "OtherTool", 5)), Fact::Trait(0, "Tool", 0));
+        prop_assert_eq!(
+            build_from(&forward),
+            Err(FamilyIndexError::DuplicateKey {
+                key: 0,
+                first: FactKind::Trait,
+                second: FactKind::Trait,
+            })
+        );
+        prop_assert_eq!(build_from(&forward), build_from(&backward));
     }
 
     /// With two defects the least key wins, whatever order they arrived in.

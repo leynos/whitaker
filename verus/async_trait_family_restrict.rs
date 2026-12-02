@@ -323,8 +323,8 @@ proof fn lemma_example_premises()
 /// fails.
 ///
 /// With the foreign edge `2 -> 1`, the full graph reaches `1` from the root
-/// `2`, while the restricted graph has no roots and no edges, so `1` is not
-/// reachable there.
+/// `2`. The restricted graph keeps only the local edge `0 -> 1` and drops the
+/// root, so with no roots at all `1` is not reachable there.
 proof fn lemma_foreign_entry_breaks_restriction()
     ensures
         reachable(example_adj_entry(), seq![2usize], 1int),
