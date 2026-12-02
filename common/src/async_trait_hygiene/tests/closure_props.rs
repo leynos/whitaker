@@ -13,36 +13,28 @@ use rstest::rstest;
 use super::support::closure_oracle_fn;
 use crate::async_trait_hygiene::closure::reachable_from;
 
-/// Builds a graph from per-node successor lists drawn out of `0..node_count`.
+/// Builds a graph from per-node successor lists drawn out of `0..=node_count`.
 ///
-/// One entry beyond the node count is kept in range so the property still
-/// covers out-of-range successors.
+/// Values are clamped rather than reduced, so the property still reaches
+/// multi-node paths, self-loops, and the one out-of-range entry `node_count`.
 fn draw_graph(
     node_count: usize,
     successors: &[Vec<usize>],
     drawn_roots: &[usize],
 ) -> (Vec<Vec<usize>>, Vec<usize>) {
-    let bound = u32::try_from(node_count + 1).expect("a small graph");
-    let reduce = |raw: usize| {
-        let drawn = u32::try_from(raw).expect("a small drawn value");
-        usize::try_from(reduce_below(drawn, bound)).expect("a reduced value")
-    };
+    let clamp = |raw: usize| raw.min(node_count);
     let adjacency = (0..node_count)
         .map(|node| {
             successors
                 .get(node)
-                .map(|drawn| drawn.iter().map(|raw| reduce(*raw)).collect::<Vec<usize>>())
+                .map(|drawn| drawn.iter().map(|raw| clamp(*raw)).collect())
                 .unwrap_or_default()
         })
         .collect();
-    let roots = drawn_roots.iter().map(|raw| reduce(*raw)).collect();
-    (adjacency, roots)
-}
-
-/// Reduces `value` below `bound` without division.
-fn reduce_below(value: u32, bound: u32) -> u32 {
-    let scaled = u128::from(value) * u128::from(bound);
-    u32::try_from(scaled >> 32).expect("a reduced value fits in u32")
+    (
+        adjacency,
+        drawn_roots.iter().map(|raw| clamp(*raw)).collect(),
+    )
 }
 
 proptest! {
@@ -78,13 +70,11 @@ proptest! {
             }
             if let Some(out) = adjacency.get(node) {
                 for successor in out {
-                    prop_assert_eq!(
-                        visited.get(*successor),
-                        Some(&true),
-                        "edge {}->{} leaves the set",
-                        node,
-                        successor
-                    );
+                    // The kernel skips out-of-range successors, so only the
+                    // in-range ones must have been visited.
+                    if let Some(flag) = visited.get(*successor) {
+                        prop_assert!(*flag, "edge {}->{} leaves the set", node, successor);
+                    }
                 }
             }
         }

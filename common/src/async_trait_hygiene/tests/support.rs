@@ -25,8 +25,9 @@ pub(crate) fn draw(state: &mut u64, bound: u32) -> u32 {
     *state = state
         .wrapping_mul(6_364_136_223_846_793_005)
         .wrapping_add(1);
-    let scaled = u128::from(*state >> 33) * u128::from(bound);
-    u32::try_from(scaled >> 32).expect("a reduced draw fits in u32")
+    let uniform = u32::try_from(*state >> 32).expect("the top 32 bits fit in u32");
+    u32::try_from((u128::from(uniform) * u128::from(bound)) >> 32)
+        .expect("a reduced draw fits in u32")
 }
 
 /// Computes reachability as a set fixpoint, independent of the kernel.

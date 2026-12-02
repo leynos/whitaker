@@ -1,28 +1,24 @@
 //! Verus model for the async-trait family dyn-required closure.
 //!
 //! `dyn_required` is the least set of local traits that contains every trait
-//! used behind `dyn` and is closed under supertrait edges. The production
-//! kernel in `common/src/async_trait_hygiene/closure.rs` computes that set with
-//! a worklist over dense indices. This file proves, for every finite directed
-//! graph, that the worklist returns exactly that set, characterized as the
-//! least closed superset of the roots: it contains every root, it is closed
-//! under edges, and it is a subset of every set with those two properties. For
-//! a finite graph exactly one set has those properties, the reachable nodes, so
-//! this is the property the design (§5.2.2) states as `dyn_required = dyn_used
-//! ∪ supertraits_transitive(dyn_used)`.
+//! used behind `dyn` and is closed under supertrait edges. The kernel in
+//! `common/src/async_trait_hygiene/closure.rs` computes that set with a
+//! worklist over dense indices. This file proves, for every finite graph, that
+//! the worklist returns the least closed superset of the roots: it contains
+//! every root, it is closed under edges, and it is a subset of every set with
+//! those two properties. For a finite graph exactly one set has them, the
+//! reachable nodes, which is design §5.2.2's `dyn_required = dyn_used ∪
+//! supertraits_transitive(dyn_used)`.
 //!
-//! The file models the kernel's algorithm; it does not verify the kernel's
-//! text. The kernel reads through `.get()` because the workspace denies
-//! `indexing_slicing`, so the two cannot be textually identical.
-//! `scripts/check-verus-async-trait-mirror.sh` fingerprints the kernel between
-//! its `verus-mirror` markers and compares the digest with
-//! `production-kernel-sha256` below. `T-KERNEL-EXHAUSTIVE` and
-//! `P-KERNEL-ORACLE` compare the real kernel with independent oracles.
-//! `verus/async_trait_family_closure_witness.rs` supplies the concrete witness
-//! that the characterization is satisfiable and pins the witness graph, and
-//! this file's `lemma_least_closed_unique` shows it pins a single set.
+//! The model is handwritten: the kernel reads through `.get()` because the
+//! workspace denies `indexing_slicing`, so the two cannot be textually
+//! identical. `scripts/check-verus-async-trait-mirror.sh` fingerprints the
+//! kernel between its `verus-mirror` markers and fails when it changes without
+//! the recorded digest. `verus/async_trait_family_closure_witness.rs` supplies
+//! the concrete witness and the seeded-fault refutations; the exhaustive and
+//! property tests compare the real kernel with an independent oracle.
 //!
-//! Not covered: the key-to-index mapping, edge and root deduplication,
+//! Not covered: the key-to-index mapping, deduplication of edges and roots,
 //! out-of-range successors (the kernel skips them; this model requires them in
 //! bounds), and HIR extraction (roadmap item 10.1.2).
 
@@ -74,25 +70,16 @@ pub open spec fn in_bounds(adj: Seq<Vec<usize>>, roots: Seq<usize>) -> bool {
 }
 
 /// Every visited node lies in every closed superset of the roots.
-pub open spec fn visited_in_closed(
-    adj: Seq<Vec<usize>>,
-    roots: Seq<usize>,
-    visited: Seq<bool>,
-) -> bool {
+pub open spec fn visited_in_closed(adj: Seq<Vec<usize>>, roots: Seq<usize>, visited: Seq<bool>) -> bool {
     forall|t: Set<int>| contains_roots(roots, t) && closed(adj, t) ==> forall|y: int|
         0 <= y < visited.len() && visited[y] ==> t.contains(y)
 }
 
 /// Expanded nodes are visited, and so are their successors except `excluded`.
 ///
-/// The kernel marks a node expanded when it pops it and visits that node's
-/// successors next, so it excludes the node in flight from the second half.
-pub open spec fn expanded_ok(
-    adj: Seq<Vec<usize>>,
-    visited: Seq<bool>,
-    expanded: Seq<bool>,
-    excluded: int,
-) -> bool {
+/// The kernel marks a node expanded when it pops it, then visits that node's
+/// successors, so it excludes the node in flight from the second half.
+pub open spec fn expanded_ok(adj: Seq<Vec<usize>>, visited: Seq<bool>, expanded: Seq<bool>, excluded: int) -> bool {
     forall|j: int| 0 <= j < expanded.len() && expanded[j] ==> visited[j] && (j == excluded
         || forall|y: int| edge(adj, j, y) ==> visited[y])
 }
@@ -110,12 +97,7 @@ pub open spec fn queue_ok(visited: Seq<bool>, expanded: Seq<bool>, queue: Seq<us
 }
 
 /// The successors of `node` below `upto` are in bounds and visited.
-pub open spec fn successors_visited(
-    adj: Seq<Vec<usize>>,
-    visited: Seq<bool>,
-    node: int,
-    upto: int,
-) -> bool {
+pub open spec fn successors_visited(adj: Seq<Vec<usize>>, visited: Seq<bool>, node: int, upto: int) -> bool {
     forall|q: int| 0 <= q < upto ==> #[trigger] adj[node]@[q] < visited.len()
         && visited[adj[node]@[q] as int]
 }
@@ -129,21 +111,13 @@ pub open spec fn roots_visited(roots: Seq<usize>, visited: Seq<bool>) -> bool {
 pub open spec fn count_false_from(s: Seq<bool>, i: int) -> nat
     decreases s.len() - i
 {
-    if i >= s.len() {
-        0
-    } else {
-        (if s[i] {
-            0nat
-        } else {
-            1nat
-        }) + count_false_from(s, i + 1)
+    if i >= s.len() { 0 } else {
+        (if s[i] { 0nat } else { 1nat }) + count_false_from(s, i + 1)
     }
 }
 
 /// Counts the `false` entries of `s`.
-pub open spec fn count_false(s: Seq<bool>) -> nat {
-    count_false_from(s, 0)
-}
+pub open spec fn count_false(s: Seq<bool>) -> nat { count_false_from(s, 0) }
 
 /// L-COUNT, part one: an update strictly below `i` cannot change the count.
 proof fn lemma_count_false_from_update_above(s: Seq<bool>, j: int, i: int)
@@ -373,25 +347,41 @@ fn reachable_from(adj: &Vec<Vec<usize>>, roots: &Vec<usize>) -> (visited: Vec<bo
     visited
 }
 
-/// Executes the kernel on the witness graph and pins the result's shape.
+/// Executes the kernel on the witness graph and pins the result.
 ///
-/// `verus/async_trait_family_closure_witness.rs` proves that the least closed
-/// superset of the same graph's root is exactly `{0, 1, 2}`, and that the
-/// characterization is unique; this function shows the kernel produces that
-/// shape.
+/// The chain `0 -> 1 -> 2` forces nodes `1` and `2` into any closed superset of
+/// the root, and `{0, 1, 2}` is closed and omits the isolated node `3`, so the
+/// kernel's answer is exactly `{0, 1, 2}`.
 fn exec_witness() {
     broadcast use vstd::std_specs::vec::group_vec_axioms;
     broadcast use vstd::seq::group_seq_axioms;
     let adjacency: Vec<Vec<usize>> = vec![vec![1], vec![2], vec![], vec![]];
     let roots: Vec<usize> = vec![0];
     let visited = reachable_from(&adjacency, &roots);
-    assert(visited@.len() == 4);
     proof {
+        let reached = nodes(visited@);
+        let chain = Set::new(|i: int| i == 0 || i == 1 || i == 2);
+        assert(visited@.len() == 4);
         assert(seq_contains(roots@, 0int)) by {
             assert(roots@[0] == 0usize);
         };
+        assert(seq_contains(seq![1usize], 1int)) by {
+            assert(seq![1usize][0] == 1usize);
+        };
+        assert(seq_contains(seq![2usize], 2int)) by {
+            assert(seq![2usize][0] == 2usize);
+        };
+        assert(edge(adjacency@, 0int, 1int));
+        assert(edge(adjacency@, 1int, 2int));
+        assert(reached.contains(0int));
+        assert(reached.contains(1int));
+        assert(reached.contains(2int));
+        assert(contains_roots(roots@, chain));
+        assert(!chain.contains(3int));
+        assert(!reached.contains(3int));
     }
-    assert(nodes(visited@).contains(0int));
+    assert(visited@[2int]);
+    assert(!visited@[3int]);
 }
 
 fn main() {

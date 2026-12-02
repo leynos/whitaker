@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
     derive::{DerivedFamilies, FamilyAnomaly, SiblingMatch},
-    facts::{AsyncMethodShape, BoxedFutureAliasInfo, ImplCounts, ImplInfo, MethodKey, TraitInfo},
+    facts::{AsyncMethodShape, BoxedFutureAliasInfo, ImplCounts, ImplInfo, TraitInfo},
     policy::FamilyNamingPolicy,
 };
 
@@ -40,7 +40,7 @@ pub struct AsyncTraitFamilyIndex<K, S> {
     supertraits: BTreeMap<K, BTreeSet<K>>,
     dyn_required: BTreeSet<K>,
     boxed_future_aliases: BTreeMap<K, BoxedFutureAliasInfo>,
-    method_shapes: BTreeMap<MethodKey<K>, AsyncMethodShape<K, S>>,
+    method_shapes: BTreeMap<K, BTreeMap<K, AsyncMethodShape<K, S>>>,
     impls: BTreeMap<K, ImplInfo<K>>,
     impls_of: BTreeMap<K, BTreeSet<K>>,
     impl_counts: BTreeMap<K, ImplCounts>,
@@ -123,9 +123,9 @@ impl<K: Ord, S: Ord> AsyncTraitFamilyIndex<K, S> {
     /// Returns the recorded shapes of one trait's methods, in key order.
     pub fn method_shapes_of(&self, trait_key: &K) -> impl Iterator<Item = &AsyncMethodShape<K, S>> {
         self.method_shapes
-            .iter()
-            .filter(move |(key, _)| key.trait_key() == trait_key)
-            .map(|(_, shape)| shape)
+            .get(trait_key)
+            .into_iter()
+            .flat_map(BTreeMap::values)
     }
 
     /// Returns every recorded impl key, in ascending order.
