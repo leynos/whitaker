@@ -56,7 +56,7 @@
   installation and diagnostic workflows behind it.
 - [OrthoConfig documentation provenance](ortho-config-provenance.md) records the
   immutable upstream sources and checksums for the imported OrthoConfig guides.
-- [OrthoConfig v0.12.0 user's guide](ortho-config-users-guide-v0-12-0.md) is the
+- [OrthoConfig v0.12.0 user's guide](ortho-config-v0-12-0/users-guide.md) is the
   byte-preserved upstream guide for the current dependency release.
 - [OrthoConfig v0.12.0 migration guide](ortho-config-v0-12-0-migration-guide.md)
   is a compatibility entry point to the byte-preserved release guide, stored
@@ -106,7 +106,7 @@
   explains the repository's preferred approach to testable Rust design.
 - [Rust doctest dry guide](rust-doctest-dry-guide.md) explains how to keep
   Rust doctests accurate without unnecessary execution.
-- [OrthoConfig user's guide](ortho-config-users-guide-v0-12-0.md) explains how
+- [OrthoConfig user's guide](ortho-config-v0-12-0/users-guide.md) explains how
   to build layered command-line configuration with OrthoConfig.
 - [Complexity antipatterns and refactoring strategies](complexity-antipatterns-and-refactoring-strategies.md)
   records the complexity patterns Whitaker flags and the refactorings they are
