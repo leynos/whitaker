@@ -2976,10 +2976,21 @@ make verus                 # Run all Verus proof files
 make verus-clone-detector  # Run clone-detector Verus proofs only
 make verus-node-origin     # Run the node-origin provenance proof only
 make verus-string-literals # Run the string-literal Verus proof only
+make verus-async-trait     # Run the async-trait proofs and the kernel mirror
 make kani                  # Run all Kani harness groups
 make kani-clone-detector   # Run clone-detector Kani harnesses only
 make kani-string-literals  # Run string-literal Kani harnesses only
 ```
+
+`make verus-async-trait` runs the mirror tripwire before the three async-trait
+proof files. The tripwire records its digest in
+`verus/async_trait_family_closure.rs` on the `// production-kernel-sha256:`
+line and hashes the kernel text between the `// verus-mirror: begin` and
+`// verus-mirror: end` markers in `common/src/async_trait_hygiene/closure.rs`.
+After changing that kernel, re-read the model, update the recorded digest with
+the value the script prints, and commit both together; changing only one side
+fails the check, and a PR that runs `make verus` alone does not run the
+tripwire, which is why `ci.yml` calls it directly.
 
 `make verus` and `make kani` each cover both proof groups; the narrower targets
 exist so a change to one sidecar can be proved without paying for the other.

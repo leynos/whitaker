@@ -122,6 +122,39 @@ fn family_with_impl(self_ty: SelfTyKind<u32>) -> AsyncTraitFamilyFacts<u32, u32>
 }
 
 #[rstest]
+fn ambiguous_sibling_yields_no_adapter_but_the_impl_is_counted() {
+    let mut facts: AsyncTraitFamilyFacts<u32, u32> = AsyncTraitFamilyFacts::new();
+    facts.add_trait(1, TraitInfo::new("Tool", "crate::Tool", 7, false));
+    facts.add_trait(
+        2,
+        TraitInfo::new("NativeTool", "crate::NativeTool", 7, false),
+    );
+    facts.add_trait(
+        3,
+        TraitInfo::new("NativeTool", "crate::legacy::NativeTool", 9, false),
+    );
+    facts.add_impl(
+        5,
+        ImplInfo::new(
+            1,
+            SelfTyKind::TypeParam {
+                bounds: BTreeSet::from([2]),
+            },
+            "crate::impls",
+            false,
+        ),
+    );
+    let policy = FamilyNamingPolicy::new("Native", true);
+    let index = facts.build_with(&policy).expect("well formed");
+    assert!(matches!(
+        index.native_sibling_of(&1),
+        Some(SiblingMatch::Ambiguous(_))
+    ));
+    assert_eq!(index.adapters_of(&1).count(), 0);
+    assert_eq!(index.impl_counts(&1).type_param(), 1);
+}
+
+#[rstest]
 fn type_parameter_bounded_by_the_sibling_is_an_adapter() {
     let facts = family_with_impl(SelfTyKind::TypeParam {
         bounds: BTreeSet::from([2]),

@@ -30,6 +30,10 @@ use crate::async_trait_hygiene::{
 enum Defect {
     /// A supertrait names a trait that was never recorded.
     DanglingSupertrait,
+    /// A supertrait edge is declared by a trait that was never recorded.
+    DanglingSupertraitOwner,
+    /// A method shape names a trait that was never recorded.
+    DanglingMethodTrait,
     /// A `dyn` use names a trait that was never recorded.
     DanglingDynUse,
     /// An impl names a trait that was never recorded.
@@ -42,6 +46,10 @@ enum Defect {
     DuplicateTrait,
     /// One key is recorded as both a trait and an impl.
     TraitRecordedAsImpl,
+    /// The same alias key is recorded twice.
+    DuplicateAlias,
+    /// The same method key is recorded twice.
+    DuplicateMethod,
 }
 
 /// Builds the baseline fact set: one recorded trait.
@@ -61,6 +69,16 @@ fn method_returning_alias(alias: u32) -> AsyncMethodShape<u32, u32> {
             lifetime: LifetimeBound::Absent,
         },
         1,
+        MethodDispatch::new(true, 1, false),
+    )
+}
+
+/// Builds a method shape with an async return and no alias reference.
+fn async_method_shape(site: u32) -> AsyncMethodShape<u32, u32> {
+    AsyncMethodShape::new(
+        "run",
+        ReturnShape::AsyncFn,
+        site,
         MethodDispatch::new(true, 1, false),
     )
 }
@@ -100,12 +118,33 @@ fn facts_with(defect: Defect) -> AsyncTraitFamilyFacts<u32, u32> {
                 ImplInfo::new(1, SelfTyKind::Other, "crate::impls", false),
             );
         }
+        Defect::DanglingSupertraitOwner => facts.add_supertrait(9, 1),
+        Defect::DanglingMethodTrait => {
+            facts.add_method_shape(MethodKey::new(9, 5), async_method_shape(1));
+        }
+        Defect::DuplicateAlias => {
+            let info =
+                BoxedFutureAliasInfo::new("BoxFuture", "crate::BoxFuture", SendBound::Send, true);
+            facts.add_boxed_future_alias(3, info.clone());
+            facts.add_boxed_future_alias(3, info);
+        }
+        Defect::DuplicateMethod => {
+            facts.add_method_shape(MethodKey::new(1, 5), async_method_shape(1));
+            facts.add_method_shape(MethodKey::new(1, 5), async_method_shape(1));
+        }
     }
     facts
 }
 
 #[rstest]
 #[case::supertrait(Defect::DanglingSupertrait, 9, FactKind::Trait, FactKind::Supertrait)]
+#[case::supertrait_owner(
+    Defect::DanglingSupertraitOwner,
+    9,
+    FactKind::Trait,
+    FactKind::Supertrait
+)]
+#[case::method_trait(Defect::DanglingMethodTrait, 9, FactKind::Trait, FactKind::Method)]
 #[case::dyn_use(Defect::DanglingDynUse, 9, FactKind::Trait, FactKind::DynUse)]
 #[case::impl_trait(Defect::DanglingImplTrait, 9, FactKind::Trait, FactKind::Impl)]
 #[case::impl_bound(Defect::DanglingImplBound, 9, FactKind::Trait, FactKind::ImplBound)]
@@ -130,24 +169,20 @@ fn unknown_key_is_rejected(
 }
 
 #[rstest]
-#[case::duplicate_trait(Defect::DuplicateTrait, FactKind::Trait, FactKind::Trait)]
-#[case::trait_and_impl(Defect::TraitRecordedAsImpl, FactKind::Trait, FactKind::Impl)]
+#[case::duplicate_trait(Defect::DuplicateTrait, 1, FactKind::Trait, FactKind::Trait)]
+#[case::trait_and_impl(Defect::TraitRecordedAsImpl, 1, FactKind::Trait, FactKind::Impl)]
+#[case::duplicate_alias(Defect::DuplicateAlias, 3, FactKind::Alias, FactKind::Alias)]
+#[case::duplicate_method(Defect::DuplicateMethod, 5, FactKind::Method, FactKind::Method)]
 fn duplicate_key_is_rejected(
     #[case] defect: Defect,
+    #[case] key: u32,
     #[case] first: FactKind,
     #[case] second: FactKind,
 ) {
     let error = facts_with(defect)
         .build()
         .expect_err("the fact set is malformed");
-    assert_eq!(
-        error,
-        FamilyIndexError::DuplicateKey {
-            key: 1,
-            first,
-            second,
-        }
-    );
+    assert_eq!(error, FamilyIndexError::DuplicateKey { key, first, second });
 }
 
 #[rstest]
