@@ -54,8 +54,15 @@
 - [Whitaker command-line interface (CLI) design](whitaker-cli-design.md)
   defines the unified `whitaker` binary, its configuration model, and the
   installation and diagnostic workflows behind it.
-- [OrthoConfig v0.10.0 provenance](ortho-config-provenance.md) records the
-  immutable upstream source and checksums for the imported OrthoConfig guides.
+- [OrthoConfig documentation provenance](ortho-config-provenance.md) records the
+  immutable upstream sources and checksums for the imported OrthoConfig guides.
+- [OrthoConfig v0.12.0 user's guide](ortho-config-users-guide-v0-12-0.md) is the
+  byte-preserved upstream guide for the current dependency release.
+- [OrthoConfig v0.12.0 migration guide](ortho-config-v0-12-0-migration-guide.md)
+  is a compatibility entry point to the byte-preserved release guide, stored
+  under `ortho-config-v0-12-0/` so its relative links resolve correctly.
+- [OrthoConfig v0.11.0 migration guide](ortho-config-v0-12-0/v0-11-0-migration-guide.md)
+  is the byte-preserved intervening release guide.
 - [OrthoConfig v0.10.0 user's guide](ortho-config-users-guide.md) is the
   byte-preserved upstream guide used to design the CLI configuration spine.
 - [OrthoConfig v0.10.0 migration guide](ortho-config-v0-10-0-migration-guide.md)
@@ -63,6 +70,8 @@
   under `ortho-config/` so its relative links resolve to the correct guide.
 - [OrthoConfig v0.10.0 legacy migration link target](v0-10-0-migration-guide.md)
   preserves the original relative link in the imported user's guide.
+- [OrthoConfig v0.12.0 legacy migration link target](v0-12-0-migration-guide.md)
+  preserves the original relative link in the imported v0.12.0 user's guide.
 - [OrthoConfig ADR 0018 compatibility entry point](adrs/adr-0018-cargo-external-subcommand-entry-point.md)
   links to the upstream Cargo external-subcommand decision; it is not a
   Whitaker design decision.
