@@ -434,6 +434,33 @@ breaks the restriction, so the A-CRATE-DAG premise cannot be dropped. The
 kernel-and-model side-by-side comparison is deferred to EP-M3, when the kernel
 exists.
 
+EP-M2 to EP-M5 (2026-12-01). The pure model and the gated adapter are in place,
+with 51 focused tests: exhaustive small-scope and property checks of the kernel
+against an independent fixpoint oracle, builder defect cases, read-back and
+order-independence properties, sibling and adapter derivation cases, the query
+surface, and the ten behavioural scenarios. The first property run caught a
+real defect — the duplicate-key check compared window neighbours without
+comparing their keys — which is why the regression seed is committed.
+
+Two discoveries changed the work. First, `make lint` failed on
+`common/src/decomposition_advice/graph.rs`, a file this item never touched,
+because the branch's base predated main's refactor of that function; the branch
+was rebased onto `origin/main` (63 commits) rather than the failure being
+reported as a finding. Second, the ADR number reserved by the plan collided:
+0014 to 0024 are all allocated, most on unmerged branches, so the record is ADR
+0025.
+
+EP-M0 was only partly discharged. `make lint` ran on the branch before the
+model existed and reported only the model's own compile errors, which
+establishes that the rest of the workspace was clean; `make test` was not run
+on the unmodified branch. The rebase onto main means the branch's gates run
+against main's tree in any case.
+
+Gate results at the end of EP-M5: `make check-fmt`, `make lint`, and
+`make verus-async-trait` pass. `make test` was stopped by the harness's
+two-hour background limit at 3637 of 3735 tests with no failures; the hosted
+`linux-full` job carries the remainder as CI evidence.
+
 ## Context and orientation
 
 Whitaker is a suite of Dylint lints. Dylint loads lint libraries into a `rustc`
