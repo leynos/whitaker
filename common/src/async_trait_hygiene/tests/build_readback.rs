@@ -6,8 +6,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::build_props::Fact;
-use crate::async_trait_hygiene::AsyncTraitFamilyIndex;
+use super::build_props::{Fact, foreign_alias_shape, local_alias_shape};
+use crate::async_trait_hygiene::{AsyncTraitFamilyIndex, MethodDispatch};
 
 /// Reads every fact back out of the index and compares with the input.
 ///
@@ -24,29 +24,32 @@ pub(crate) fn assert_faithful(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32,
 
 /// Compares every recorded trait with the facts.
 fn assert_traits_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
-    let facts_map: BTreeMap<u32, (&str, u32)> = facts
+    let facts_map: BTreeMap<u32, (&str, u32, String, bool)> = facts
         .iter()
         .filter_map(|fact| match fact {
-            Fact::Trait(key, name, parent) => Some((*key, (*name, *parent))),
+            Fact::Trait(key, name, parent) => {
+                Some((*key, (*name, *parent, format!("crate::{name}"), false)))
+            }
             _ => None,
         })
         .collect();
-    let recorded: BTreeMap<u32, (&str, u32, String)> = index
+    let recorded: BTreeMap<u32, (&str, u32, String, bool)> = index
         .traits()
         .filter_map(|key| {
             index.trait_info(key).map(|info| {
                 (
                     *key,
-                    (info.name(), *info.parent(), info.def_path().to_owned()),
+                    (
+                        info.name(),
+                        *info.parent(),
+                        info.def_path().to_owned(),
+                        info.is_from_expansion(),
+                    ),
                 )
             })
         })
         .collect();
-    let expected: BTreeMap<u32, (&str, u32, String)> = facts_map
-        .into_iter()
-        .map(|(key, (name, parent))| (key, (name, parent, format!("crate::{name}"))))
-        .collect();
-    assert_eq!(recorded, expected, "traits differ");
+    assert_eq!(recorded, facts_map, "traits differ");
 }
 
 /// Compares every dyn-use set with the facts.
@@ -123,22 +126,39 @@ fn assert_impls_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32
             .unwrap_or_default();
         assert_eq!(bounds, BTreeSet::from([*bound]), "impl {key} bounds differ");
         assert_eq!(info.def_path(), "crate::impls", "impl {key} path differs");
+        assert!(
+            !info.is_from_expansion(),
+            "impl {key} expansion flag differs"
+        );
     }
     assert_eq!(index.impls().count(), expected.len(), "impl count differs");
 }
 
 /// Compares every method key and shape with the facts.
 fn assert_methods_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
-    let expected: BTreeSet<(u32, u32, String, u32)> = facts
+    let expected: BTreeSet<(u32, u32, String, u32, String, String)> = facts
         .iter()
         .filter_map(|fact| match fact {
-            Fact::Method(trait_key, method_key) | Fact::MethodLocal(trait_key, method_key, _) => {
-                Some((*trait_key, *method_key, String::from("run"), *method_key))
-            }
+            Fact::Method(trait_key, method_key) => Some((
+                *trait_key,
+                *method_key,
+                String::from("run"),
+                *method_key,
+                format!("{:?}", foreign_alias_shape()),
+                format!("{:?}", MethodDispatch::new(true, 1, false)),
+            )),
+            Fact::MethodLocal(trait_key, method_key, alias_key) => Some((
+                *trait_key,
+                *method_key,
+                String::from("run"),
+                *method_key,
+                format!("{:?}", local_alias_shape(*alias_key)),
+                format!("{:?}", MethodDispatch::new(true, 1, false)),
+            )),
             _ => None,
         })
         .collect();
-    let recorded: BTreeSet<(u32, u32, String, u32)> = index
+    let recorded: BTreeSet<(u32, u32, String, u32, String, String)> = index
         .traits()
         .flat_map(|trait_key| {
             index.methods_of(trait_key).map(move |(method_key, shape)| {
@@ -147,6 +167,8 @@ fn assert_methods_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u
                     *method_key,
                     shape.name().to_owned(),
                     *shape.return_site(),
+                    format!("{:?}", shape.return_shape()),
+                    format!("{:?}", shape.dispatch()),
                 )
             })
         })

@@ -11,10 +11,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use rstest::fixture;
 
 use crate::async_trait_hygiene::{
+    AliasRef,
     AsyncTraitFamilyFacts,
     AsyncTraitFamilyIndex,
     ImplCounts,
     ImplInfo,
+    ReturnShape,
     SelfTyKind,
     SiblingMatch,
     TraitInfo,
@@ -163,12 +165,24 @@ fn assert_keys_disjoint(index: &AsyncTraitFamilyIndex<u32, u32>) {
 
 /// Checks RI-1 by resolving every reference through the accessors.
 fn assert_references_resolve(index: &AsyncTraitFamilyIndex<u32, u32>) {
+    assert_dyn_use_references(index);
+    assert_supertrait_references(index);
+    assert_impl_references(index);
+    assert_alias_references(index);
+}
+
+/// Checks that every dyn use names a recorded trait.
+fn assert_dyn_use_references(index: &AsyncTraitFamilyIndex<u32, u32>) {
     for key in index.dyn_uses() {
         assert!(
             index.trait_info(key).is_some(),
             "RI-1: dyn use {key} is not a recorded trait"
         );
     }
+}
+
+/// Checks that every supertrait end names a recorded trait.
+fn assert_supertrait_references(index: &AsyncTraitFamilyIndex<u32, u32>) {
     for key in index.traits() {
         for parent in index.supertraits_of(key) {
             assert!(
@@ -177,6 +191,10 @@ fn assert_references_resolve(index: &AsyncTraitFamilyIndex<u32, u32>) {
             );
         }
     }
+}
+
+/// Checks that every impl names a recorded trait and recorded bounds.
+fn assert_impl_references(index: &AsyncTraitFamilyIndex<u32, u32>) {
     for key in index.impls() {
         let info = index
             .impl_info(key)
@@ -185,6 +203,30 @@ fn assert_references_resolve(index: &AsyncTraitFamilyIndex<u32, u32>) {
             index.trait_info(info.trait_key()).is_some(),
             "RI-1: impl {key} names an unrecorded trait"
         );
+        for bound in info.self_ty().type_param_bounds().into_iter().flatten() {
+            assert!(
+                index.trait_info(bound).is_some(),
+                "RI-1: impl {key} is bounded by an unrecorded trait"
+            );
+        }
+    }
+}
+
+/// Checks that every local alias reference names a recorded alias.
+fn assert_alias_references(index: &AsyncTraitFamilyIndex<u32, u32>) {
+    for key in index.traits() {
+        for (_, shape) in index.methods_of(key) {
+            if let ReturnShape::BoxedFutureAlias {
+                alias: AliasRef::Local(alias_key),
+                ..
+            } = shape.return_shape()
+            {
+                assert!(
+                    index.boxed_future_alias(alias_key).is_some(),
+                    "RI-1: a method of {key} names an unrecorded alias"
+                );
+            }
+        }
     }
 }
 

@@ -4715,7 +4715,7 @@ never mutated after construction and never persists beyond the pass.
   representation invariants keep holding by construction.
 - A new fact needs validation for its references, a defect case in
   `common/src/async_trait_hygiene/tests/build_cases.rs`, and a read-back check
-  in `build_props.rs`.
+  in `build_readback.rs`.
 - A lint that receives `Err` must treat it as a Whitaker defect: log it at debug
   level, emit no diagnostics, and never panic.
 - The naming policy is suite-level. A per-lint configuration table may filter
