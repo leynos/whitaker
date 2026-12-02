@@ -5,7 +5,7 @@ use std::sync::Arc;
 use ortho_config::MapEnv;
 use serde_json::json;
 use tempfile::TempDir;
-use whitaker_cli::load_with_sources;
+use whitaker_cli::{load_with_sources, Diagnostics};
 
 use crate::support::{ensure, ensure_eq, locale, root, sources, write};
 
@@ -217,6 +217,28 @@ fn explicit_false_overrides_lower_priority_true(
     ensure(
         !loaded.settings.install.prefer_prebuilt,
         "an explicit false CLI value overrides the file",
+    )?;
+    Ok(())
+}
+
+/// Prefer an explicit CLI value even when it equals the built-in default.
+///
+/// `OrthoConfig` v0.12.0 preserves a supplied command-line value rather than
+/// treating equality with the configured default as an omission. The CLI layer
+/// is pushed explicitly by the application, so this pins the resulting
+/// precedence at the loader boundary.
+#[rstest::rstest]
+fn explicit_cli_value_equal_to_default_overrides_file(
+    #[from(root)] root_res: std::io::Result<TempDir>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let root = root_res?;
+    let default_locale = Diagnostics::default().locale;
+    write(&root, "whitaker.toml", "[diagnostics]\nlocale = 'cy'\n")?;
+    let cli = json!({"diagnostics": {"locale": default_locale.clone()}});
+    ensure_eq(
+        &locale(&sources(&root, Arc::new(MapEnv::new()), cli))?,
+        &default_locale,
+        "an explicit CLI value equal to the default outranks the file",
     )?;
     Ok(())
 }
