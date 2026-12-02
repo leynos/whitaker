@@ -155,9 +155,10 @@ proof fn lemma_not_reachable(adj: Seq<Vec<usize>>, roots: Seq<usize>, y: int, s:
 {
 }
 
-/// Seeded fault: a kernel that never queued a newly visited successor would
-/// return only the roots. On the witness graph that is wrong twice over:
-/// node `2` is forced by the closure and is not a root.
+/// Seeded fault: a kernel that never queued a newly visited node returns `{0}`
+/// on the witness graph, and one that queued only the roots but merely marked
+/// their successors returns `{0, 1}`. Both are wrong, because node `2` is
+/// forced by the closure and is not a root.
 proof fn lemma_chain_refutes_roots_only()
     ensures
         forall|adj: Seq<Vec<usize>>, roots: Seq<usize>| #[trigger] is_chain_graph(adj, roots)
@@ -179,9 +180,9 @@ proof fn lemma_chain_refutes_roots_only()
     };
 }
 
-/// Seeded fault: a kernel that marked every node visited would include the
-/// isolated node `3`. The witness graph refutes that too, because `{0, 1, 2}`
-/// is closed and omits `3`.
+/// Seeded fault: a kernel that seeded `visited` with every node returns
+/// `{0, 1, 2, 3}`. The witness graph refutes that too, because `{0, 1, 2}` is
+/// closed and omits `3`.
 proof fn lemma_chain_refutes_mark_all()
     ensures
         forall|adj: Seq<Vec<usize>>, roots: Seq<usize>| #[trigger] is_chain_graph(adj, roots)
