@@ -102,6 +102,9 @@ impl<K: Ord, S: Ord> AsyncTraitFamilyIndex<K, S> {
         self.dyn_uses.get(key).into_iter().flatten()
     }
 
+    /// Returns every trait that declares supertraits, in ascending order.
+    pub fn supertrait_owners(&self) -> impl Iterator<Item = &K> { self.supertraits.keys() }
+
     /// Returns a trait's declared supertraits, in ascending order.
     pub fn supertraits_of(&self, key: &K) -> impl Iterator<Item = &K> {
         self.supertraits.get(key).into_iter().flatten()

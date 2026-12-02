@@ -34,13 +34,21 @@ use crate::async_trait_hygiene::{
 #[derive(Clone, Debug)]
 pub(crate) enum Fact {
     Trait(u32, &'static str, u32),
+    ExpandedTrait(u32, &'static str, u32),
     DynUse(u32, u32),
     Supertrait(u32, u32),
     Alias(u32),
     Method(u32, u32),
     MethodLocal(u32, u32, u32),
     Impl(u32, u32, u32),
+    ExpandedImpl(u32, u32, u32),
 }
+
+/// Returns the dispatch the generator records for a foreign-alias method.
+pub(crate) fn foreign_dispatch() -> MethodDispatch { MethodDispatch::new(true, 1, false) }
+
+/// Returns the dispatch the generator records for a local-alias method.
+pub(crate) fn local_dispatch() -> MethodDispatch { MethodDispatch::new(false, 2, true) }
 
 /// Returns the return shape the generator records for a foreign-alias method.
 pub(crate) fn foreign_alias_shape() -> ReturnShape<u32> {
@@ -66,54 +74,69 @@ pub(crate) fn local_alias_shape(alias_key: u32) -> ReturnShape<u32> {
 fn build_from(facts: &[Fact]) -> Result<AsyncTraitFamilyIndex<u32, u32>, FamilyIndexError<u32>> {
     let mut builder: AsyncTraitFamilyFacts<u32, u32> = AsyncTraitFamilyFacts::new();
     for fact in facts {
-        match *fact {
+        match fact {
             Fact::Trait(key, name, parent) => {
                 builder.add_trait(
-                    key,
-                    TraitInfo::new(name, format!("crate::{name}"), parent, false),
+                    *key,
+                    TraitInfo::new(*name, format!("crate::{name}"), *parent, false),
                 );
             }
-            Fact::DynUse(key, site) => builder.add_dyn_use(key, site),
-            Fact::Supertrait(from, to) => builder.add_supertrait(from, to),
+            Fact::ExpandedTrait(key, name, parent) => {
+                builder.add_trait(
+                    *key,
+                    TraitInfo::new(*name, format!("crate::{name}"), *parent, true),
+                );
+            }
+            Fact::DynUse(key, site) => builder.add_dyn_use(*key, *site),
+            Fact::Supertrait(from, to) => builder.add_supertrait(*from, *to),
             Fact::Alias(key) => builder.add_boxed_future_alias(
-                key,
+                *key,
                 BoxedFutureAliasInfo::new("BoxFuture", "crate::BoxFuture", SendBound::Send, true),
             ),
-            Fact::MethodLocal(trait_key, method_key, alias_key) => builder.add_method_shape(
-                MethodKey::new(trait_key, method_key),
-                AsyncMethodShape::new(
-                    "run",
-                    local_alias_shape(alias_key),
-                    method_key,
-                    MethodDispatch::new(true, 1, false),
-                ),
-            ),
             Fact::Method(trait_key, method_key) => builder.add_method_shape(
-                MethodKey::new(trait_key, method_key),
+                MethodKey::new(*trait_key, *method_key),
                 AsyncMethodShape::new(
                     "run",
-                    ReturnShape::BoxedFutureAlias {
-                        alias: crate::async_trait_hygiene::AliasRef::Foreign {
-                            def_path: "futures::future::BoxFuture".to_owned(),
+                    foreign_alias_shape(),
+                    *method_key,
+                    foreign_dispatch(),
+                ),
+            ),
+            Fact::MethodLocal(trait_key, method_key, alias_key) => builder.add_method_shape(
+                MethodKey::new(*trait_key, *method_key),
+                AsyncMethodShape::new(
+                    "run",
+                    local_alias_shape(*alias_key),
+                    *method_key,
+                    local_dispatch(),
+                ),
+            ),
+            Fact::Impl(key, trait_key, bound) => {
+                builder.add_impl(
+                    *key,
+                    ImplInfo::new(
+                        *trait_key,
+                        SelfTyKind::TypeParam {
+                            bounds: BTreeSet::from([*bound]),
                         },
-                        send: SendBound::Send,
-                        lifetime: LifetimeBound::Absent,
-                    },
-                    method_key,
-                    MethodDispatch::new(true, 1, false),
-                ),
-            ),
-            Fact::Impl(key, trait_key, bound) => builder.add_impl(
-                key,
-                ImplInfo::new(
-                    trait_key,
-                    SelfTyKind::TypeParam {
-                        bounds: BTreeSet::from([bound]),
-                    },
-                    "crate::impls",
-                    false,
-                ),
-            ),
+                        "crate::impls",
+                        false,
+                    ),
+                );
+            }
+            Fact::ExpandedImpl(key, trait_key, bound) => {
+                builder.add_impl(
+                    *key,
+                    ImplInfo::new(
+                        *trait_key,
+                        SelfTyKind::TypeParam {
+                            bounds: BTreeSet::from([*bound]),
+                        },
+                        "crate::impls",
+                        true,
+                    ),
+                );
+            }
         }
     }
     builder.build()
@@ -126,7 +149,7 @@ fn draw_facts(seed: u64) -> Vec<Fact> {
         Fact::Trait(0, "Tool", 0),
         Fact::Trait(1, "NativeTool", 0),
         Fact::Trait(2, "NativeNativeTool", 0),
-        Fact::Trait(3, "NativeTool", 1),
+        Fact::ExpandedTrait(3, "NativeTool", 1),
     ];
     for _ in 0..draw(&mut state, 4) {
         facts.push(Fact::DynUse(draw(&mut state, 3), draw(&mut state, 8)));
@@ -136,12 +159,23 @@ fn draw_facts(seed: u64) -> Vec<Fact> {
     }
     facts.push(Fact::Alias(10));
     facts.push(Fact::Method(draw(&mut state, 3), 11 + draw(&mut state, 5)));
+    // A valid local-alias method, so the local shape is read back and not
+    // only rejected in the defect cases.
+    facts.push(Fact::MethodLocal(
+        draw(&mut state, 3),
+        30 + draw(&mut state, 5),
+        10,
+    ));
     for slot in 0..draw(&mut state, 5) {
-        facts.push(Fact::Impl(
-            20 + slot,
-            draw(&mut state, 3),
-            draw(&mut state, 4),
-        ));
+        let trait_key = draw(&mut state, 3);
+        let bound = draw(&mut state, 4);
+        // Vary the expansion flag so read-back cannot pass on a constant.
+        let fact = if slot == 0 {
+            Fact::ExpandedImpl(20 + slot, trait_key, bound)
+        } else {
+            Fact::Impl(20 + slot, trait_key, bound)
+        };
+        facts.push(fact);
     }
     facts
 }
