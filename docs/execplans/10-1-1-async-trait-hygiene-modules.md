@@ -506,6 +506,31 @@ source before acting:
 The assessment also noted the EP-M0 gap and the tolerance overage; both are
 recorded above and in D-13.
 
+The proof assessment agreed that the model proofs are substantive and
+well-founded, and asked for the mutation runs it could not see and for the same
+generator and CI repairs. The seeded faults were run against mutated copies of
+the kernel on the witness graph `0 -> 1 -> 2` with isolated node `3` and roots
+`[0]`:
+
+| Kernel                                            | Result         |
+| ------------------------------------------------- | -------------- |
+| Unmodified                                        | `{0, 1, 2}`    |
+| Never queues a newly visited node                 | `{0}`          |
+| Queues roots, marks but does not queue successors | `{0, 1}`       |
+| Seeds `visited` as all-true                       | `{0, 1, 2, 3}` |
+
+Every mutant omits node `2`, which is what `lemma_chain_refutes_roots_only`
+refutes; the all-true seed also includes node `3`, which
+`lemma_chain_refutes_mark_all` refutes. The M-MIRROR negative control was run
+too: editing one character inside the kernel's markers made
+`scripts/check-verus-async-trait-mirror.sh` fail with a message naming both
+files, and reverting restored the pass.
+
+The proof assessment's remaining caveat is recorded rather than repaired: a
+model proof, a matching digest, and oracle tests do not together constitute a
+refinement proof of the production kernel. That limit is stated in the proof
+files and in the developers' guide.
+
 ## Context and orientation
 
 Whitaker is a suite of Dylint lints. Dylint loads lint libraries into a `rustc`
