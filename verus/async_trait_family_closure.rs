@@ -4,7 +4,7 @@
 //! used behind `dyn` and is closed under supertrait edges. The production
 //! kernel in `common/src/async_trait_hygiene/closure.rs` computes that set with
 //! a worklist over dense indices. This file proves, for every finite directed
-//! graph, that the worklist returns exactly that set, characterised as the
+//! graph, that the worklist returns exactly that set, characterized as the
 //! least closed superset of the roots: it contains every root, it is closed
 //! under edges, and it is a subset of every set with those two properties. For
 //! a finite graph exactly one set has those properties, the reachable nodes, so
@@ -19,7 +19,7 @@
 //! `production-kernel-sha256` below. `T-KERNEL-EXHAUSTIVE` and
 //! `P-KERNEL-ORACLE` compare the real kernel with independent oracles.
 //! `verus/async_trait_family_closure_witness.rs` supplies the concrete witness
-//! that the characterisation is satisfiable and pins the witness graph, and
+//! that the characterization is satisfiable and pins the witness graph, and
 //! this file's `lemma_least_closed_unique` shows it pins a single set.
 //!
 //! Not covered: the key-to-index mapping, edge and root deduplication,
@@ -30,7 +30,7 @@ use vstd::prelude::*;
 
 verus! {
 
-// production-kernel-sha256: b8d5cc504cf7876392e489d01347cbc311f4f702087036a021dfe8a0de43197d
+// production-kernel-sha256: 6f56d0a2e3c07548bc0e733eb1b6cb4712bc10af80202d0498bc20ebd229ce68
 
 /// Reports whether the sequence `a` holds the node `y`.
 pub open spec fn seq_contains(a: Seq<usize>, y: int) -> bool {
@@ -377,7 +377,7 @@ fn reachable_from(adj: &Vec<Vec<usize>>, roots: &Vec<usize>) -> (visited: Vec<bo
 ///
 /// `verus/async_trait_family_closure_witness.rs` proves that the least closed
 /// superset of the same graph's root is exactly `{0, 1, 2}`, and that the
-/// characterisation is unique; this function shows the kernel produces that
+/// characterization is unique; this function shows the kernel produces that
 /// shape.
 fn exec_witness() {
     broadcast use vstd::std_specs::vec::group_vec_axioms;

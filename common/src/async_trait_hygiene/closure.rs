@@ -15,6 +15,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+// verus-mirror: begin
 /// Returns the nodes reachable from `roots` through `adjacency`.
 ///
 /// The result is dense: index `i` is true exactly when node `i` is reachable.
@@ -22,26 +23,23 @@ use std::collections::{BTreeMap, BTreeSet};
 /// an extractor that observes a malformed edge should degrade rather than
 /// abort a whole lint pass.
 pub(crate) fn reachable_from(adjacency: &[Vec<usize>], roots: &[usize]) -> Vec<bool> {
-    // verus-mirror: begin
     let mut visited = vec![false; adjacency.len()];
     let mut worklist: Vec<usize> = Vec::new();
-    for &root in roots {
-        if mark_visited(&mut visited, root) {
-            worklist.push(root);
-        }
-    }
+    enqueue_unvisited(&mut visited, &mut worklist, roots);
     while let Some(node) = worklist.pop() {
-        let Some(successors) = adjacency.get(node) else {
-            continue;
-        };
-        for &successor in successors {
-            if mark_visited(&mut visited, successor) {
-                worklist.push(successor);
-            }
-        }
+        let successors = adjacency.get(node).map_or(&[][..], Vec::as_slice);
+        enqueue_unvisited(&mut visited, &mut worklist, successors);
     }
     visited
-    // verus-mirror: end
+}
+
+/// Queues every node that was not already visited.
+fn enqueue_unvisited(visited: &mut [bool], worklist: &mut Vec<usize>, nodes: &[usize]) {
+    for &node in nodes {
+        if mark_visited(visited, node) {
+            worklist.push(node);
+        }
+    }
 }
 
 /// Marks `index` visited, reporting whether it was unvisited beforehand.
@@ -54,6 +52,7 @@ fn mark_visited(visited: &mut [bool], index: usize) -> bool {
         _ => false,
     }
 }
+// verus-mirror: end
 
 /// Computes the dyn-required closure over the recorded traits.
 ///

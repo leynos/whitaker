@@ -1,4 +1,4 @@
-//! Verus witness for the async-trait family closure characterisation.
+//! Verus witness for the async-trait family closure characterization.
 //!
 //! `verus/async_trait_family_closure.rs` proves that the worklist kernel
 //! returns a set with three properties: it contains the roots, it is closed
@@ -77,7 +77,7 @@ proof fn lemma_singleton_contains(v: usize)
 /// that every closed superset of the roots contains `1` and `2`, so the
 /// closure cannot be smaller; the last shows that `3` is not forced, so it
 /// cannot be larger. Together with the uniqueness lemma in
-/// `async_trait_family_closure.rs`, which turns the characterisation into a
+/// `async_trait_family_closure.rs`, which turns the characterization into a
 /// single set, this pins the kernel's answer on the witness graph.
 proof fn lemma_chain_closed_and_isolated(adj: Seq<Vec<usize>>, roots: Seq<usize>, s: Set<int>)
     requires
@@ -120,7 +120,7 @@ proof fn lemma_chain_closed_and_isolated(adj: Seq<Vec<usize>>, roots: Seq<usize>
     assert(!s.contains(3int));
 }
 
-/// The least closed superset is unique, so the characterisation pins one set.
+/// The least closed superset is unique, so the characterization pins one set.
 proof fn lemma_least_closed_unique(
     adj: Seq<Vec<usize>>,
     roots: Seq<usize>,
