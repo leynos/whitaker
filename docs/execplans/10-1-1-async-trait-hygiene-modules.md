@@ -383,7 +383,7 @@ and its re-use policy.
   informational, and new facts or rules will add variants. Date/Author:
   2026-11-11, planning agent.
 - Decision D-10 (verification formulation): V-CLOSURE is stated as the least
-  closed superset characterisation — contains the roots, closed under edges,
+  closed superset characterization — contains the roots, closed under edges,
   and contained in every set with those two properties — rather than as
   `∀ y. visited[y] ⇔ ∃ k. reach_in(roots, adj, y, k)`. Rationale: the step-
   indexed form needs an existential witness for every positive reachability
@@ -392,7 +392,7 @@ and its re-use policy.
   `k + 1` likewise does not automate. The plan's own abstract model records the
   two forms as equivalent, and the least-closed-superset form is the property
   every planned lint consumes. Uniqueness is proved separately
-  (`lemma_least_closed_unique`), so the characterisation still pins a single
+  (`lemma_least_closed_unique`), so the characterization still pins a single
   set. V-RESTRICT is restated in the same style. The proof files are therefore
   `verus/async_trait_family_closure.rs` (specification, kernel, V-CLOSURE),
   `verus/async_trait_family_closure_witness.rs` (the concrete chain witness,
