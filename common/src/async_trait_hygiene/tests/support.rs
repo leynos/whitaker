@@ -183,7 +183,11 @@ fn assert_dyn_use_references(index: &AsyncTraitFamilyIndex<u32, u32>) {
 
 /// Checks that every supertrait end names a recorded trait.
 fn assert_supertrait_references(index: &AsyncTraitFamilyIndex<u32, u32>) {
-    for key in index.traits() {
+    for key in index.supertrait_owners() {
+        assert!(
+            index.trait_info(key).is_some(),
+            "RI-1: supertraits are declared by an unrecorded trait"
+        );
         for parent in index.supertraits_of(key) {
             assert!(
                 index.trait_info(parent).is_some(),

@@ -6,8 +6,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::build_props::{Fact, foreign_alias_shape, local_alias_shape};
-use crate::async_trait_hygiene::{AsyncTraitFamilyIndex, MethodDispatch};
+use super::build_props::{
+    Fact,
+    foreign_alias_shape,
+    foreign_dispatch,
+    local_alias_shape,
+    local_dispatch,
+};
+use crate::async_trait_hygiene::AsyncTraitFamilyIndex;
 
 /// Reads every fact back out of the index and compares with the input.
 ///
@@ -27,9 +33,15 @@ fn assert_traits_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u3
     let facts_map: BTreeMap<u32, (&str, u32, String, bool)> = facts
         .iter()
         .filter_map(|fact| match fact {
-            Fact::Trait(key, name, parent) => {
-                Some((*key, (*name, *parent, format!("crate::{name}"), false)))
-            }
+            Fact::Trait(key, name, parent) | Fact::ExpandedTrait(key, name, parent) => Some((
+                *key,
+                (
+                    *name,
+                    *parent,
+                    format!("crate::{name}"),
+                    matches!(fact, Fact::ExpandedTrait(..)),
+                ),
+            )),
             _ => None,
         })
         .collect();
@@ -113,7 +125,11 @@ fn assert_set_family_read_back(
                 Fact::Supertrait(from, to) => Some((*from, *to)),
                 _ => None,
             }),
-            index.traits().copied().collect(),
+            index
+                .supertrait_owners()
+                .copied()
+                .chain(index.traits().copied())
+                .collect(),
         ),
     };
     let recorded_of = |key: u32| -> BTreeSet<u32> {
@@ -130,14 +146,19 @@ fn assert_set_family_read_back(
 
 /// Compares every impl with the facts, including its bound.
 fn assert_impls_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
-    let expected: BTreeMap<u32, (u32, u32)> = facts
+    let expected: BTreeMap<u32, ((u32, u32), bool)> = facts
         .iter()
         .filter_map(|fact| match fact {
-            Fact::Impl(key, trait_key, bound) => Some((*key, (*trait_key, *bound))),
+            Fact::Impl(key, trait_key, bound) | Fact::ExpandedImpl(key, trait_key, bound) => {
+                Some((
+                    *key,
+                    ((*trait_key, *bound), matches!(fact, Fact::ExpandedImpl(..))),
+                ))
+            }
             _ => None,
         })
         .collect();
-    for (key, (trait_key, bound)) in &expected {
+    for (key, ((trait_key, bound), expanded)) in &expected {
         let info = index
             .impl_info(key)
             .expect("a supplied impl must read back");
@@ -153,8 +174,9 @@ fn assert_impls_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32
             .unwrap_or_default();
         assert_eq!(bounds, BTreeSet::from([*bound]), "impl {key} bounds differ");
         assert_eq!(info.def_path(), "crate::impls", "impl {key} path differs");
-        assert!(
-            !info.is_from_expansion(),
+        assert_eq!(
+            info.is_from_expansion(),
+            *expanded,
             "impl {key} expansion flag differs"
         );
     }
@@ -172,7 +194,7 @@ fn assert_methods_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u
                 String::from("run"),
                 *method_key,
                 format!("{:?}", foreign_alias_shape()),
-                format!("{:?}", MethodDispatch::new(true, 1, false)),
+                format!("{:?}", foreign_dispatch()),
             )),
             Fact::MethodLocal(trait_key, method_key, alias_key) => Some((
                 *trait_key,
@@ -180,7 +202,7 @@ fn assert_methods_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u
                 String::from("run"),
                 *method_key,
                 format!("{:?}", local_alias_shape(*alias_key)),
-                format!("{:?}", MethodDispatch::new(true, 1, false)),
+                format!("{:?}", local_dispatch()),
             )),
             _ => None,
         })
