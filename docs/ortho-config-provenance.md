@@ -53,7 +53,7 @@ Relative-link mappings for the v0.12.0 set:
 | `developers-guide.md`          | `docs/ortho-config-v0-12-0/developers-guide.md`          | Entry point to the upstream v0.12.0 tag                       |
 | `cargo-orthohelp-api-guide.md` | `docs/ortho-config-v0-12-0/cargo-orthohelp-api-guide.md` | Entry point to the upstream v0.12.0 tag                       |
 | `cargo-orthohelp-design.md`    | `docs/ortho-config-v0-12-0/cargo-orthohelp-design.md`    | Entry point to the upstream v0.12.0 tag                       |
-| `../ortho_l10n/README.md`      | `docs/ortho_l10n/README.md`                              | Symlink to the version-aware top-level compatibility README   |
+| `../ortho_l10n/README.md`      | `docs/ortho_l10n/README.md`                              | Version-aware compatibility page                              |
 | `../README.md`                 | `docs/README.md`                                         | Entry point to the upstream v0.12.0 README installation guide |
 | `../CHANGELOG.md`              | `docs/CHANGELOG.md`                                      | Entry point to the upstream v0.12.0 changelog                 |
 | `../examples/hello_world/`     | `docs/examples/hello_world/`                             | Entry point to the upstream v0.12.0 example                   |
@@ -96,8 +96,8 @@ relative migration links working without editing either upstream document. The
 renumbered `adrs/adr-0018-cargo-external-subcommand-entry-point.md`),
 `v0-9-0-migration-guide.md`, and sibling `../ortho_l10n/README.md` paths are
 repository-owned pointers to their upstream v0.10.0 sources. A
-`docs/ortho_l10n/README.md` symlink resolves the migration guide's unchanged
-relative link to the top-level compatibility README.
+`docs/ortho_l10n/README.md` compatibility page resolves the migration guide's
+unchanged relative link and names both upstream READMEs.
 
 Code review identified minor grammar issues in the upstream migration guide.
 They remain unchanged to preserve the required source bytes.

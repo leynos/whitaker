@@ -312,6 +312,9 @@ exercise Whitaker's integration boundary with the real locked interface.
   path instead of its content, and the version-suffixed path would otherwise
   resolve the guide's relative links from `docs/`. The imported guide and its
   SHA-256 are unchanged.
+- 2026-12-02: Replace the `docs/ortho_l10n/README.md` symlink with a
+  compatibility page that links to both upstream READMEs, so the versioned
+  guide's `../ortho_l10n/README.md` link opens readable content on GitHub.
 
 ## Outcomes & retrospective
 
