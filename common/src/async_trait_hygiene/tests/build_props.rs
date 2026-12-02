@@ -10,6 +10,7 @@ use proptest::prelude::*;
 
 use super::support::{assert_well_formed, draw};
 use crate::async_trait_hygiene::{
+    AliasRef,
     AsyncMethodShape,
     AsyncTraitFamilyFacts,
     AsyncTraitFamilyIndex,
@@ -34,6 +35,7 @@ enum Fact {
     Supertrait(u32, u32),
     Alias(u32),
     Method(u32, u32),
+    MethodLocal(u32, u32, u32),
     Impl(u32, u32, u32),
 }
 
@@ -53,6 +55,19 @@ fn build_from(facts: &[Fact]) -> Result<AsyncTraitFamilyIndex<u32, u32>, FamilyI
             Fact::Alias(key) => builder.add_boxed_future_alias(
                 key,
                 BoxedFutureAliasInfo::new("BoxFuture", "crate::BoxFuture", SendBound::Send, true),
+            ),
+            Fact::MethodLocal(trait_key, method_key, alias_key) => builder.add_method_shape(
+                MethodKey::new(trait_key, method_key),
+                AsyncMethodShape::new(
+                    "run",
+                    ReturnShape::BoxedFutureAlias {
+                        alias: AliasRef::Local(alias_key),
+                        send: SendBound::Send,
+                        lifetime: LifetimeBound::Absent,
+                    },
+                    method_key,
+                    MethodDispatch::new(true, 1, false),
+                ),
             ),
             Fact::Method(trait_key, method_key) => builder.add_method_shape(
                 MethodKey::new(trait_key, method_key),
@@ -113,21 +128,40 @@ fn draw_facts(seed: u64) -> Vec<Fact> {
 }
 
 /// Reads every fact back out of the index and compares with the input.
+///
+/// This checks both halves of P-FAITHFUL: every supplied fact is readable, and
+/// the index holds nothing the facts did not supply.
 fn assert_faithful(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
-    let expected_traits: BTreeSet<u32> = facts
+    assert_traits_read_back(facts, index);
+    assert_dyn_uses_read_back(facts, index);
+    assert_supertraits_read_back(facts, index);
+    assert_impls_read_back(facts, index);
+    assert_methods_read_back(facts, index);
+}
+
+/// Compares every recorded trait with the facts.
+fn assert_traits_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
+    let expected: BTreeMap<u32, (&str, u32)> = facts
         .iter()
         .filter_map(|fact| match fact {
-            Fact::Trait(key, ..) => Some(*key),
+            Fact::Trait(key, name, parent) => Some((*key, (*name, *parent))),
             _ => None,
         })
         .collect();
-    for key in &expected_traits {
-        assert!(
-            index.trait_info(key).is_some(),
-            "trait {key} did not read back"
-        );
-    }
-    let expected_sites: BTreeMap<u32, BTreeSet<u32>> = facts
+    let recorded: BTreeMap<u32, (&str, u32)> = index
+        .traits()
+        .filter_map(|key| {
+            index
+                .trait_info(key)
+                .map(|info| (*key, (info.name(), *info.parent())))
+        })
+        .collect();
+    assert_eq!(recorded, expected, "traits differ");
+}
+
+/// Compares every dyn-use set with the facts.
+fn assert_dyn_uses_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
+    let expected: BTreeMap<u32, BTreeSet<u32>> = facts
         .iter()
         .filter_map(|fact| match fact {
             Fact::DynUse(key, site) => Some((*key, *site)),
@@ -137,24 +171,78 @@ fn assert_faithful(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
             acc.entry(key).or_default().insert(site);
             acc
         });
-    for (key, sites) in &expected_sites {
+    for (key, sites) in &expected {
         let recorded: BTreeSet<u32> = index.dyn_use_sites(key).copied().collect();
         assert_eq!(&recorded, sites, "dyn use sites for {key} differ");
     }
-    let expected_impls = facts
+}
+
+/// Compares every supertrait set with the facts.
+fn assert_supertraits_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
+    let expected: BTreeMap<u32, BTreeSet<u32>> = facts
         .iter()
-        .filter(|fact| matches!(fact, Fact::Impl(..)))
-        .count();
-    assert_eq!(index.impls().count(), expected_impls, "impl count differs");
-    let expected_methods = facts
+        .filter_map(|fact| match fact {
+            Fact::Supertrait(from, to) => Some((*from, *to)),
+            _ => None,
+        })
+        .fold(BTreeMap::new(), |mut acc, (from, to)| {
+            acc.entry(from).or_default().insert(to);
+            acc
+        });
+    for (from, edges) in &expected {
+        let recorded: BTreeSet<u32> = index.supertraits_of(from).copied().collect();
+        assert_eq!(&recorded, edges, "supertraits for {from} differ");
+    }
+}
+
+/// Compares every impl with the facts, including its bound.
+fn assert_impls_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
+    let expected: BTreeMap<u32, (u32, u32)> = facts
         .iter()
-        .filter(|fact| matches!(fact, Fact::Method(..)))
-        .count();
-    let recorded_methods: usize = index
+        .filter_map(|fact| match fact {
+            Fact::Impl(key, trait_key, bound) => Some((*key, (*trait_key, *bound))),
+            _ => None,
+        })
+        .collect();
+    for (key, (trait_key, bound)) in &expected {
+        let info = index
+            .impl_info(key)
+            .expect("a supplied impl must read back");
+        assert_eq!(
+            info.trait_key(),
+            trait_key,
+            "impl {key} names another trait"
+        );
+        let bounds: BTreeSet<u32> = info
+            .self_ty()
+            .type_param_bounds()
+            .map(|bounds| bounds.iter().copied().collect())
+            .unwrap_or_default();
+        assert_eq!(bounds, BTreeSet::from([*bound]), "impl {key} bounds differ");
+    }
+    assert_eq!(index.impls().count(), expected.len(), "impl count differs");
+}
+
+/// Compares every method key and shape with the facts.
+fn assert_methods_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
+    let expected: BTreeSet<(u32, u32)> = facts
+        .iter()
+        .filter_map(|fact| match fact {
+            Fact::Method(trait_key, method_key) | Fact::MethodLocal(trait_key, method_key, _) => {
+                Some((*trait_key, *method_key))
+            }
+            _ => None,
+        })
+        .collect();
+    let recorded: BTreeSet<(u32, u32)> = index
         .traits()
-        .map(|key| index.method_shapes_of(key).count())
-        .sum();
-    assert_eq!(recorded_methods, expected_methods, "method count differs");
+        .flat_map(|trait_key| {
+            index
+                .methods_of(trait_key)
+                .map(move |(method_key, _)| (*trait_key, *method_key))
+        })
+        .collect();
+    assert_eq!(recorded, expected, "method keys differ");
 }
 
 proptest! {
@@ -188,6 +276,15 @@ fn with_extra(facts: &[Fact], extra: Fact) -> Vec<Fact> {
     extended
 }
 
+/// Builds the error a dangling alias reference reports.
+fn unknown_alias(key: u32) -> FamilyIndexError<u32> {
+    FamilyIndexError::UnknownKey {
+        key,
+        expected: FactKind::Alias,
+        referenced_by: FactKind::ReturnAlias,
+    }
+}
+
 /// Builds the error a dangling trait reference reports.
 fn unknown(key: u32, referenced_by: FactKind) -> FamilyIndexError<u32> {
     FamilyIndexError::UnknownKey {
@@ -206,6 +303,7 @@ proptest! {
             (with_extra(&facts, Fact::DynUse(98, 0)), unknown(98, FactKind::DynUse)),
             (with_extra(&facts, Fact::Impl(60, 97, 0)), unknown(97, FactKind::Impl)),
             (with_extra(&facts, Fact::Impl(61, 0, 96)), unknown(96, FactKind::ImplBound)),
+            (with_extra(&facts, Fact::MethodLocal(0, 70, 95)), unknown_alias(95)),
             (
                 with_extra(&facts, Fact::Trait(0, "Tool", 0)),
                 FamilyIndexError::DuplicateKey { key: 0, first: FactKind::Trait, second: FactKind::Trait },
@@ -218,6 +316,25 @@ proptest! {
         for (injected, expected) in cases {
             prop_assert_eq!(build_from(&injected), Err(expected));
         }
+    }
+
+    /// Order independence holds for malformed sequences as well.
+    #[test]
+    fn malformed_sequences_are_order_independent(seed in any::<u64>(), shuffle in any::<u64>()) {
+        let mut facts = draw_facts(seed);
+        facts.push(Fact::Supertrait(0, 9));
+        facts.push(Fact::DynUse(8, 0));
+        facts.push(Fact::Trait(0, "Tool", 0));
+        let mut permuted = facts.clone();
+        let mut state = shuffle | 1;
+        for slot in (1..permuted.len()).rev() {
+            let bound = u32::try_from(slot + 1).expect("a small permutation");
+            let swap = usize::try_from(draw(&mut state, bound)).expect("a small index");
+            permuted.swap(slot, swap);
+        }
+        prop_assert!(permuted.len() >= 2);
+        prop_assert!(build_from(&facts).is_err());
+        prop_assert_eq!(build_from(&facts), build_from(&permuted));
     }
 
     /// With two defects the least key wins, whatever order they arrived in.

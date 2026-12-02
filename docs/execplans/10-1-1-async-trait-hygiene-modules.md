@@ -416,17 +416,18 @@ and its re-use policy.
   Every remote branch was fetched and scanned before allocating, per the
   ADR-number hazard the plan records. Date/Author: 2026-12-01, implementing
   agent.
-- Decision D-13 (tolerance overage, accepted): the change is 38 non-plan
-  files and 4,918 net lines, against a 4,500-line limit. The file count is
-  inside the limit. The overage has three causes: the proof obligations needed
-  three Verus files rather than two (the 400-line rule forced the witness and
-  its spec block into their own file), the behavioural suite needed a world
-  that survives CodeScene's duplication checks, and the assessment round added
-  determinism and generator repairs with their tests. The alternative would be
-  dropping required evidence, which the plan forbids. Recorded rather than
-  raised as a blocker because the user's standing instruction was to complete
-  and merge; it is reported alongside the final outcome. Date/Author:
-  2026-12-02, implementing agent.
+- Decision D-13 (tolerance overage, accepted): the change is 40 non-plan
+  files and 5,047 net lines, against limits of 40 files and 4,500 lines. The
+  file count is exactly at its limit; the line count is 547 over. The overage
+  has three causes: the proof obligations needed three Verus files rather than
+  two (the 400-line rule forced the witness and its spec block into their own
+  file), the behavioural suite needed a world that survives CodeScene's
+  duplication checks, and the assessment round added determinism and generator
+  repairs with their tests. The alternative would be dropping required
+  evidence, which the plan forbids. Recorded rather than raised as a blocker
+  because the user's standing instruction was to complete and merge; it is
+  reported alongside the final outcome. Disposition: accepted and reported, not
+  waived silently. Date/Author: 2026-12-02, implementing agent.
 - Decision D-9: impl-method shapes are out of scope.
   Rationale: `async_trait_signature_markers_present` needs only the trait-side
   `'async_trait` markers for local traits. Impls of foreign `#[async_trait]`
@@ -441,10 +442,11 @@ EP-M1 (2026-12-01). `make verus-async-trait` reports 9 verified functions for
 `verus/async_trait_family_restrict.rs`: 27 in total, with zero errors. The
 forbidden-construct scan prints nothing. The seeded faults are refuted by
 `lemma_chain_refutes_roots_only` (a kernel that never queued a newly visited
-successor would return only the roots, but node `2` is forced by the closure
-and is not a root) and `lemma_chain_refutes_mark_all` (a kernel that marked
-every node visited would include the isolated node `3`, which `{0, 1, 2}`
-excludes while staying closed). The V-RESTRICT counterexample
+node returns `{0}`, and one that queued the roots but only marked their
+successors returns `{0, 1}`; either way node `2` is forced by the closure and
+is missing) and `lemma_chain_refutes_mark_all` (a kernel that marked every node
+visited would include the isolated node `3`, which `{0, 1, 2}` excludes while
+staying closed). The V-RESTRICT counterexample
 `lemma_foreign_entry_breaks_restriction` proves that a foreign-to-local edge
 breaks the restriction, so the A-CRATE-DAG premise cannot be dropped. The
 kernel-and-model side-by-side comparison is deferred to EP-M3, when the kernel
@@ -525,9 +527,18 @@ the kernel on the witness graph `0 -> 1 -> 2` with isolated node `3` and roots
 The two queueing mutants omit node `2`, which is what
 `lemma_chain_refutes_roots_only` refutes. The all-true seed includes node `2`
 but also includes the isolated node `3`, which `lemma_chain_refutes_mark_all`
-refutes. The M-MIRROR negative control was run too: editing one character
-inside the kernel's markers made `scripts/check-verus-async-trait-mirror.sh`
-fail with a message naming both files, and reverting restored the pass.
+refutes.
+
+The tests reject the roots-only mutant too, not just the proof: against a
+mutated copy of the kernel that never queues a newly visited node, the
+exhaustive enumeration over every graph with at most three nodes found 2,320
+disagreeing cases (first: `n=2`, edge `0 -> 1`, roots `{0}`), and 512 seeded
+random graphs of four to twelve nodes found 169 (first: a seven-node graph
+whose root reaches a chain). The unmodified kernel disagrees with the oracle on
+no case in either check. The M-MIRROR negative control was run too: editing one
+character inside the kernel's markers made
+`scripts/check-verus-async-trait-mirror.sh` fail with a message naming both
+files, and reverting restored the pass.
 
 The proof assessment's remaining caveat is recorded rather than repaired: a
 model proof, a matching digest, and oracle tests do not together constitute a
@@ -542,10 +553,11 @@ successor. The three differences are deliberate and documented in both files:
 the kernel reads through `.get()` and `map_or(&[][..], Vec::as_slice)` where
 the model indexes, because the workspace denies `indexing_slicing`; the kernel
 skips out-of-range roots and successors while the model requires them in
-bounds; and the kernel collapses its two helpers into `enqueue_unvisited` and
-`mark_visited`, which the model mirrors function for function. The
-`verus-mirror` block covers all three helpers, so the digest covers the whole
-kernel rather than the outer function alone.
+bounds; and the kernel's two helpers, `enqueue_unvisited` and `mark_visited`,
+are inlined into the model's single `reachable_from`, which also carries the
+Verus-only proof state (invariants, a ghost `expanded` sequence, and a
+termination measure). The `verus-mirror` block covers all three kernel
+functions, so the digest covers the helpers as well as the outer function.
 
 ## Context and orientation
 

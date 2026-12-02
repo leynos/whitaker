@@ -250,8 +250,9 @@ proof fn lemma_local_only_closed_set()
 
 /// Non-vacuity: the premises hold with a non-empty foreign part.
 ///
-/// Node `2` is foreign and unreachable from the root, so the restriction still
-/// preserves the local nodes' reachability while dropping `2` entirely.
+/// The root reaches the foreign node `2` in the full graph, so the foreign
+/// part is non-empty and genuinely reachable; the restricted graph drops it
+/// while keeping the local nodes' reachability unchanged.
 proof fn lemma_example_premises()
     ensures
         is_local_restriction(

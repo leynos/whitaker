@@ -51,6 +51,26 @@ proptest! {
         );
     }
 
+    /// Adding an edge never removes a reachable node.
+    #[test]
+    fn adding_an_edge_keeps_every_reachable_node(
+        node_count in 4_usize..=12,
+        successors in prop::collection::vec(prop::collection::vec(0_usize..16, 0..4), 12..13),
+        roots in prop::collection::vec(0_usize..16, 0..5),
+        extra in 0_usize..16,
+    ) {
+        let (adjacency, drawn_roots) = draw_graph(node_count, &successors, &roots);
+        let visited = reachable_from(&adjacency, &drawn_roots);
+        let mut widened = adjacency.clone();
+        if let Some(first) = widened.first_mut() {
+            first.push(extra.min(node_count));
+        }
+        let grown = reachable_from(&widened, &drawn_roots);
+        for (before, after) in visited.iter().zip(&grown) {
+            prop_assert!(!*before || *after, "adding an edge removed a reachable node");
+        }
+    }
+
     #[test]
     fn result_contains_roots_stays_closed_and_grows_monotonically(
         node_count in 4_usize..=12,
