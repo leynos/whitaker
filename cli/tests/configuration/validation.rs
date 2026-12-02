@@ -144,6 +144,8 @@ fn normalizes_invalid_environment_tuning(
 /// `OrthoConfig` v0.12.0 deep-merges sibling nested environment values. Whitaker
 /// maps `ScanEnvSource` entries into nested JSON itself, so this pins the
 /// application-owned equivalent: neither sibling may overwrite the other.
+/// Every supplied value differs from its documented default, so a lost sibling
+/// cannot be masked by the default.
 #[rstest::rstest]
 fn nested_environment_siblings_compose(
     #[from(root)] root_res: std::io::Result<TempDir>,
@@ -151,7 +153,7 @@ fn nested_environment_siblings_compose(
     let root = root_res?;
     let env = Arc::new(
         MapEnv::new()
-            .with_var("WHITAKER_BUMPY_ROAD_FUNCTION_THRESHOLD", "2.5")
+            .with_var("WHITAKER_BUMPY_ROAD_FUNCTION_THRESHOLD", "3.5")
             .with_var("WHITAKER_BUMPY_ROAD_FUNCTION_WINDOW", "7")
             .with_var("WHITAKER_BUMPY_ROAD_FUNCTION_MIN_BUMP_LINES", "3")
             .with_var("WHITAKER_BUMPY_ROAD_FUNCTION_WEIGHTS_DEPTH", "0.5")
@@ -161,8 +163,8 @@ fn nested_environment_siblings_compose(
     let loaded = load_with_sources(&sources(&root, env, json!({})))?;
     let bumpy = &loaded.settings.bumpy_road_function;
     ensure(
-        bumpy.threshold.total_cmp(&2.5).is_eq(),
-        format!("threshold should be 2.5, got {}", bumpy.threshold),
+        bumpy.threshold.total_cmp(&3.5).is_eq(),
+        format!("threshold should be 3.5, got {}", bumpy.threshold),
     )?;
     ensure_eq(&bumpy.window, &7, "the sibling window value is kept")?;
     ensure_eq(

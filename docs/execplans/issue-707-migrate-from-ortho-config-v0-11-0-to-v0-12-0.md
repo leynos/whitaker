@@ -133,10 +133,13 @@ stream contract is covered by existing end-to-end tests:
   append or merge attribute. `selector_list_is_replaced` in
   `cli/tests/configuration/precedence.rs` pins replacement by a higher-priority
   source.
-- **Null resets:** The configuration DTOs contain no `Option` fields, so a JSON
-  null in a higher-priority layer cannot reset a lower value; it fails
-  deserialization for the concrete field type. `cmds` values are opaque
-  `serde_json::Value` data, not merge controls.
+- **Null resets:** The CLI layer passes through `ortho_config::sanitize_value`
+  in `cli/src/loader.rs` before merging, so a null CLI field is omitted and
+  leaves the file value in place; `omitted_cli_values_do_not_mask_file` in
+  `cli/tests/configuration/precedence.rs` pins that. The configuration DTOs
+  contain no `Option` fields, so the upstream append or null-reset merge has no
+  field to target. `cmds` values are opaque `serde_json::Value` data, not merge
+  controls.
 - **Scalar/object environment conflicts:** `cli/src/environment.rs` recognizes
   a fixed allow-list of variable names and always inserts them into nested
   objects. An unrecognized scalar such as `WHITAKER_LINT` is ignored, and
@@ -257,7 +260,9 @@ Invariants and their evidence:
   CLI layer and observing the file value.
 - **Nested environment composition:** two sibling variables compose under one
   nested object without losing either value. Method: integration test in
-  `cli/tests/configuration/validation.rs` or `precedence.rs`.
+  `cli/tests/configuration/validation.rs`; every supplied value differs from
+  its default, and non-vacuity is shown by removing the window sibling and
+  observing the default replace it.
 - **Fail-closed selectors:** a missing explicit selector fails even when a
   valid project file exists. Method: integration test in
   `cli/tests/configuration/discovery.rs`.
@@ -278,7 +283,7 @@ restored:
 | Test                                                 | Deliberate fault                                | Observed failure                                    |
 | ---------------------------------------------------- | ----------------------------------------------- | --------------------------------------------------- |
 | `explicit_cli_value_equal_to_default_overrides_file` | Remove the CLI layer                            | `expected "en-GB", got "cy"`                        |
-| `nested_environment_siblings_compose`                | Change the window fixture from 7 to 8           | `expected 7, got 3` (the normalizer rejects 8)      |
+| `nested_environment_siblings_compose`                | Remove the window sibling from the fixture      | `expected 7, got 3` (a valid sibling is lost)       |
 | `unusable_explicit_selector_fails_closed`            | Point the selector at the valid file            | the load succeeded, so the error expectation failed |
 | `extends_chain_respects_depth_limit`                 | Write a chain at the limit instead of beyond it | the load succeeded, so the error expectation failed |
 
