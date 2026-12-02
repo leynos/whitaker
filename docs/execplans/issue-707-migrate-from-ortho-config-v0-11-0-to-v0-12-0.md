@@ -306,6 +306,12 @@ exercise Whitaker's integration boundary with the real locked interface.
   `docs/ortho-config-users-guide-v0-12-0.md` as a symlink. The index then
   points at a real tracked file, while the prefix path and the byte-preserved
   SHA-256 remain available.
+- 2026-12-02: Replace that symlink with a compatibility page that links to the
+  versioned guide, and make the `ortho_l10n` compatibility README name both the
+  v0.10.0 and v0.12.0 upstream destinations. GitHub renders a symlink's target
+  path instead of its content, and the version-suffixed path would otherwise
+  resolve the guide's relative links from `docs/`. The imported guide and its
+  SHA-256 are unchanged.
 
 ## Outcomes & retrospective
 

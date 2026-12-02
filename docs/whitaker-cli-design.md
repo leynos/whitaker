@@ -600,7 +600,7 @@ Configuration discovery and merging should be implemented with
 crate.[^4] That gives Whitaker a consistent model for merging CLI flags,
 environment variables, and TOML configuration, including subcommand helpers and
 comma-separated environment values. The
-[OrthoConfig user's guide](ortho-config-users-guide-v0-12-0.md) shows how those
+[OrthoConfig user's guide](ortho-config-v0-12-0/users-guide.md) shows how those
 pieces fit a layered command surface.
 
 The application configuration boundary is specified by
