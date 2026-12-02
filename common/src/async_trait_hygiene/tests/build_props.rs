@@ -161,37 +161,48 @@ fn assert_traits_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u3
 
 /// Compares every dyn-use set with the facts.
 fn assert_dyn_uses_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
-    let expected: BTreeMap<u32, BTreeSet<u32>> = facts
-        .iter()
-        .filter_map(|fact| match fact {
-            Fact::DynUse(key, site) => Some((*key, *site)),
-            _ => None,
-        })
-        .fold(BTreeMap::new(), |mut acc, (key, site)| {
-            acc.entry(key).or_default().insert(site);
-            acc
-        });
-    for (key, sites) in &expected {
-        let recorded: BTreeSet<u32> = index.dyn_use_sites(key).copied().collect();
-        assert_eq!(&recorded, sites, "dyn use sites for {key} differ");
-    }
+    let expected = fold_sets(facts, |fact| match fact {
+        Fact::DynUse(key, site) => Some((*key, *site)),
+        _ => None,
+    });
+    assert_sets_read_back(&expected, "dyn use sites", |key| {
+        index.dyn_use_sites(&key).copied().collect()
+    });
 }
 
 /// Compares every supertrait set with the facts.
 fn assert_supertraits_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
-    let expected: BTreeMap<u32, BTreeSet<u32>> = facts
+    let expected = fold_sets(facts, |fact| match fact {
+        Fact::Supertrait(from, to) => Some((*from, *to)),
+        _ => None,
+    });
+    assert_sets_read_back(&expected, "supertraits", |key| {
+        index.supertraits_of(&key).copied().collect()
+    });
+}
+
+/// Folds a fact's key/value pairs into sets keyed by the first element.
+fn fold_sets(
+    facts: &[Fact],
+    extract: impl Fn(&Fact) -> Option<(u32, u32)>,
+) -> BTreeMap<u32, BTreeSet<u32>> {
+    facts
         .iter()
-        .filter_map(|fact| match fact {
-            Fact::Supertrait(from, to) => Some((*from, *to)),
-            _ => None,
-        })
-        .fold(BTreeMap::new(), |mut acc, (from, to)| {
-            acc.entry(from).or_default().insert(to);
+        .filter_map(extract)
+        .fold(BTreeMap::new(), |mut acc, (key, value)| {
+            acc.entry(key).or_default().insert(value);
             acc
-        });
-    for (from, edges) in &expected {
-        let recorded: BTreeSet<u32> = index.supertraits_of(from).copied().collect();
-        assert_eq!(&recorded, edges, "supertraits for {from} differ");
+        })
+}
+
+/// Compares one keyed set family with what the index reports.
+fn assert_sets_read_back(
+    expected: &BTreeMap<u32, BTreeSet<u32>>,
+    label: &str,
+    recorded: impl Fn(u32) -> BTreeSet<u32>,
+) {
+    for (key, values) in expected {
+        assert_eq!(&recorded(*key), values, "{label} for {key} differ");
     }
 }
 
