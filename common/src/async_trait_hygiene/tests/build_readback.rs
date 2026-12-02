@@ -54,26 +54,12 @@ fn assert_traits_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u3
 
 /// Compares every dyn-use set with the facts.
 fn assert_dyn_uses_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
-    let expected = fold_sets(facts, |fact| match fact {
-        Fact::DynUse(key, site) => Some((*key, *site)),
-        _ => None,
-    });
-    let owners = index.dyn_uses().copied().chain(index.traits().copied());
-    assert_sets_read_back(&expected, "dyn use sites", owners, |key| {
-        index.dyn_use_sites(&key).copied().collect()
-    });
+    assert_set_family_read_back(facts, index, SetFamily::DynUses);
 }
 
 /// Compares every supertrait set with the facts.
 fn assert_supertraits_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
-    let expected = fold_sets(facts, |fact| match fact {
-        Fact::Supertrait(from, to) => Some((*from, *to)),
-        _ => None,
-    });
-    let owners = index.traits().copied();
-    assert_sets_read_back(&expected, "supertraits", owners, |key| {
-        index.supertraits_of(&key).copied().collect()
-    });
+    assert_set_family_read_back(facts, index, SetFamily::Supertraits);
 }
 
 /// Folds a fact's key/value pairs into sets keyed by the first element.
@@ -90,20 +76,55 @@ fn fold_sets(
         })
 }
 
-/// Compares one keyed set family with what the index reports.
-fn assert_sets_read_back(
-    expected: &BTreeMap<u32, BTreeSet<u32>>,
-    label: &str,
-    owners: impl Iterator<Item = u32>,
-    recorded: impl Fn(u32) -> BTreeSet<u32>,
+/// The keyed set family a read-back check covers.
+#[derive(Clone, Copy)]
+enum SetFamily {
+    /// Sites where a trait is used behind `dyn`.
+    DynUses,
+    /// Supertraits declared by a trait.
+    Supertraits,
+}
+
+/// Compares one keyed set family with the facts, owners included.
+///
+/// The owners include the keys the index itself records, so an entry under a
+/// key the facts never named fails rather than being skipped.
+fn assert_set_family_read_back(
+    facts: &[Fact],
+    index: &AsyncTraitFamilyIndex<u32, u32>,
+    family: SetFamily,
 ) {
-    let mut checked: BTreeSet<u32> = BTreeSet::new();
-    for key in owners {
-        if !checked.insert(key) {
-            continue;
+    let (label, expected, owners): (&str, BTreeMap<u32, BTreeSet<u32>>, Vec<u32>) = match family {
+        SetFamily::DynUses => (
+            "dyn use sites",
+            fold_sets(facts, |fact| match fact {
+                Fact::DynUse(key, site) => Some((*key, *site)),
+                _ => None,
+            }),
+            index
+                .dyn_uses()
+                .copied()
+                .chain(index.traits().copied())
+                .collect(),
+        ),
+        SetFamily::Supertraits => (
+            "supertraits",
+            fold_sets(facts, |fact| match fact {
+                Fact::Supertrait(from, to) => Some((*from, *to)),
+                _ => None,
+            }),
+            index.traits().copied().collect(),
+        ),
+    };
+    let recorded_of = |key: u32| -> BTreeSet<u32> {
+        match family {
+            SetFamily::DynUses => index.dyn_use_sites(&key).copied().collect(),
+            SetFamily::Supertraits => index.supertraits_of(&key).copied().collect(),
         }
+    };
+    for key in owners.into_iter().collect::<BTreeSet<u32>>() {
         let wanted = expected.get(&key).cloned().unwrap_or_default();
-        assert_eq!(recorded(key), wanted, "{label} for {key} differ");
+        assert_eq!(recorded_of(key), wanted, "{label} for {key} differ");
     }
 }
 
