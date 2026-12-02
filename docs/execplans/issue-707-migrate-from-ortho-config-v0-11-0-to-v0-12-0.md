@@ -88,11 +88,17 @@ repository and why.
 | Owning dependencies    | root `whitaker` and `whitaker-cli`; macros and `ortho_l10n` are transitive                            |
 | Baseline CI            | 19 check runs; `linux-full` and `windows-compat` succeeded; the mutation lane failed before this work |
 
-The local test inventory is captured with
-`cargo nextest list --workspace --all-features` after the lockfile update and
-before new tests are added; the post-migration inventory is compared against it.
-`NEXTEST_PROFILE=ci` includes the installer behaviour tests that the default
-profile filters out.
+The pre-upgrade workspace inventory was not retained as a durable artefact. The
+`whitaker-cli` configuration target adds exactly the five migration cases
+between the base commit and this branch, and changes no other case in that
+target, so its base inventory is the migrated 39 cases less those five: 34
+cases. The migrated workspace run totalled 135 core cases and 3,708 main-pass
+cases (1,885 + 1,823). The packages named in `TEST_EXCLUDES` are expected
+exclusions from the main `make test` pass; the feature-free
+`whitaker_lint_core` pass, the `dylint_testing` driver tests, `test-root-lib`,
+`test-nextest-filter`, and `test-nextest-slow-scope` exercise the excluded
+coverage in their own passes. `NEXTEST_PROFILE=ci` includes the installer
+`slow_` binaries that the default profile filters out.
 
 ### Migration-guide applicability
 
@@ -112,6 +118,36 @@ profile filters out.
 | Review generated documentation         | No              | The repository does not generate man pages, agent context, documentation IR, or JSON schemas with `cargo-orthohelp`.                                                                                                |
 | Adopt new capabilities                 | No              | Per-field `CsvEnv` parsers, structured-output declarations, profile redaction, skill-manifest validation, and the Cargo-subcommand template are documentation-generation features with no current consumer.         |
 | Choose Fluent isolation marks          | No change       | Whitaker uses its own `fluent-templates` localizer and already strips U+2068/U+2069 in `normalize_fluent_output`; it does not construct a `FluentLocalizerBuilder`.                                                 |
+
+### Edge-case evidence
+
+The migration guide also asks about Serde aliases, append-vector ordering, null
+resets, scalar/object environment conflicts, and public-boundary streams. The
+first four are not representable at Whitaker's configuration boundary, and the
+stream contract is covered by existing end-to-end tests:
+
+- **Serde aliases:** No `#[serde(alias = ...)]` or `#[serde(rename = ...)]`
+  attribute exists in `cli/src/settings.rs` or `cli/src/lint_config.rs`, so
+  there is no alias to exercise.
+- **Append-vector ordering:** Every list field is a plain `Vec<String>` with no
+  append or merge attribute. `selector_list_is_replaced` in
+  `cli/tests/configuration/precedence.rs` pins replacement by a higher-priority
+  source.
+- **Null resets:** The configuration DTOs contain no `Option` fields, so a JSON
+  null in a higher-priority layer cannot reset a lower value; it fails
+  deserialization for the concrete field type. `cmds` values are opaque
+  `serde_json::Value` data, not merge controls.
+- **Scalar/object environment conflicts:** `cli/src/environment.rs` recognizes
+  a fixed allow-list of variable names and always inserts them into nested
+  objects. An unrecognized scalar such as `WHITAKER_LINT` is ignored, and
+  command routes use the same fixed keys, so the environment boundary cannot
+  produce a scalar at a path that also receives an object.
+- **Public boundary streams:** `tests/e2e_check_streams.rs`
+  (`machine_readable_child_output_is_not_polluted` and
+  `whitakers_own_notice_reaches_standard_error`) and `tests/e2e_exit_codes.rs`
+  (`root_help_exits_successfully` and
+  `install_usage_errors_use_clap_exit_code_two`) assert stdout, stderr, and
+  exit status at the executable boundary.
 
 ## Constraints
 
@@ -234,6 +270,32 @@ Invariants and their evidence:
 The upstream crates' internal correctness is treated as an axiom; the tests
 exercise Whitaker's integration boundary with the real locked interface.
 
+### Negative-check evidence
+
+Each new test was run against a deliberately wrong fixture or input, then
+restored:
+
+| Test                                                 | Deliberate fault                                | Observed failure                                    |
+| ---------------------------------------------------- | ----------------------------------------------- | --------------------------------------------------- |
+| `explicit_cli_value_equal_to_default_overrides_file` | Remove the CLI layer                            | `expected "en-GB", got "cy"`                        |
+| `nested_environment_siblings_compose`                | Change the window fixture from 7 to 8           | `expected 7, got 3` (the normalizer rejects 8)      |
+| `unusable_explicit_selector_fails_closed`            | Point the selector at the valid file            | the load succeeded, so the error expectation failed |
+| `extends_chain_respects_depth_limit`                 | Write a chain at the limit instead of beyond it | the load succeeded, so the error expectation failed |
+
+The mutated run used:
+
+```shell
+filter='test(explicit_cli_value_equal_to_default_overrides_file)'
+filter="$filter | test(nested_environment_siblings_compose)"
+filter="$filter | test(unusable_explicit_selector_fails_closed)"
+filter="$filter | test(extends_chain_respects_depth_limit)"
+cargo nextest run --locked -p whitaker-cli --test configuration \
+  --no-fail-fast -E "$filter"
+```
+
+It reported five failures out of five tests. After restoring the files, the
+full configuration suite passed 39/39.
+
 ## Progress
 
 - [x] Survey baseline commit, branch state, existing pull requests, and CI
@@ -255,7 +317,16 @@ exercise Whitaker's integration boundary with the real locked interface.
   `make test-doc` passed. The `whitaker_lint_core` feature-free pass passed
   135/135; main test partition 1 passed 1885/1885 and partition 2 passed
   1823/1823. The main pass was split because the whole suite exceeds the
-  two-hour background limit.
+  two-hour background limit. The remaining `make test` steps (`dylint_testing`,
+  `test-root-lib`, `test-nextest-filter`, and `test-nextest-slow-scope`) are
+  covered by the hosted `coverage-check` job, which runs `make coverage` →
+  `make test`, and by the `windows-compat` job, which runs
+  `make test NEXTEST_PROFILE=ci`.
+- [x] M5: address the review assessments. Strengthened the precedence and
+  selector tests with file-only preconditions and specific error assertions,
+  documented the `extends` bound in the user's guide, amended ADR 0008,
+  recorded the edge-case evidence and the baseline inventory limitation, and
+  captured negative-check evidence for all four new tests.
 - [ ] Delivery: draft pull request, CodeRabbit, merge.
 
 ## Surprises & discoveries
@@ -263,8 +334,14 @@ exercise Whitaker's integration boundary with the real locked interface.
 - The v0.12.0 explicit-selector change is implemented in the
   `ConfigDiscovery` candidate path. Whitaker uses `ConfigFilePolicy`, whose
   `ExplicitMode::RequiredExclusive` default and `selected_error` handling are
-  unchanged from v0.11.0, so the upgrade does not alter Whitaker's discovery
+  unchanged from v0.11.0, so the upgrade does not alter Whitaker's selector
   outcome. The new test records that fact.
+- The upgrade changes one discovery outcome: an `extends` chain is bounded at
+  64 files including the starting file, so a longer chain that loaded under
+  v0.11.0 now fails with `ExtendsDepthExceeded`. This is the sole accepted
+  configuration-behaviour change under the tolerances; the users' guide
+  documents it, and the regression test asserts the depth-limit diagnostic
+  rather than any error.
 - `whitaker-common` has its own Fluent localizer and does not depend on
   OrthoConfig, so the upstream localization changes do not reach the lint
   crates.
@@ -315,6 +392,19 @@ exercise Whitaker's integration boundary with the real locked interface.
 - 2026-12-02: Replace the `docs/ortho_l10n/README.md` symlink with a
   compatibility page that links to both upstream READMEs, so the versioned
   guide's `../ortho_l10n/README.md` link opens readable content on GitHub.
+- 2026-12-02: Record the pre-upgrade inventory limitation rather than rebuilding
+  the base tree. The configuration target adds exactly the five migration
+  cases, so its base inventory is the migrated count less five.
+- 2026-12-02: Document the 64-file `extends` bound in the user's guide and add
+  a dated amendment to ADR 0008 instead of rewriting the accepted decision.
+- 2026-12-02: Leave null resets, Serde aliases, append-vector ordering, and
+  scalar/object environment conflicts untested because they are not
+  representable at the configuration DTO and environment boundaries; record the
+  evidence in the plan rather than adding a vacuous test.
+- 2026-12-02: Accept the `extends` depth bound as the sole configuration
+  behaviour change of the upgrade. It is upstream v0.12.0 behaviour, documented
+  in the user's guide, and the test asserts the specific `ExtendsDepthExceeded`
+  diagnostic rather than any error.
 
 ## Outcomes & retrospective
 

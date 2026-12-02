@@ -234,6 +234,12 @@ fn explicit_cli_value_equal_to_default_overrides_file(
     let root = root_res?;
     let default_locale = Diagnostics::default().locale;
     write(&root, "whitaker.toml", "[diagnostics]\nlocale = 'cy'\n")?;
+    let file_only = sources(&root, Arc::new(MapEnv::new()), json!({}));
+    ensure_eq(
+        &locale(&file_only)?,
+        &"cy",
+        "the fixture file supplies the locale before the CLI override",
+    )?;
     let cli = json!({"diagnostics": {"locale": default_locale.clone()}});
     ensure_eq(
         &locale(&sources(&root, Arc::new(MapEnv::new()), cli))?,

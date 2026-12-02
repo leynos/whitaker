@@ -247,6 +247,13 @@ fn unusable_explicit_selector_fails_closed(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let root = root_res?;
     write(&root, "whitaker.toml", "[diagnostics]\nlocale = 'cy'\n")?;
+    let fixture = sources(&root, Arc::new(MapEnv::new()), json!({}));
+    let loaded = load_with_sources(&fixture)?;
+    ensure_eq(
+        &loaded.settings.diagnostics.locale,
+        &"cy",
+        "the fixture project file loads without an explicit selector",
+    )?;
     let missing = root.path().join("missing.toml");
     let mut input = sources(&root, Arc::new(MapEnv::new()), json!({}));
     if from_cli {
@@ -256,9 +263,12 @@ fn unusable_explicit_selector_fails_closed(
         input.discovery = env.clone();
         input.environment = env;
     }
+    let error = load_with_sources(&input)
+        .err()
+        .ok_or("an explicit selector that names no file must not fall back to discovery")?;
     ensure(
-        load_with_sources(&input).is_err(),
-        "an explicit selector that names no file must not fall back to discovery",
+        error.to_string().contains("missing.toml"),
+        format!("the selector failure must name the missing file, got {error}"),
     )?;
     Ok(())
 }
@@ -297,9 +307,14 @@ fn extends_chain_respects_depth_limit(
         "a chain within the limit loads its terminal value",
     )?;
     write_extends_chain(&root, ortho_config::MAX_EXTENDS_DEPTH + 1)?;
+    let error = load_with_sources(&sources(&root, Arc::new(MapEnv::new()), json!({})))
+        .err()
+        .ok_or("a chain beyond the limit must fail rather than load partially")?;
     ensure(
-        load_with_sources(&sources(&root, Arc::new(MapEnv::new()), json!({}))).is_err(),
-        "a chain beyond the limit must fail rather than load partially",
+        error
+            .to_string()
+            .contains("exceeds the maximum depth of 64 files"),
+        format!("the over-limit chain must report the depth limit, got {error}"),
     )?;
     Ok(())
 }
