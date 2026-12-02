@@ -22,7 +22,9 @@ unreleased capabilities in those guides are not part of any adoption.
 
 The fetched tag object and peeled commit match the values recorded above, the
 imported bytes match the upstream blobs, and the SHA-256 values were computed
-from the imported files. The v0.11.0 guide is imported because it is the
+from the imported files. The matching Git blob IDs are `573572a0` for the
+user's guide, `7d5c3084` for the v0.12.0 migration guide, and `ce3e1bed` for
+the v0.11.0 migration guide. The v0.11.0 guide is imported because it is the
 intervening release guide and the v0.12.0 user's guide links to it.
 
 The existing v0.10.0 user's guide already occupies

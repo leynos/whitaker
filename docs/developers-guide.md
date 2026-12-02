@@ -115,7 +115,7 @@ the Linux CI lane executes that target.
 
 ## CLI configuration boundary
 
-The `whitaker-cli` application package owns the OrthoConfig v0.10.0 source
+The `whitaker-cli` application package owns the OrthoConfig v0.12.0 source
 boundary. It is a configuration foundation, with no executable or command
 dispatch. The root CLI integration can construct `Sources` with its selected
 command, optional file selector, injected discovery and scan environments, and
