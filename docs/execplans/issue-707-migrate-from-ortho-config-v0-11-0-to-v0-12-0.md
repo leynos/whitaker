@@ -299,8 +299,13 @@ exercise Whitaker's integration boundary with the real locked interface.
   requirement.
 - 2026-12-02: Address the CodeRabbit documentation findings with repository
   entry points rather than editing the byte-preserved guides: index the
-  versioned user's-guide symlink, add the upstream changelog and Hello World
+  versioned user's guide, add the upstream README, changelog, and Hello World
   example targets, and add the cited ADR and section anchors.
+- 2026-12-02: Store the imported v0.12.0 user's guide at
+  `docs/ortho-config-v0-12-0/users-guide.md` and keep
+  `docs/ortho-config-users-guide-v0-12-0.md` as a symlink. The index then
+  points at a real tracked file, while the prefix path and the byte-preserved
+  SHA-256 remain available.
 
 ## Outcomes & retrospective
 
