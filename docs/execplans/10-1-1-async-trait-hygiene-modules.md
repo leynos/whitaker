@@ -416,18 +416,18 @@ and its re-use policy.
   Every remote branch was fetched and scanned before allocating, per the
   ADR-number hazard the plan records. Date/Author: 2026-12-01, implementing
   agent.
-- Decision D-13 (tolerance overage, accepted): the change is 40 non-plan
-  files and 5,295 net lines, against limits of 40 files and 4,500 lines. The
-  file count is exactly at its limit; the line count is 795 over. The overage
-  has three causes: the proof obligations needed three Verus files rather than
-  two (the 400-line rule forced the witness and its spec block into their own
-  file), the behavioural suite needed a world that survives CodeScene's
-  duplication checks, and the assessment round added determinism and generator
-  repairs with their tests. The alternative would be dropping required
-  evidence, which the plan forbids. Recorded rather than raised as a blocker
-  because the user's standing instruction was to complete and merge; it is
-  reported alongside the final outcome. Disposition: accepted and reported, not
-  waived silently. Date/Author: 2026-12-02, implementing agent.
+- Decision D-13 (tolerance overage, accepted): the change is 41 non-plan
+  files and 5,406 net lines, against limits of 40 files and 4,500 lines. Both
+  limits are exceeded: by one file and by 906 lines. The overage has three
+  causes: the proof obligations needed three Verus files rather than two (the
+  400-line rule forced the witness and its spec block into their own file), the
+  behavioural suite needed a world that survives CodeScene's duplication
+  checks, and the assessment round added determinism and generator repairs with
+  their tests. The alternative would be dropping required evidence, which the
+  plan forbids. Recorded rather than raised as a blocker because the user's
+  standing instruction was to complete and merge; it is reported alongside the
+  final outcome. Disposition: accepted and reported, not waived silently.
+  Date/Author: 2026-12-02, implementing agent.
 - Decision D-9: impl-method shapes are out of scope.
   Rationale: `async_trait_signature_markers_present` needs only the trait-side
   `'async_trait` markers for local traits. Impls of foreign `#[async_trait]`
