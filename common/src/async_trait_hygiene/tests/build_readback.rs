@@ -1,0 +1,181 @@
+//! Reads every supplied fact back out of the built index.
+//!
+//! This is the P-FAITHFUL check: every fact the generator supplied must be
+//! readable through the accessors, and the index must hold nothing the facts
+//! did not supply.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::build_props::Fact;
+use crate::async_trait_hygiene::AsyncTraitFamilyIndex;
+
+/// Reads every fact back out of the index and compares with the input.
+///
+/// This checks both halves of P-FAITHFUL: every supplied fact is readable, and
+/// the index holds nothing the facts did not supply.
+pub(crate) fn assert_faithful(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
+    assert_traits_read_back(facts, index);
+    assert_dyn_uses_read_back(facts, index);
+    assert_supertraits_read_back(facts, index);
+    assert_impls_read_back(facts, index);
+    assert_methods_read_back(facts, index);
+    assert_aliases_read_back(facts, index);
+}
+
+/// Compares every recorded trait with the facts.
+fn assert_traits_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
+    let facts_map: BTreeMap<u32, (&str, u32)> = facts
+        .iter()
+        .filter_map(|fact| match fact {
+            Fact::Trait(key, name, parent) => Some((*key, (*name, *parent))),
+            _ => None,
+        })
+        .collect();
+    let recorded: BTreeMap<u32, (&str, u32, String)> = index
+        .traits()
+        .filter_map(|key| {
+            index.trait_info(key).map(|info| {
+                (
+                    *key,
+                    (info.name(), *info.parent(), info.def_path().to_owned()),
+                )
+            })
+        })
+        .collect();
+    let expected: BTreeMap<u32, (&str, u32, String)> = facts_map
+        .into_iter()
+        .map(|(key, (name, parent))| (key, (name, parent, format!("crate::{name}"))))
+        .collect();
+    assert_eq!(recorded, expected, "traits differ");
+}
+
+/// Compares every dyn-use set with the facts.
+fn assert_dyn_uses_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
+    let expected = fold_sets(facts, |fact| match fact {
+        Fact::DynUse(key, site) => Some((*key, *site)),
+        _ => None,
+    });
+    assert_sets_read_back(index, &expected, "dyn use sites", |subject, key| {
+        subject.dyn_use_sites(&key).copied().collect()
+    });
+}
+
+/// Compares every supertrait set with the facts.
+fn assert_supertraits_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
+    let expected = fold_sets(facts, |fact| match fact {
+        Fact::Supertrait(from, to) => Some((*from, *to)),
+        _ => None,
+    });
+    assert_sets_read_back(index, &expected, "supertraits", |subject, key| {
+        subject.supertraits_of(&key).copied().collect()
+    });
+}
+
+/// Folds a fact's key/value pairs into sets keyed by the first element.
+fn fold_sets(
+    facts: &[Fact],
+    extract: impl Fn(&Fact) -> Option<(u32, u32)>,
+) -> BTreeMap<u32, BTreeSet<u32>> {
+    facts
+        .iter()
+        .filter_map(extract)
+        .fold(BTreeMap::new(), |mut acc, (key, value)| {
+            acc.entry(key).or_default().insert(value);
+            acc
+        })
+}
+
+/// Compares one keyed set family with what the index reports.
+fn assert_sets_read_back(
+    subject: &AsyncTraitFamilyIndex<u32, u32>,
+    expected: &BTreeMap<u32, BTreeSet<u32>>,
+    label: &str,
+    recorded: impl Fn(&AsyncTraitFamilyIndex<u32, u32>, u32) -> BTreeSet<u32>,
+) {
+    for key in subject.traits() {
+        let wanted = expected.get(key).cloned().unwrap_or_default();
+        assert_eq!(recorded(subject, *key), wanted, "{label} for {key} differ");
+    }
+}
+
+/// Compares every impl with the facts, including its bound.
+fn assert_impls_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
+    let expected: BTreeMap<u32, (u32, u32)> = facts
+        .iter()
+        .filter_map(|fact| match fact {
+            Fact::Impl(key, trait_key, bound) => Some((*key, (*trait_key, *bound))),
+            _ => None,
+        })
+        .collect();
+    for (key, (trait_key, bound)) in &expected {
+        let info = index
+            .impl_info(key)
+            .expect("a supplied impl must read back");
+        assert_eq!(
+            info.trait_key(),
+            trait_key,
+            "impl {key} names another trait"
+        );
+        let bounds: BTreeSet<u32> = info
+            .self_ty()
+            .type_param_bounds()
+            .map(|bounds| bounds.iter().copied().collect())
+            .unwrap_or_default();
+        assert_eq!(bounds, BTreeSet::from([*bound]), "impl {key} bounds differ");
+        assert_eq!(info.def_path(), "crate::impls", "impl {key} path differs");
+    }
+    assert_eq!(index.impls().count(), expected.len(), "impl count differs");
+}
+
+/// Compares every method key and shape with the facts.
+fn assert_methods_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
+    let expected: BTreeSet<(u32, u32, String, u32)> = facts
+        .iter()
+        .filter_map(|fact| match fact {
+            Fact::Method(trait_key, method_key) | Fact::MethodLocal(trait_key, method_key, _) => {
+                Some((*trait_key, *method_key, String::from("run"), *method_key))
+            }
+            _ => None,
+        })
+        .collect();
+    let recorded: BTreeSet<(u32, u32, String, u32)> = index
+        .traits()
+        .flat_map(|trait_key| {
+            index.methods_of(trait_key).map(move |(method_key, shape)| {
+                (
+                    *trait_key,
+                    *method_key,
+                    shape.name().to_owned(),
+                    *shape.return_site(),
+                )
+            })
+        })
+        .collect();
+    assert_eq!(recorded, expected, "method shapes differ");
+}
+
+/// Compares every recorded alias with the facts.
+fn assert_aliases_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
+    let expected: BTreeSet<u32> = facts
+        .iter()
+        .filter_map(|fact| match fact {
+            Fact::Alias(key) => Some(*key),
+            _ => None,
+        })
+        .collect();
+    let recorded: BTreeSet<u32> = index.boxed_future_aliases().map(|(key, _)| *key).collect();
+    assert_eq!(recorded, expected, "alias keys differ");
+    for key in &expected {
+        let info = index
+            .boxed_future_alias(key)
+            .expect("a supplied alias must read back");
+        assert_eq!(info.name(), "BoxFuture", "alias {key} name differs");
+        assert_eq!(
+            info.def_path(),
+            "crate::BoxFuture",
+            "alias {key} path differs"
+        );
+        assert!(info.send().is_send(), "alias {key} lost its Send bound");
+        assert!(info.has_lifetime_param(), "alias {key} lost its lifetime");
+    }
+}
