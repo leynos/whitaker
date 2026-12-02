@@ -41,8 +41,8 @@ proptest! {
     #[test]
     fn kernel_matches_oracle_on_generated_graphs(
         node_count in 4_usize..=12,
-        successors in prop::collection::vec(prop::collection::vec(0_usize..12, 0..4), 12..13),
-        roots in prop::collection::vec(0_usize..12, 0..5),
+        successors in prop::collection::vec(prop::collection::vec(0_usize..16, 0..4), 12..13),
+        roots in prop::collection::vec(0_usize..16, 0..5),
     ) {
         let (adjacency, drawn_roots) = draw_graph(node_count, &successors, &roots);
         prop_assert_eq!(
@@ -54,8 +54,8 @@ proptest! {
     #[test]
     fn result_contains_roots_stays_closed_and_grows_monotonically(
         node_count in 4_usize..=12,
-        successors in prop::collection::vec(prop::collection::vec(0_usize..12, 0..4), 12..13),
-        roots in prop::collection::vec(0_usize..12, 0..5),
+        successors in prop::collection::vec(prop::collection::vec(0_usize..16, 0..4), 12..13),
+        roots in prop::collection::vec(0_usize..16, 0..5),
     ) {
         let (adjacency, drawn_roots) = draw_graph(node_count, &successors, &roots);
         let visited = reachable_from(&adjacency, &drawn_roots);
