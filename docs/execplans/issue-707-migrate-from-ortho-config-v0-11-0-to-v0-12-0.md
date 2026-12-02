@@ -414,6 +414,10 @@ full configuration suite passed 39/39.
   behaviour change of the upgrade. It is upstream v0.12.0 behaviour, documented
   in the user's guide, and the test asserts the specific `ExtendsDepthExceeded`
   diagnostic rather than any error.
+- 2026-12-02: Rebase onto `origin/main` at `6dfc244e` (a dependabot lockfile
+  bump). The inherited change touches only `Cargo.lock`; the rebased lockfile
+  retains clap 4.6.10 and zstd 0.14.5 and adds the OrthoConfig 0.12.0 entries.
+  The baseline record remains the original survey commit `4970357`.
 
 ## Outcomes & retrospective
 
