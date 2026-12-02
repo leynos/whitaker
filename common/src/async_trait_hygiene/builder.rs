@@ -132,7 +132,7 @@ pub(crate) struct IndexedFacts<K, S> {
     pub(crate) supertraits: BTreeMap<K, BTreeSet<K>>,
     pub(crate) dyn_required: BTreeSet<K>,
     pub(crate) boxed_future_aliases: BTreeMap<K, BoxedFutureAliasInfo>,
-    pub(crate) method_shapes: BTreeMap<MethodKey<K>, AsyncMethodShape<K, S>>,
+    pub(crate) method_shapes: BTreeMap<K, BTreeMap<K, AsyncMethodShape<K, S>>>,
     pub(crate) impls: BTreeMap<K, ImplInfo<K>>,
 }
 
@@ -148,11 +148,10 @@ where
     let traits = collect_keyed(&facts.traits);
     let impls = collect_keyed(&facts.impls);
     let boxed_future_aliases = collect_keyed(&facts.aliases);
-    let method_shapes = collect_keyed(&facts.methods);
-    let supertraits = collect_supertraits(facts, &traits)?;
-    let dyn_uses = collect_dyn_uses(facts, &traits)?;
-    check_method_references(&method_shapes, &traits, &boxed_future_aliases)?;
-    check_impl_references(&impls, &traits)?;
+    reject_unknown_references(facts, &traits, &boxed_future_aliases)?;
+    let method_shapes = group_methods(facts);
+    let supertraits = group_supertraits(facts);
+    let dyn_uses = group_dyn_uses(facts);
     let trait_keys: BTreeSet<K> = traits.keys().copied().collect();
     let roots: BTreeSet<K> = dyn_uses.keys().copied().collect();
     let dyn_required = dyn_required_closure(&trait_keys, &roots, &supertraits);
@@ -213,106 +212,121 @@ where
         .collect()
 }
 
-/// Sorts supertrait edges into a map, rejecting unrecorded trait keys.
-fn collect_supertraits<K, S>(
-    facts: &AsyncTraitFamilyFacts<K, S>,
-    traits: &BTreeMap<K, TraitInfo<K>>,
-) -> Result<BTreeMap<K, BTreeSet<K>>, FamilyIndexError<K>>
+/// Groups supertrait edges by the declaring trait.
+fn group_supertraits<K, S>(facts: &AsyncTraitFamilyFacts<K, S>) -> BTreeMap<K, BTreeSet<K>>
 where
     K: Ord + Copy,
 {
     let mut supertraits: BTreeMap<K, BTreeSet<K>> = BTreeMap::new();
     for &(trait_key, supertrait_key) in &facts.supertraits {
-        require_trait(traits, supertrait_key, FactKind::Supertrait)?;
-        require_trait(traits, trait_key, FactKind::Supertrait)?;
         supertraits
             .entry(trait_key)
             .or_default()
             .insert(supertrait_key);
     }
-    Ok(supertraits)
+    supertraits
 }
 
-/// Sorts dyn uses into a map, rejecting unrecorded trait keys.
-fn collect_dyn_uses<K, S>(
-    facts: &AsyncTraitFamilyFacts<K, S>,
-    traits: &BTreeMap<K, TraitInfo<K>>,
-) -> Result<BTreeMap<K, BTreeSet<S>>, FamilyIndexError<K>>
+/// Groups dyn-use sites by the trait used behind `dyn`.
+fn group_dyn_uses<K, S>(facts: &AsyncTraitFamilyFacts<K, S>) -> BTreeMap<K, BTreeSet<S>>
 where
     K: Ord + Copy,
     S: Ord + Clone,
 {
     let mut dyn_uses: BTreeMap<K, BTreeSet<S>> = BTreeMap::new();
     for (trait_key, site) in &facts.dyn_uses {
-        require_trait(traits, *trait_key, FactKind::DynUse)?;
         dyn_uses.entry(*trait_key).or_default().insert(site.clone());
     }
-    Ok(dyn_uses)
+    dyn_uses
 }
 
-/// Rejects method shapes that name an unrecorded trait or alias.
-fn check_method_references<K, S>(
-    methods: &BTreeMap<MethodKey<K>, AsyncMethodShape<K, S>>,
+/// Groups method shapes by trait, then by method item.
+fn group_methods<K, S>(
+    facts: &AsyncTraitFamilyFacts<K, S>,
+) -> BTreeMap<K, BTreeMap<K, AsyncMethodShape<K, S>>>
+where
+    K: Ord + Copy,
+    S: Ord + Clone,
+{
+    let mut grouped: BTreeMap<K, BTreeMap<K, AsyncMethodShape<K, S>>> = BTreeMap::new();
+    for (key, shape) in &facts.methods {
+        grouped
+            .entry(*key.trait_key())
+            .or_default()
+            .insert(*key.method_key(), shape.clone());
+    }
+    grouped
+}
+
+/// Rejects every reference that does not resolve, reporting the least key.
+///
+/// Every candidate is collected before one is chosen, so the reported error
+/// depends only on the fact set and never on the order its facts arrived in.
+fn reject_unknown_references<K, S>(
+    facts: &AsyncTraitFamilyFacts<K, S>,
     traits: &BTreeMap<K, TraitInfo<K>>,
     aliases: &BTreeMap<K, BoxedFutureAliasInfo>,
 ) -> Result<(), FamilyIndexError<K>>
 where
     K: Ord + Copy,
 {
-    for (key, shape) in methods {
-        require_trait(traits, *key.trait_key(), FactKind::Method)?;
-        if let ReturnShape::BoxedFutureAlias {
-            alias: AliasRef::Local(alias_key),
-            ..
-        } = shape.return_shape()
-            && !aliases.contains_key(alias_key)
-        {
-            return Err(FamilyIndexError::UnknownKey {
-                key: *alias_key,
-                expected: FactKind::Alias,
-                referenced_by: FactKind::ReturnAlias,
-            });
+    let mut missing: Vec<(K, FactKind, FactKind)> = Vec::new();
+    for &(trait_key, supertrait_key) in &facts.supertraits {
+        record_missing(&mut missing, traits, supertrait_key, FactKind::Supertrait);
+        record_missing(&mut missing, traits, trait_key, FactKind::Supertrait);
+    }
+    for (trait_key, _) in &facts.dyn_uses {
+        record_missing(&mut missing, traits, *trait_key, FactKind::DynUse);
+    }
+    for (key, shape) in &facts.methods {
+        record_missing(&mut missing, traits, *key.trait_key(), FactKind::Method);
+        record_missing_alias(&mut missing, aliases, shape.return_shape());
+    }
+    for info in facts.impls.iter().map(|(_, info)| info) {
+        record_missing(&mut missing, traits, *info.trait_key(), FactKind::Impl);
+        for bound in info.self_ty().type_param_bounds().into_iter().flatten() {
+            record_missing(&mut missing, traits, *bound, FactKind::ImplBound);
         }
     }
-    Ok(())
-}
-
-/// Rejects impls that name an unrecorded trait.
-fn check_impl_references<K>(
-    impls: &BTreeMap<K, ImplInfo<K>>,
-    traits: &BTreeMap<K, TraitInfo<K>>,
-) -> Result<(), FamilyIndexError<K>>
-where
-    K: Ord + Copy,
-{
-    for info in impls.values() {
-        require_trait(traits, *info.trait_key(), FactKind::Impl)?;
-        let Some(bounds) = info.self_ty().type_param_bounds() else {
-            continue;
-        };
-        for bound in bounds {
-            require_trait(traits, *bound, FactKind::ImplBound)?;
-        }
+    missing.sort_unstable();
+    match missing.first() {
+        None => Ok(()),
+        Some(&(key, expected, referenced_by)) => Err(FamilyIndexError::UnknownKey {
+            key,
+            expected,
+            referenced_by,
+        }),
     }
-    Ok(())
 }
 
-/// Requires that `key` names a recorded trait.
-fn require_trait<K>(
+/// Records `key` when it does not name a recorded trait.
+fn record_missing<K>(
+    missing: &mut Vec<(K, FactKind, FactKind)>,
     traits: &BTreeMap<K, TraitInfo<K>>,
     key: K,
     referenced_by: FactKind,
-) -> Result<(), FamilyIndexError<K>>
-where
+) where
     K: Ord + Copy,
 {
-    if traits.contains_key(&key) {
-        Ok(())
-    } else {
-        Err(FamilyIndexError::UnknownKey {
-            key,
-            expected: FactKind::Trait,
-            referenced_by,
-        })
+    if !traits.contains_key(&key) {
+        missing.push((key, FactKind::Trait, referenced_by));
+    }
+}
+
+/// Records a local alias reference that does not name a recorded alias.
+fn record_missing_alias<K>(
+    missing: &mut Vec<(K, FactKind, FactKind)>,
+    aliases: &BTreeMap<K, BoxedFutureAliasInfo>,
+    shape: &ReturnShape<K>,
+) where
+    K: Ord + Copy,
+{
+    if let ReturnShape::BoxedFutureAlias {
+        alias: AliasRef::Local(alias_key),
+        ..
+    } = shape
+        && !aliases.contains_key(alias_key)
+    {
+        missing.push((*alias_key, FactKind::Alias, FactKind::ReturnAlias));
     }
 }

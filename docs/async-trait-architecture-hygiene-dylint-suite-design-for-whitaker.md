@@ -404,9 +404,11 @@ feature-gated rustc dependencies.[^2]
 Add eight crates under `crates/` corresponding to the lint table. Each depends
 on:
 
-- `whitaker` with `features = ["dylint-driver"]` (to access
-  `AsyncTraitFamilyIndex`)
-- `common` (diagnostic helpers, i18n, etc)
+- `whitaker_lint_core` with `features = ["dylint-driver"]`, which re-exports
+  `HirAsyncTraitFamilyIndex` and `LocalItemKey`. ADR 0012 moved the
+  compiler-private helpers there; the root `whitaker` package has no
+  `dylint-driver` feature.
+- `whitaker-common` (diagnostic helpers, i18n, the family model, and so on)
 
 ### 6.3 Suite plumbing
 

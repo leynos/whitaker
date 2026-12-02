@@ -177,33 +177,72 @@ proptest! {
             permuted.swap(slot, swap);
         }
         prop_assert!(permuted.len() >= 2);
-        prop_assert_eq!(build_from(&facts).ok(), build_from(&permuted).ok());
+        prop_assert_eq!(build_from(&facts), build_from(&permuted));
+    }
+}
+
+/// Returns a copy of `facts` with one extra fact appended.
+fn with_extra(facts: &[Fact], extra: Fact) -> Vec<Fact> {
+    let mut extended = facts.to_vec();
+    extended.push(extra);
+    extended
+}
+
+/// Builds the error a dangling trait reference reports.
+fn unknown(key: u32, referenced_by: FactKind) -> FamilyIndexError<u32> {
+    FamilyIndexError::UnknownKey {
+        key,
+        expected: FactKind::Trait,
+        referenced_by,
     }
 }
 
 proptest! {
     #[test]
-    fn injecting_one_defect_is_rejected(seed in any::<u64>()) {
+    fn every_single_defect_is_rejected(seed in any::<u64>()) {
         let facts = draw_facts(seed);
-        let mut dangling = facts.clone();
-        dangling.push(Fact::Supertrait(0, 99));
-        prop_assert_eq!(
-            build_from(&dangling),
-            Err(FamilyIndexError::UnknownKey {
-                key: 99,
-                expected: FactKind::Trait,
-                referenced_by: FactKind::Supertrait,
-            })
-        );
-        let mut duplicate = facts.clone();
-        duplicate.push(Fact::Trait(0, "Tool", 0));
-        prop_assert_eq!(
-            build_from(&duplicate),
-            Err(FamilyIndexError::DuplicateKey {
-                key: 0,
-                first: FactKind::Trait,
-                second: FactKind::Trait,
-            })
-        );
+        let cases = [
+            (with_extra(&facts, Fact::Supertrait(0, 99)), unknown(99, FactKind::Supertrait)),
+            (with_extra(&facts, Fact::DynUse(98, 0)), unknown(98, FactKind::DynUse)),
+            (with_extra(&facts, Fact::Impl(60, 97, 0)), unknown(97, FactKind::Impl)),
+            (with_extra(&facts, Fact::Impl(61, 0, 96)), unknown(96, FactKind::ImplBound)),
+            (
+                with_extra(&facts, Fact::Trait(0, "Tool", 0)),
+                FamilyIndexError::DuplicateKey { key: 0, first: FactKind::Trait, second: FactKind::Trait },
+            ),
+            (
+                with_extra(&facts, Fact::Impl(0, 0, 0)),
+                FamilyIndexError::DuplicateKey { key: 0, first: FactKind::Trait, second: FactKind::Impl },
+            ),
+        ];
+        for (injected, expected) in cases {
+            prop_assert_eq!(build_from(&injected), Err(expected));
+        }
     }
+
+    /// With two defects the least key wins, whatever order they arrived in.
+    #[test]
+    fn the_least_missing_key_wins_whatever_the_order(seed in any::<u64>()) {
+        let facts = draw_facts(seed);
+        let forward = with_extra(&with_extra(&facts, Fact::Supertrait(0, 9)), Fact::DynUse(8, 0));
+        let backward = with_extra(&with_extra(&facts, Fact::DynUse(8, 0)), Fact::Supertrait(0, 9));
+        prop_assert_eq!(build_from(&forward), build_from(&backward));
+        prop_assert_eq!(build_from(&forward), Err(unknown(8, FactKind::DynUse)));
+    }
+}
+
+#[test]
+fn draw_reaches_every_value_below_its_bound() {
+    let mut state = 1_u64;
+    let draws: Vec<u32> = (0..128).map(|_| draw(&mut state, 3)).collect();
+    assert!(
+        draws.iter().all(|value| *value < 3),
+        "a draw left its range"
+    );
+    let distinct: BTreeSet<u32> = draws.iter().copied().collect();
+    assert_eq!(
+        distinct,
+        BTreeSet::from([0, 1, 2]),
+        "the generator collapsed"
+    );
 }

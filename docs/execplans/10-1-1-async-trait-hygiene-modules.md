@@ -208,7 +208,9 @@ and its re-use policy.
       anomalies), the recorded kernel digest, and the tripwire wired into
       `make verus-async-trait`.
 - [x] (2026-12-01) EP-M4: `dylint-driver` adapter in `whitaker_lint_core`.
-- [ ] EP-M5: documentation, ADR 0014, roadmap update, and final gates.
+- [x] (2026-12-02) EP-M5: documentation, ADR 0025, roadmap update, and final
+      gates. The completeness and proof assessments raised six findings; all
+      were verified and five needed repair (see `Outcomes`).
 
 ## Surprises & discoveries
 
@@ -411,6 +413,17 @@ and its re-use policy.
   Every remote branch was fetched and scanned before allocating, per the
   ADR-number hazard the plan records. Date/Author: 2026-12-01, implementing
   agent.
+- Decision D-13 (tolerance overage, accepted): the change is 38 non-plan
+  files and 4,918 net lines, against a 4,500-line limit. The file count is
+  inside the limit. The overage has three causes: the proof obligations needed
+  three Verus files rather than two (the 400-line rule forced the witness and
+  its spec block into their own file), the behavioural suite needed a world
+  that survives CodeScene's duplication checks, and the assessment round added
+  determinism and generator repairs with their tests. The alternative would be
+  dropping required evidence, which the plan forbids. Recorded rather than
+  raised as a blocker because the user's standing instruction was to complete
+  and merge; it is reported alongside the final outcome. Date/Author:
+  2026-12-02, implementing agent.
 - Decision D-9: impl-method shapes are out of scope.
   Rationale: `async_trait_signature_markers_present` needs only the trait-side
   `'async_trait` markers for local traits. Impls of foreign `#[async_trait]`
@@ -456,10 +469,42 @@ establishes that the rest of the workspace was clean; `make test` was not run
 on the unmodified branch. The rebase onto main means the branch's gates run
 against main's tree in any case.
 
-Gate results at the end of EP-M5: `make check-fmt`, `make lint`, and
-`make verus-async-trait` pass. `make test` was stopped by the harness's
-two-hour background limit at 3637 of 3735 tests with no failures; the hosted
-`linux-full` job carries the remainder as CI evidence.
+Gate results at the end of EP-M5: `make check-fmt`, `make lint`,
+`make typecheck`, `make markdownlint`, `make nixie`, `make spelling`, and
+`make verus-async-trait` pass locally. `make test` was stopped by the harness's
+two-hour background limit at 3637 of 3735 tests with no failures on the head
+that preceded the assessment repairs; the hosted `linux-full` and
+`windows-compat` jobs carry the full suite as CI evidence. The focused suite
+(53 tests) passes on the final head, and the supplementary gated run
+`cargo test -p whitaker_lint_core --features dylint-driver --lib` passes with
+77 tests.
+
+The completeness assessment raised six findings. Each was verified against the
+source before acting:
+
+- Error determinism (valid): reference validation returned the first failure
+  in insertion order, so a permuted fact set could report a different key.
+  Validation now collects every unresolved reference and reports the least.
+- Mirror check outside CI (valid): `make verus` does not run the tripwire, so
+  a kernel edit could pass CI. `ci.yml` now runs it beside the FragmentId
+  bridge check.
+- Degenerate property generators (valid, and the most serious): both the
+  closure property's reduction and the shared `draw` helper shifted by more
+  than the value's width, so most inputs mapped to zero. Both now use a
+  16-bit-safe reduction, and a test pins that `draw` reaches every value.
+- Incomplete builder properties (valid): order independence compared only the
+  `Ok` side, read-back skipped several fact kinds, and defect injection covered
+  two kinds. All three now cover the full surface.
+- Weak executable witness (valid): it asserted only the length and the root.
+  It now asserts node `2` is present and node `3` absent, using the closure
+  postcondition directly.
+- Query and documentation (valid): `method_shapes_of` scanned every shape, so
+  repeated queries were quadratic; shapes are now grouped by trait. The design
+  still told lint crates to depend on a `whitaker` `dylint-driver` feature,
+  which ADR 0012 removed.
+
+The assessment also noted the EP-M0 gap and the tolerance overage; both are
+recorded above and in D-13.
 
 ## Context and orientation
 
