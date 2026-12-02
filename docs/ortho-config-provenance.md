@@ -16,7 +16,7 @@ unreleased capabilities in those guides are not part of any adoption.
 
 | Upstream path at the commit       | Imported path                                          | SHA-256                                                            |
 | --------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------ |
-| `docs/users-guide.md`             | `docs/ortho-config-users-guide-v0-12-0.md`             | `cf9bfb6f8d1b51a6153cca43d1c3b11d1ce9078a62e1163e7d889772bd5e7eaf` |
+| `docs/users-guide.md`             | `docs/ortho-config-v0-12-0/users-guide.md`             | `cf9bfb6f8d1b51a6153cca43d1c3b11d1ce9078a62e1163e7d889772bd5e7eaf` |
 | `docs/v0-12-0-migration-guide.md` | `docs/ortho-config-v0-12-0/v0-12-0-migration-guide.md` | `1df1d8a62835f0208af65ea88121fb4c6a8a2c174bfe1e8a679077a9d77447e1` |
 | `docs/v0-11-0-migration-guide.md` | `docs/ortho-config-v0-12-0/v0-11-0-migration-guide.md` | `b19d19d05c644829585e5e78f7972d7d68487ff35501695890ea4fddad5f98da` |
 
@@ -28,19 +28,19 @@ the v0.11.0 migration guide. The v0.11.0 guide is imported because it is the
 intervening release guide and the v0.12.0 user's guide links to it.
 
 The existing v0.10.0 user's guide already occupies
-`docs/ortho-config-users-guide.md`, so the v0.12.0 guide is stored as
-`docs/ortho-config-users-guide-v0-12-0.md`. The
-`docs/ortho-config-v0-12-0/users-guide.md` symlink points at it, which keeps
-the migration guide's unchanged `users-guide.md` relative links resolving to
-the v0.12.0 guide. The root-level `ortho-config-v0-12-0-migration-guide.md` and
-`v0-12-0-migration-guide.md` files are compatibility entry points, following
-the v0.10.0 convention.
+`docs/ortho-config-users-guide.md`, so the v0.12.0 guide is stored at
+`docs/ortho-config-v0-12-0/users-guide.md`. The
+`docs/ortho-config-users-guide-v0-12-0.md` symlink preserves the v0.12.0 prefix
+path, and the migration guide's unchanged `users-guide.md` relative links
+resolve to the imported guide. The root-level
+`ortho-config-v0-12-0-migration-guide.md` and `v0-12-0-migration-guide.md`
+files are compatibility entry points, following the v0.10.0 convention.
 
 Relative-link mappings for the v0.12.0 set:
 
 | Link target                    | Destination                                              | Resolution                                                    |
 | ------------------------------ | -------------------------------------------------------- | ------------------------------------------------------------- |
-| `users-guide.md`               | `docs/ortho-config-v0-12-0/users-guide.md`               | Symlink to the imported v0.12.0 guide                         |
+| `users-guide.md`               | `docs/ortho-config-v0-12-0/users-guide.md`               | Imported v0.12.0 guide                                        |
 | `v0-12-0-migration-guide.md`   | `docs/ortho-config-v0-12-0/v0-12-0-migration-guide.md`   | Imported guide                                                |
 | `v0-11-0-migration-guide.md`   | `docs/ortho-config-v0-12-0/v0-11-0-migration-guide.md`   | Imported intervening guide                                    |
 | `v0-10-0-migration-guide.md`   | `docs/ortho-config-v0-12-0/v0-10-0-migration-guide.md`   | Entry point to `docs/ortho-config/v0-10-0-migration-guide.md` |
@@ -56,17 +56,18 @@ Relative-link mappings for the v0.12.0 set:
 | `../CHANGELOG.md`              | `docs/CHANGELOG.md`                                      | Entry point to the upstream v0.12.0 changelog                 |
 | `../examples/hello_world/`     | `docs/examples/hello_world/`                             | Entry point to the upstream v0.12.0 example                   |
 
-The mappings above apply when the guide is opened through the versioned
-`docs/ortho-config-v0-12-0/users-guide.md` symlink. The root-level
-`docs/ortho-config-users-guide-v0-12-0.md` copy resolves its
-`v0-12-0-migration-guide.md`, `v0-11-0-migration-guide.md`,
-`v0-10-0-migration-guide.md`, `v0-9-0-migration-guide.md`, `adrs/adr-0029-...`,
-`cargo-orthohelp-api-guide.md`, and `cargo-orthohelp-design.md` links through
-the root compatibility entry points. Its `developers-guide.md` link resolves to
-Whitaker's own developer's guide because the root path is already taken, so a
-reader who wants the OrthoConfig guide should use the versioned symlink. The
-`../README.md`, `../CHANGELOG.md`, and `../examples/hello_world/` links resolve
-through the root-level entry points recorded above.
+The mappings above apply when the guide is opened at
+`docs/ortho-config-v0-12-0/users-guide.md`; its `../` links resolve under
+`docs/` and use the entry points recorded above.
+
+The `docs/ortho-config-users-guide-v0-12-0.md` symlink preserves the prefix
+path, but its relative links resolve from the repository root. Through that
+path, `../README.md` reaches the repository README (without the
+`install-the-documentation-generator` anchor), `../CHANGELOG.md` and
+`../examples/hello_world/` do not exist, and `developers-guide.md` reaches
+Whitaker's own developer's guide. The `v0-*-migration-guide.md` and
+`cargo-orthohelp-*` links reach the root compatibility entry points. Readers
+who need the OrthoConfig targets should use the versioned path.
 
 ## v0.10.0 provenance
 
