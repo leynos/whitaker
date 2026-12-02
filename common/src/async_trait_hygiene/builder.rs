@@ -145,10 +145,10 @@ where
     S: Ord + Clone,
 {
     reject_duplicate_keys(facts)?;
-    let traits = collect_traits(facts);
-    let impls = collect_impls(facts);
-    let boxed_future_aliases = collect_aliases(facts);
-    let method_shapes = collect_methods(facts);
+    let traits = collect_keyed(&facts.traits);
+    let impls = collect_keyed(&facts.impls);
+    let boxed_future_aliases = collect_keyed(&facts.aliases);
+    let method_shapes = collect_keyed(&facts.methods);
     let supertraits = collect_supertraits(facts, &traits)?;
     let dyn_uses = collect_dyn_uses(facts, &traits)?;
     check_method_references(&method_shapes, &traits, &boxed_future_aliases)?;
@@ -201,54 +201,15 @@ where
     Ok(())
 }
 
-/// Sorts the recorded traits into a map.
-fn collect_traits<K, S>(facts: &AsyncTraitFamilyFacts<K, S>) -> BTreeMap<K, TraitInfo<K>>
+/// Sorts keyed facts into a map, keeping the last value recorded for a key.
+fn collect_keyed<K, V>(entries: &[(K, V)]) -> BTreeMap<K, V>
 where
     K: Ord + Copy,
+    V: Clone,
 {
-    facts
-        .traits
+    entries
         .iter()
-        .map(|(key, info)| (*key, info.clone()))
-        .collect()
-}
-
-/// Sorts the recorded impls into a map.
-fn collect_impls<K, S>(facts: &AsyncTraitFamilyFacts<K, S>) -> BTreeMap<K, ImplInfo<K>>
-where
-    K: Ord + Copy,
-{
-    facts
-        .impls
-        .iter()
-        .map(|(key, info)| (*key, info.clone()))
-        .collect()
-}
-
-/// Sorts the recorded aliases into a map.
-fn collect_aliases<K, S>(facts: &AsyncTraitFamilyFacts<K, S>) -> BTreeMap<K, BoxedFutureAliasInfo>
-where
-    K: Ord + Copy,
-{
-    facts
-        .aliases
-        .iter()
-        .map(|(key, info)| (*key, info.clone()))
-        .collect()
-}
-
-/// Sorts the recorded method shapes into a map.
-fn collect_methods<K, S>(
-    facts: &AsyncTraitFamilyFacts<K, S>,
-) -> BTreeMap<MethodKey<K>, AsyncMethodShape<K, S>>
-where
-    K: Ord + Copy,
-    S: Ord + Clone,
-{
-    facts
-        .methods
-        .iter()
-        .map(|(key, shape)| (*key, shape.clone()))
+        .map(|(key, value)| (*key, value.clone()))
         .collect()
 }
 

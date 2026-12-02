@@ -286,22 +286,41 @@ fn derive_anomalies<K>(
 where
     K: Ord + Copy,
 {
-    let mut anomalies = BTreeSet::new();
-    for (&dyn_key, matched) in siblings {
-        if let SiblingMatch::Ambiguous(candidates) = matched {
-            anomalies.insert(FamilyAnomaly::AmbiguousNativeSibling {
-                dyn_trait: dyn_key,
-                candidates: candidates.clone(),
-            });
-        }
-    }
-    for (&native_key, dyn_traits) in native_of {
-        if dyn_traits.len() > 1 {
-            anomalies.insert(FamilyAnomaly::NativeSiblingSharedByMany {
-                native_trait: native_key,
-                dyn_traits: dyn_traits.clone(),
-            });
-        }
-    }
+    let mut anomalies = ambiguous_anomalies(siblings);
+    anomalies.extend(shared_native_anomalies(native_of));
     anomalies
+}
+
+/// Collects one anomaly for each dyn-facing trait with several candidates.
+fn ambiguous_anomalies<K>(siblings: &BTreeMap<K, SiblingMatch<K>>) -> BTreeSet<FamilyAnomaly<K>>
+where
+    K: Ord + Copy,
+{
+    siblings
+        .iter()
+        .filter_map(|(&dyn_trait, matched)| match matched {
+            SiblingMatch::Ambiguous(candidates) => Some(FamilyAnomaly::AmbiguousNativeSibling {
+                dyn_trait,
+                candidates: candidates.clone(),
+            }),
+            SiblingMatch::Unique(_) => None,
+        })
+        .collect()
+}
+
+/// Collects one anomaly for each native trait serving several dyn traits.
+fn shared_native_anomalies<K>(native_of: &BTreeMap<K, BTreeSet<K>>) -> BTreeSet<FamilyAnomaly<K>>
+where
+    K: Ord + Copy,
+{
+    native_of
+        .iter()
+        .filter(|(_, dyn_traits)| dyn_traits.len() > 1)
+        .map(
+            |(&native_trait, dyn_traits)| FamilyAnomaly::NativeSiblingSharedByMany {
+                native_trait,
+                dyn_traits: dyn_traits.clone(),
+            },
+        )
+        .collect()
 }
