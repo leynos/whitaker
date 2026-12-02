@@ -137,24 +137,32 @@ fn assert_faithful(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
     assert_supertraits_read_back(facts, index);
     assert_impls_read_back(facts, index);
     assert_methods_read_back(facts, index);
+    assert_aliases_read_back(facts, index);
 }
 
 /// Compares every recorded trait with the facts.
 fn assert_traits_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
-    let expected: BTreeMap<u32, (&str, u32)> = facts
+    let facts_map: BTreeMap<u32, (&str, u32)> = facts
         .iter()
         .filter_map(|fact| match fact {
             Fact::Trait(key, name, parent) => Some((*key, (*name, *parent))),
             _ => None,
         })
         .collect();
-    let recorded: BTreeMap<u32, (&str, u32)> = index
+    let recorded: BTreeMap<u32, (&str, u32, String)> = index
         .traits()
         .filter_map(|key| {
-            index
-                .trait_info(key)
-                .map(|info| (*key, (info.name(), *info.parent())))
+            index.trait_info(key).map(|info| {
+                (
+                    *key,
+                    (info.name(), *info.parent(), info.def_path().to_owned()),
+                )
+            })
         })
+        .collect();
+    let expected: BTreeMap<u32, (&str, u32, String)> = facts_map
+        .into_iter()
+        .map(|(key, (name, parent))| (key, (name, parent, format!("crate::{name}"))))
         .collect();
     assert_eq!(recorded, expected, "traits differ");
 }
@@ -165,8 +173,8 @@ fn assert_dyn_uses_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, 
         Fact::DynUse(key, site) => Some((*key, *site)),
         _ => None,
     });
-    assert_sets_read_back(&expected, "dyn use sites", |key| {
-        index.dyn_use_sites(&key).copied().collect()
+    assert_sets_read_back(index, &expected, "dyn use sites", |subject, key| {
+        subject.dyn_use_sites(&key).copied().collect()
     });
 }
 
@@ -176,8 +184,8 @@ fn assert_supertraits_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u3
         Fact::Supertrait(from, to) => Some((*from, *to)),
         _ => None,
     });
-    assert_sets_read_back(&expected, "supertraits", |key| {
-        index.supertraits_of(&key).copied().collect()
+    assert_sets_read_back(index, &expected, "supertraits", |subject, key| {
+        subject.supertraits_of(&key).copied().collect()
     });
 }
 
@@ -197,12 +205,14 @@ fn fold_sets(
 
 /// Compares one keyed set family with what the index reports.
 fn assert_sets_read_back(
+    subject: &AsyncTraitFamilyIndex<u32, u32>,
     expected: &BTreeMap<u32, BTreeSet<u32>>,
     label: &str,
-    recorded: impl Fn(u32) -> BTreeSet<u32>,
+    recorded: impl Fn(&AsyncTraitFamilyIndex<u32, u32>, u32) -> BTreeSet<u32>,
 ) {
-    for (key, values) in expected {
-        assert_eq!(&recorded(*key), values, "{label} for {key} differ");
+    for key in subject.traits() {
+        let wanted = expected.get(key).cloned().unwrap_or_default();
+        assert_eq!(recorded(subject, *key), wanted, "{label} for {key} differ");
     }
 }
 
@@ -230,30 +240,62 @@ fn assert_impls_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32
             .map(|bounds| bounds.iter().copied().collect())
             .unwrap_or_default();
         assert_eq!(bounds, BTreeSet::from([*bound]), "impl {key} bounds differ");
+        assert_eq!(info.def_path(), "crate::impls", "impl {key} path differs");
     }
     assert_eq!(index.impls().count(), expected.len(), "impl count differs");
 }
 
 /// Compares every method key and shape with the facts.
 fn assert_methods_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
-    let expected: BTreeSet<(u32, u32)> = facts
+    let expected: BTreeSet<(u32, u32, String, u32)> = facts
         .iter()
         .filter_map(|fact| match fact {
             Fact::Method(trait_key, method_key) | Fact::MethodLocal(trait_key, method_key, _) => {
-                Some((*trait_key, *method_key))
+                Some((*trait_key, *method_key, String::from("run"), *method_key))
             }
             _ => None,
         })
         .collect();
-    let recorded: BTreeSet<(u32, u32)> = index
+    let recorded: BTreeSet<(u32, u32, String, u32)> = index
         .traits()
         .flat_map(|trait_key| {
-            index
-                .methods_of(trait_key)
-                .map(move |(method_key, _)| (*trait_key, *method_key))
+            index.methods_of(trait_key).map(move |(method_key, shape)| {
+                (
+                    *trait_key,
+                    *method_key,
+                    shape.name().to_owned(),
+                    *shape.return_site(),
+                )
+            })
         })
         .collect();
-    assert_eq!(recorded, expected, "method keys differ");
+    assert_eq!(recorded, expected, "method shapes differ");
+}
+
+/// Compares every recorded alias with the facts.
+fn assert_aliases_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32>) {
+    let expected: BTreeSet<u32> = facts
+        .iter()
+        .filter_map(|fact| match fact {
+            Fact::Alias(key) => Some(*key),
+            _ => None,
+        })
+        .collect();
+    let recorded: BTreeSet<u32> = index.boxed_future_aliases().map(|(key, _)| *key).collect();
+    assert_eq!(recorded, expected, "alias keys differ");
+    for key in &expected {
+        let info = index
+            .boxed_future_alias(key)
+            .expect("a supplied alias must read back");
+        assert_eq!(info.name(), "BoxFuture", "alias {key} name differs");
+        assert_eq!(
+            info.def_path(),
+            "crate::BoxFuture",
+            "alias {key} path differs"
+        );
+        assert!(info.send().is_send(), "alias {key} lost its Send bound");
+        assert!(info.has_lifetime_param(), "alias {key} lost its lifetime");
+    }
 }
 
 proptest! {
@@ -335,7 +377,9 @@ proptest! {
         let mut facts = draw_facts(seed);
         facts.push(Fact::Supertrait(0, 9));
         facts.push(Fact::DynUse(8, 0));
-        facts.push(Fact::Trait(0, "Tool", 0));
+        // A conflicting duplicate: an overwrite would change the trait's name
+        // and parent, so the error must not depend on which copy came first.
+        facts.push(Fact::Trait(0, "OtherTool", 5));
         let mut permuted = facts.clone();
         let mut state = shuffle | 1;
         for slot in (1..permuted.len()).rev() {

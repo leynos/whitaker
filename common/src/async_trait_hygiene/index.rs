@@ -114,6 +114,11 @@ impl<K: Ord, S: Ord> AsyncTraitFamilyIndex<K, S> {
     /// Returns every dyn-required trait, in ascending order.
     pub fn dyn_required(&self) -> impl Iterator<Item = &K> { self.dyn_required.iter() }
 
+    /// Returns every boxed-future alias with its key, in ascending order.
+    pub fn boxed_future_aliases(&self) -> impl Iterator<Item = (&K, &BoxedFutureAliasInfo)> {
+        self.boxed_future_aliases.iter()
+    }
+
     /// Returns one boxed-future alias, or `None` when the key is unrecorded.
     #[must_use]
     pub fn boxed_future_alias(&self, key: &K) -> Option<&BoxedFutureAliasInfo> {

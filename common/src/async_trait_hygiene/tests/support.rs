@@ -140,6 +140,19 @@ fn assert_keys_disjoint(index: &AsyncTraitFamilyIndex<u32, u32>) {
         impls.is_disjoint(&methods),
         "RI-0: an impl key is a method key"
     );
+    let aliases: BTreeSet<u32> = index.boxed_future_aliases().map(|(key, _)| *key).collect();
+    assert!(
+        traits.is_disjoint(&aliases),
+        "RI-0: a trait key is an alias key"
+    );
+    assert!(
+        impls.is_disjoint(&aliases),
+        "RI-0: an impl key is an alias key"
+    );
+    assert!(
+        methods.is_disjoint(&aliases),
+        "RI-0: a method key is an alias key"
+    );
     for key in index.dyn_uses() {
         assert!(
             index.dyn_use_sites(key).next().is_some(),
