@@ -133,13 +133,15 @@ stream contract is covered by existing end-to-end tests:
   append or merge attribute. `selector_list_is_replaced` in
   `cli/tests/configuration/precedence.rs` pins replacement by a higher-priority
   source.
-- **Null resets:** The CLI layer passes through `ortho_config::sanitize_value`
-  in `cli/src/loader.rs` before merging, so a null CLI field is omitted and
-  leaves the file value in place; `omitted_cli_values_do_not_mask_file` in
-  `cli/tests/configuration/precedence.rs` pins that. The configuration DTOs
-  contain no `Option` fields, so the upstream append or null-reset merge has no
-  field to target. `cmds` values are opaque `serde_json::Value` data, not merge
-  controls.
+- **Null resets:** Two distinct behaviours are involved. The CLI layer passes
+  through `ortho_config::sanitize_value` in `cli/src/loader.rs` before merging,
+  so a null CLI field is omitted and leaves a lower-layer file value in place;
+  `omitted_cli_values_do_not_mask_file` in
+  `cli/tests/configuration/precedence.rs` pins that. Separately, the upstream
+  append-vector null reset clears an accumulated append vector, but no
+  configuration field carries an append-merge attribute, so there is no
+  accumulated vector to clear. `cmds` values are opaque `serde_json::Value`
+  data, not merge controls.
 - **Scalar/object environment conflicts:** `cli/src/environment.rs` recognizes
   a fixed allow-list of variable names and always inserts them into nested
   objects. An unrecognized scalar such as `WHITAKER_LINT` is ignored, and
@@ -404,7 +406,9 @@ full configuration suite passed 39/39.
   a dated amendment to ADR 0008 instead of rewriting the accepted decision.
 - 2026-12-02: Leave null resets, Serde aliases, append-vector ordering, and
   scalar/object environment conflicts untested because they are not
-  representable at the configuration DTO and environment boundaries; record the
+  representable at the configuration boundary: no alias or append attributes
+  exist, the CLI layer is sanitized before merging, and the environment
+  mapper's allow-list cannot create a scalar/object conflict. Record the
   evidence in the plan rather than adding a vacuous test.
 - 2026-12-02: Accept the `extends` depth bound as the sole configuration
   behaviour change of the upgrade. It is upstream v0.12.0 behaviour, documented
