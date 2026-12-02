@@ -44,8 +44,9 @@ v0.12.0 behaviours that the repository depends on.
 - `CHANGELOG.md` sections `0.12.0` and `0.11.0` at the peeled commit.
 - Repository baseline commit
   `4970357937c7c76bc6b1c88c315f8d2a688c58a0`.
-- Architectural context: [ADR 0008](adrs/adr-0008-ortho-config-cli-boundary.md)
-  and the [Whitaker CLI design](whitaker-cli-design.md).
+- Architectural context:
+  [ADR 0008](../adrs/adr-0008-ortho-config-cli-boundary.md) and the
+  [Whitaker CLI design](../whitaker-cli-design.md).
 - Issue: [leynos/whitaker#707](https://github.com/leynos/whitaker/issues/707).
   Earlier rollout work:
   [leynos/whitaker#523](https://github.com/leynos/whitaker/issues/523) (closed,
@@ -296,6 +297,10 @@ exercise Whitaker's integration boundary with the real locked interface.
 - 2026-12-02: Inherit OrthoConfig from the workspace in `cli/Cargo.toml`
   instead of repeating the version, so both application packages share one
   requirement.
+- 2026-12-02: Address the CodeRabbit documentation findings with repository
+  entry points rather than editing the byte-preserved guides: index the
+  versioned user's-guide symlink, add the upstream changelog and Hello World
+  example targets, and add the cited ADR and section anchors.
 
 ## Outcomes & retrospective
 

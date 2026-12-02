@@ -52,7 +52,7 @@ Relative-link mappings for the v0.12.0 set:
 | `cargo-orthohelp-api-guide.md` | `docs/ortho-config-v0-12-0/cargo-orthohelp-api-guide.md` | Entry point to the upstream v0.12.0 tag                       |
 | `cargo-orthohelp-design.md`    | `docs/ortho-config-v0-12-0/cargo-orthohelp-design.md`    | Entry point to the upstream v0.12.0 tag                       |
 | `../ortho_l10n/README.md`      | `docs/ortho_l10n/README.md`                              | Existing symlink to the top-level compatibility README        |
-| `../README.md`                 | `docs/README.md`                                         | Unresolved; the upstream repository README is not imported    |
+| `../README.md`                 | `docs/README.md`                                         | Entry point to the upstream v0.12.0 README installation guide |
 | `../CHANGELOG.md`              | `docs/CHANGELOG.md`                                      | Entry point to the upstream v0.12.0 changelog                 |
 | `../examples/hello_world/`     | `docs/examples/hello_world/`                             | Entry point to the upstream v0.12.0 example                   |
 
@@ -65,9 +65,8 @@ The mappings above apply when the guide is opened through the versioned
 the root compatibility entry points. Its `developers-guide.md` link resolves to
 Whitaker's own developer's guide because the root path is already taken, so a
 reader who wants the OrthoConfig guide should use the versioned symlink. The
-`../CHANGELOG.md` and `../examples/hello_world/` links resolve through the
-root-level entry points recorded above. Only the `../README.md` anchor remains
-unresolved because the upstream repository README is not imported.
+`../README.md`, `../CHANGELOG.md`, and `../examples/hello_world/` links resolve
+through the root-level entry points recorded above.
 
 ## v0.10.0 provenance
 
