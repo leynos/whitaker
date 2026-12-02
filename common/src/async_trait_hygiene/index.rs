@@ -120,12 +120,12 @@ impl<K: Ord, S: Ord> AsyncTraitFamilyIndex<K, S> {
         self.boxed_future_aliases.get(key)
     }
 
-    /// Returns the recorded shapes of one trait's methods, in key order.
-    pub fn method_shapes_of(&self, trait_key: &K) -> impl Iterator<Item = &AsyncMethodShape<K, S>> {
-        self.method_shapes
-            .get(trait_key)
-            .into_iter()
-            .flat_map(BTreeMap::values)
+    /// Returns one trait's method keys and shapes, in method-key order.
+    ///
+    /// The key is returned with its shape so a caller can reach the item,
+    /// for example through `tcx.def_span`.
+    pub fn methods_of(&self, trait_key: &K) -> impl Iterator<Item = (&K, &AsyncMethodShape<K, S>)> {
+        self.method_shapes.get(trait_key).into_iter().flatten()
     }
 
     /// Returns every recorded impl key, in ascending order.

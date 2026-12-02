@@ -96,12 +96,12 @@ fn method_shapes_are_grouped_by_trait() {
         ),
     );
     let index = facts.build().expect("well formed");
-    let names: Vec<&str> = index
-        .method_shapes_of(&2)
-        .map(AsyncMethodShape::name)
+    let recorded: Vec<(u32, &str)> = index
+        .methods_of(&2)
+        .map(|(key, shape)| (*key, shape.name()))
         .collect();
-    assert_eq!(names, vec!["stop", "run"]);
-    assert_eq!(index.method_shapes_of(&1).count(), 0);
+    assert_eq!(recorded, vec![(6, "stop"), (8, "run")]);
+    assert_eq!(index.methods_of(&1).count(), 0);
 }
 
 #[rstest]

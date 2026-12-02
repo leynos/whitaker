@@ -109,53 +109,90 @@ pub(crate) fn add_native_family(facts: &mut AsyncTraitFamilyFacts<u32, u32>) {
 
 /// Checks the representation invariants an index must satisfy.
 ///
-/// This re-derives every invariant from the recorded facts rather than
-/// trusting the derivations, so a broken derivation fails the check.
+/// Every check re-derives its invariant from the recorded facts rather than
+/// trusting the derivation under test, and the closure check is a fixpoint
+/// over trait keys, not over the kernel's dense indices.
 pub(crate) fn assert_well_formed(index: &AsyncTraitFamilyIndex<u32, u32>) {
-    assert_reads_back(index);
-    assert_closure(index);
+    assert_keys_disjoint(index);
+    assert_references_resolve(index);
+    assert_closure_over_keys(index);
     assert_siblings(index);
     assert_counts_and_adapters(index);
 }
 
-/// Checks RI-6 and that every fact reads back through the accessors.
-fn assert_reads_back(index: &AsyncTraitFamilyIndex<u32, u32>) {
-    for key in index.dyn_required() {
-        assert!(
-            index.trait_info(key).is_some(),
-            "dyn-required key {key} is not a recorded trait"
-        );
-    }
+/// Checks RI-0 and RI-6 from the recorded facts.
+fn assert_keys_disjoint(index: &AsyncTraitFamilyIndex<u32, u32>) {
+    let traits: BTreeSet<u32> = index.traits().copied().collect();
+    let impls: BTreeSet<u32> = index.impls().copied().collect();
+    let methods: BTreeSet<u32> = index
+        .traits()
+        .flat_map(|key| index.methods_of(key).map(|(method, _)| *method))
+        .collect();
+    assert!(
+        traits.is_disjoint(&impls),
+        "RI-0: a trait key is an impl key"
+    );
+    assert!(
+        traits.is_disjoint(&methods),
+        "RI-0: a trait key is a method key"
+    );
+    assert!(
+        impls.is_disjoint(&methods),
+        "RI-0: an impl key is a method key"
+    );
     for key in index.dyn_uses() {
         assert!(
             index.dyn_use_sites(key).next().is_some(),
-            "dyn use set for {key} must be non-empty"
+            "RI-6: the dyn use set for {key} is empty"
         );
     }
 }
 
-/// Checks RI-2 by running an independent fixpoint over the recorded facts.
-fn assert_closure(index: &AsyncTraitFamilyIndex<u32, u32>) {
-    let keys: Vec<u32> = index.traits().copied().collect();
-    let position = |key: u32| keys.iter().position(|candidate| *candidate == key);
-    let adjacency: Vec<Vec<usize>> = keys
-        .iter()
-        .map(|key| {
-            index
-                .supertraits_of(key)
-                .copied()
-                .filter_map(position)
-                .collect::<Vec<usize>>()
-        })
-        .collect();
-    let roots: Vec<usize> = index.dyn_uses().copied().filter_map(position).collect();
-    let expected: BTreeSet<u32> = closure_oracle_fn(&adjacency, &roots)
-        .into_iter()
-        .enumerate()
-        .filter_map(|(rank, reached)| reached.then(|| keys.get(rank).copied()).flatten())
-        .collect();
-    let actual: BTreeSet<u32> = index.dyn_required().copied().collect();
-    assert_eq!(actual, expected, "RI-2: dyn_required is not the closure");
+/// Checks RI-1 by resolving every reference through the accessors.
+fn assert_references_resolve(index: &AsyncTraitFamilyIndex<u32, u32>) {
+    for key in index.dyn_uses() {
+        assert!(
+            index.trait_info(key).is_some(),
+            "RI-1: dyn use {key} is not a recorded trait"
+        );
+    }
+    for key in index.traits() {
+        for parent in index.supertraits_of(key) {
+            assert!(
+                index.trait_info(parent).is_some(),
+                "RI-1: supertrait {parent} of {key} is not recorded"
+            );
+        }
+    }
+    for key in index.impls() {
+        let info = index
+            .impl_info(key)
+            .expect("RI-1: a listed impl has metadata");
+        assert!(
+            index.trait_info(info.trait_key()).is_some(),
+            "RI-1: impl {key} names an unrecorded trait"
+        );
+    }
+}
+
+/// Checks RI-2 as a fixpoint over trait keys.
+fn assert_closure_over_keys(index: &AsyncTraitFamilyIndex<u32, u32>) {
+    let mut reached: BTreeSet<u32> = index.dyn_uses().copied().collect();
+    loop {
+        let mut next = reached.clone();
+        for key in &reached {
+            next.extend(index.supertraits_of(key).copied());
+        }
+        if next == reached {
+            break;
+        }
+        reached = next;
+    }
+    let recorded: BTreeSet<u32> = index.dyn_required().copied().collect();
+    assert_eq!(
+        recorded, reached,
+        "RI-2: dyn_required is not the closure over trait keys"
+    );
 }
 
 /// Checks RI-4 by recomputing sibling candidates directly from the facts.
