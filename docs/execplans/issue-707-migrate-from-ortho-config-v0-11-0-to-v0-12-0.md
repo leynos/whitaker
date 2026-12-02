@@ -4,8 +4,10 @@ This ExecPlan is a living document. Keep `Constraints`, `Tolerances`, `Risks`,
 `Progress`, `Surprises & Discoveries`, `Decision Log`, and
 `Outcomes & Retrospective` current as work proceeds.
 
-Status: IN PROGRESS. Drafted from the upstream v0.12.0 migration guide and the
-repository's baseline at commit `4970357937c7c76bc6b1c88c315f8d2a688c58a0`.
+Status: IMPLEMENTATION COMPLETE. Milestones M1-M4 are complete and validated;
+delivery is tracked separately. Drafted from the upstream v0.12.0 migration
+guide and the repository's baseline at commit
+`4970357937c7c76bc6b1c88c315f8d2a688c58a0`.
 
 Issue: [leynos/whitaker#707](https://github.com/leynos/whitaker/issues/707)
 
@@ -194,16 +196,15 @@ and compare the post-migration test inventory with the baseline.
 Acceptance: every required gate passes; any unavailable check is named with the
 reason; the mutation-lane baseline failure is not attributed to this change.
 
-### M5. Deliver the draft pull request
+## Delivery
 
-Push the branch over SSH, open a draft pull request that states `Closes #707`,
-include the provenance, dependency graph, compiler and feature evidence, the
-applicability table, and the exact validation commands. Run
-`coderabbit review --agent`, resolve or rebut every finding with evidence, and
-merge once the pull request reaches equilibrium.
-
-Acceptance: the pull request is merged or an intractable external blocker is
-reported with the exact error.
+Delivery follows the implementation milestones and is not part of the
+implementation assessment below. Push the branch over SSH, open a draft pull
+request that states `Closes #707`, include the provenance, dependency graph,
+compiler and feature evidence, the applicability table, and the exact
+validation commands. Run `coderabbit review --agent`, resolve or rebut every
+finding with evidence, and shepherd the pull request to equilibrium and merge
+under the repository's review process.
 
 ## Verification plan
 
@@ -240,10 +241,21 @@ exercise Whitaker's integration boundary with the real locked interface.
 - [x] Record the migration-guide applicability analysis.
 - [x] M1: import documentation and provenance. `make check-fmt`,
   `make markdownlint`, and `make spelling` pass on the imported set.
-- [x] M2: update requirements and lockfile (compile verification pending).
-- [x] M3: add regression tests (gate verification pending).
-- [ ] M4: run gates.
-- [ ] M5: draft pull request, CodeRabbit, merge.
+- [x] M2: update requirements and lockfile. A locked `cargo check` of both
+  application packages with all targets and features passed in 24m 04s with no
+  errors or warnings. The lockfile diff changes only the three OrthoConfig
+  packages.
+- [x] M3: add regression tests. The `whitaker-cli` configuration suite passed
+  39/39, including the four new migration tests (five cases).
+- [x] M4: run gates. `make check-fmt`, `make markdownlint` (159 files, 0
+  errors), `make test-workflow-contracts` (1110 passed), and `make nixie` (all
+  diagrams validated) passed. The full `make lint` pass (interrogate, skill
+  manifests, Ruff, rustdoc, Clippy, and both Whitaker Dylint passes) passed.
+  `make test-doc` passed. The `whitaker_lint_core` feature-free pass passed
+  135/135; main test partition 1 passed 1885/1885 and partition 2 passed
+  1823/1823. The main pass was split because the whole suite exceeds the
+  two-hour background limit.
+- [ ] Delivery: draft pull request, CodeRabbit, merge.
 
 ## Surprises & discoveries
 
@@ -257,6 +269,19 @@ exercise Whitaker's integration boundary with the real locked interface.
   crates.
 - The root `whitaker` package is a direct OrthoConfig consumer only for the
   localization traits; it has no derived configuration.
+- The imported files' Git blob IDs match the upstream blobs exactly
+  (`573572a0`, `7d5c3084`, and `ce3e1bed`), not just their SHA-256 digests.
+- `cli/Cargo.toml` previously repeated the version as a direct requirement
+  rather than inheriting the workspace dependency. The migration inherits
+  `ortho_config.workspace = true`, so the two application packages cannot drift.
+- A manual nextest invocation must carry the Makefile's `RUSTUP_TOOLCHAIN`.
+  Without it, a nested Cargo run in `behaviour_check_selection` fails with
+  "rustup could not choose a version of rustc", which looks like a test
+  regression but is an environment omission.
+- The full `make test` suite exceeds the two-hour background command limit on
+  this host. Running its constituent passes separately, with the main pass
+  split by `--partition count:N/M`, preserves full test coverage within the
+  limit.
 
 ## Decision log
 
@@ -268,10 +293,33 @@ exercise Whitaker's integration boundary with the real locked interface.
   them would expand the change beyond the dependency migration.
 - 2026-12-02: Keep the v0.10.0 guides in place and add version-specific
   v0.12.0 paths. Historical documents remain byte-identical.
+- 2026-12-02: Inherit OrthoConfig from the workspace in `cli/Cargo.toml`
+  instead of repeating the version, so both application packages share one
+  requirement.
 
 ## Outcomes & retrospective
 
-Pending completion.
+The migration is a dependency-only change at the production boundary. Both
+application packages resolve `ortho_config` 0.12.0, with `ortho_config_macros`
+and `ortho_l10n` transitive. The default feature set and the Rust 1.89.0 floor
+are unchanged. The v0.12.0 user's and migration guides are imported
+byte-for-byte with matching SHA-256 and Git blob IDs, the intervening v0.11.0
+guide is retained, and every migration-guide section has a recorded
+applicability decision. Five new test cases pin the behaviours that reach
+Whitaker: CLI-equal-to-default precedence, nested environment siblings,
+fail-closed explicit selectors, and the extends depth bound. No production
+source file changed.
+
+Lessons:
+
+- The explicit-selector break is confined to `ConfigDiscovery`'s candidate
+  path; Whitaker's `ConfigFilePolicy` was already fail-closed, so the
+  integration test is the right evidence level.
+- The root CLI consumes OrthoConfig's localization traits only; its Fluent
+  rendering is app-owned, so the v0.12.0 localization changes do not reach it.
+- The full-lint pass uses the installed bootstrap suite. CI rebuilds the suite
+  from the pull request commit; the local pass is still a valid regression
+  check for a change that touches no lint source.
 
 ## Revision note
 

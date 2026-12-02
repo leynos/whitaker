@@ -55,6 +55,18 @@ Relative-link mappings for the v0.12.0 set:
 | `../CHANGELOG.md`              | `docs/CHANGELOG.md`                                      | Unresolved; the upstream changelog is not imported            |
 | `../examples/hello_world/`     | `docs/examples/hello_world/`                             | Unresolved; upstream examples are not imported                |
 
+The mappings above apply when the guide is opened through the versioned
+`docs/ortho-config-v0-12-0/users-guide.md` symlink. The root-level
+`docs/ortho-config-users-guide-v0-12-0.md` copy resolves its
+`v0-12-0-migration-guide.md`, `v0-11-0-migration-guide.md`,
+`v0-10-0-migration-guide.md`, `v0-9-0-migration-guide.md`, `adrs/adr-0029-...`,
+`cargo-orthohelp-api-guide.md`, and `cargo-orthohelp-design.md` links through
+the root compatibility entry points. Its `developers-guide.md` link resolves to
+Whitaker's own developer's guide because the root path is already taken, so a
+reader who wants the OrthoConfig guide should use the versioned symlink. The
+`../README.md` anchor, `../CHANGELOG.md`, and `../examples/hello_world/` links
+remain unresolved because those upstream files are not imported.
+
 ## v0.10.0 provenance
 
 The v0.10.0 guides describe the released v0.10.0 API only; planned or

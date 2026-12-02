@@ -70,11 +70,16 @@
   under `ortho-config/` so its relative links resolve to the correct guide.
 - [OrthoConfig v0.10.0 legacy migration link target](v0-10-0-migration-guide.md)
   preserves the original relative link in the imported user's guide.
+- [OrthoConfig v0.11.0 legacy migration link target](v0-11-0-migration-guide.md)
+  preserves the relative link in the imported v0.12.0 user's guide.
 - [OrthoConfig v0.12.0 legacy migration link target](v0-12-0-migration-guide.md)
   preserves the original relative link in the imported v0.12.0 user's guide.
 - [OrthoConfig ADR 0018 compatibility entry point](adrs/adr-0018-cargo-external-subcommand-entry-point.md)
   links to the upstream Cargo external-subcommand decision; it is not a
   Whitaker design decision.
+- [OrthoConfig ADR 0029 compatibility entry point](adrs/adr-0029-windows-path-shapes-in-injected-working-directories.md)
+  links to the upstream Windows path decision; it is not a Whitaker design
+  decision.
 - [Whitaker clone detector design](whitaker-clone-detector-design.md)
   documents the clone detector architecture, data flow, and supporting
   reasoning.
