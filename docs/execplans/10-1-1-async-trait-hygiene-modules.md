@@ -417,17 +417,17 @@ and its re-use policy.
   ADR-number hazard the plan records. Date/Author: 2026-12-01, implementing
   agent.
 - Decision D-13 (tolerance overage, accepted): the change is 40 non-plan
-  files and 5,047 net lines, against limits of 40 files and 4,500 lines. The
-  file count is exactly at its limit; the line count is 547 over. The overage
-  has three causes: the proof obligations needed three Verus files rather than
-  two (the 400-line rule forced the witness and its spec block into their own
-  file), the behavioural suite needed a world that survives CodeScene's
-  duplication checks, and the assessment round added determinism and generator
-  repairs with their tests. The alternative would be dropping required
-  evidence, which the plan forbids. Recorded rather than raised as a blocker
-  because the user's standing instruction was to complete and merge; it is
-  reported alongside the final outcome. Disposition: accepted and reported, not
-  waived silently. Date/Author: 2026-12-02, implementing agent.
+  files and about 5,200 net lines, against limits of 40 files and 4,500 lines.
+  The file count is exactly at its limit; the line count is roughly 700 over.
+  The overage has three causes: the proof obligations needed three Verus files
+  rather than two (the 400-line rule forced the witness and its spec block into
+  their own file), the behavioural suite needed a world that survives
+  CodeScene's duplication checks, and the assessment round added determinism
+  and generator repairs with their tests. The alternative would be dropping
+  required evidence, which the plan forbids. Recorded rather than raised as a
+  blocker because the user's standing instruction was to complete and merge; it
+  is reported alongside the final outcome. Disposition: accepted and reported,
+  not waived silently. Date/Author: 2026-12-02, implementing agent.
 - Decision D-9: impl-method shapes are out of scope.
   Rationale: `async_trait_signature_markers_present` needs only the trait-side
   `'async_trait` markers for local traits. Impls of foreign `#[async_trait]`
@@ -529,14 +529,17 @@ The two queueing mutants omit node `2`, which is what
 but also includes the isolated node `3`, which `lemma_chain_refutes_mark_all`
 refutes.
 
-The tests reject the roots-only mutant too, not just the proof: against a
-mutated copy of the kernel that never queues a newly visited node, the
-exhaustive enumeration over every graph with at most three nodes found 2,320
-disagreeing cases (first: `n=2`, edge `0 -> 1`, roots `{0}`), and 512 seeded
-random graphs of four to twelve nodes found 169 (first: a seven-node graph
-whose root reaches a chain). The unmodified kernel disagrees with the oracle on
-no case in either check. The M-MIRROR negative control was run too: editing one
-character inside the kernel's markers made
+The tests reject the roots-only mutant too, not just the proof. Patching
+`reachable_from` in place so that `enqueue_unvisited` marks without queueing
+and running the real suite
+(`cargo nextest run -p whitaker-common -E 'test(closure_cases) | test(closure_props)'`)
+fails 8 of 13 tests, including both
+`kernel_matches_oracle_for_every_small_graph` and
+`kernel_matches_oracle_on_generated_graphs`. A standalone replay of the same
+checks puts the disagreement at 2,320 exhaustive cases (first: `n=2`, edge
+`0 -> 1`, roots `{0}`) and 169 of 512 seeded random graphs. Reverting the patch
+restores 13 of 13 and the mirror digest. The M-MIRROR negative control was run
+too: editing one character inside the kernel's markers made
 `scripts/check-verus-async-trait-mirror.sh` fail with a message naming both
 files, and reverting restored the pass.
 
