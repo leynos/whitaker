@@ -548,6 +548,26 @@ model proof, a matching digest, and oracle tests do not together constitute a
 refinement proof of the production kernel. That limit is stated in the proof
 files and in the developers' guide.
 
+Assessment rounds (2026-12-02). Four completeness assessments and two proof
+assessments ran against successive heads, and every finding was checked against
+the source before it was acted on. The repairs they drove are all in the tree:
+least-key error reporting, working property generators, complete read-back, a
+conflicting-duplicate order property, key-level invariant checks, the
+method-key query, the executable witness, the CI mirror step, and the
+documentation corrections. Two findings were rebutted rather than repaired: an
+early claim that every mutant omits node `2` (only the queueing mutants do) and
+a suggestion that the set read-back could skip an unrecorded owner, which the
+owner-aware iteration now rules out anyway.
+
+Hosted CI stalled on this branch when GitHub reported a partial outage
+affecting Actions and webhooks from 16:26 UTC: no pull-request workflow ran on
+any repository after 15:08 UTC, so two pushes produced no runs. Once the
+service recovered, a `workflow_dispatch` on the branch produced the missing
+runs, and every check passed: `linux-full`, `coverage-check`, `windows-compat`,
+`Kani and Verus`, CodeScene, and Gecko. The branch was then rebased onto
+`origin/main` at `6dfc244e`, so the candidate that merges is the one that is
+assessed.
+
 Kernel-and-model comparison (EP-M3 acceptance). The kernel in
 `common/src/async_trait_hygiene/closure.rs` and the Verus `reachable_from` have
 the same control flow: mark the roots and queue the newly visited ones, then
