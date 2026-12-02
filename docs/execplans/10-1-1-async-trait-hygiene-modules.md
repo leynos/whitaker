@@ -6,10 +6,11 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Conformance basis`, and `Verification plan` must be kept up to date as work
 proceeds.
 
-Status: APPROVED (2026-12-01). The plan is approved as a whole, and the user
-accepted every recommendation in deviations D-1 to D-4, including D-2, which
-moves sibling lookup and adapter discovery forward from roadmap item 10.1.2
-into this item.
+Status: COMPLETE (2026-12-02). Every milestone is discharged; EP-M0 and the
+tolerance overage are recorded as partial in `Outcomes`. The plan was approved
+as a whole on 2026-12-01, and the user accepted every recommendation in
+deviations D-1 to D-4, including D-2, which moves sibling lookup and adapter
+discovery forward from roadmap item 10.1.2 into this item.
 
 This plan must be approved before implementation begins. Approval also accepts
 the design deviations D-1 to D-4 in the `Decision log`. D-2 is the deviation
@@ -174,7 +175,8 @@ and its re-use policy.
 - Risk: an ADR number collides again. ADR 0013 already exists on an
   unmerged remote branch as `adr-0013-brain-trust-lint-driver-interfaces.md`.
   Severity: low. Likelihood: low. Mitigation: re-fetch and re-scan all remote
-  branches immediately before committing ADR 0014.
+  branches immediately before committing ADR 0014. The scan found 0014 to 0024
+  taken, so the record shipped as ADR 0025 (D-12).
 
 ## Progress
 
@@ -193,10 +195,11 @@ and its re-use policy.
   pre-mortem). Revised the plan; see the revision note.
 - [x] (2026-12-01) User approval of this ExecPlan, including deviations D-1 to
       D-4. The user accepted every recommendation for D-1 through D-4.
-- [ ] EP-M0: baseline gates on the unmodified branch. Partial: `make lint` ran
-      on the branch and reported only the new model's own compile errors, so
-      the branch was clean before those files landed. `make test` has not been
-      run on the unmodified branch; recorded as a gap.
+- [x] (2026-12-02) EP-M0, partial: `make lint` ran on the branch before the
+      model existed and reported only the model's own compile errors, which
+      establishes that the rest of the workspace was clean. `make test` was
+      never run on the unmodified branch, and the branch was later rebased onto
+      `origin/main`, so the gap is recorded rather than closed.
 - [x] (2026-12-01) EP-M1: Verus specification, lemmas, proofs, and mirror
       tripwire. Three files under `verus/` verify 9 + 9 + 9 functions; the
       mirror script exists and rejects a missing kernel.
