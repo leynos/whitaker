@@ -120,7 +120,7 @@ fn every_loop_source_records_a_loop_guard(#[case] source: LoopSource) {
     assert_eq!(guard_for_loop_source(source), GuardKind::Loop);
 }
 
-/// Verifies that only normal locals are user written.
+/// Verifies that only normal locals are user-written.
 #[rstest]
 #[case::normal(LocalSource::Normal, true)]
 #[case::async_fn(LocalSource::AsyncFn, false)]
@@ -191,7 +191,7 @@ fn other_patterns_are_not_sinks(
     );
 }
 
-/// Verifies that a let else statement is never the sink form.
+/// Verifies that a `let … else` statement is never the sink form.
 #[test]
 fn a_let_else_statement_is_never_the_sink_form() {
     let pat = synthetic_pat(plain_binding());

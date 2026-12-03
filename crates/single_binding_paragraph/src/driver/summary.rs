@@ -254,7 +254,7 @@ mod tests {
 
     use super::block_status;
 
-    /// Verifies that a clean block reads ok.
+    /// Verifies that a clean block reads `ok`.
     #[test]
     fn a_clean_block_reads_ok() {
         assert_eq!(block_status(&[]), "ok");

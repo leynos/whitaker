@@ -74,7 +74,10 @@ impl<'tcx> LateLintPass<'tcx> for SingleBindingParagraph {
     // The signature is fixed by rustc's `LateLintPass` trait (2026-11-30), so
     // the argument count below cannot be reduced.
     // @codescene(disable:"Excess Number of Function Arguments")
-    /// Verifies that check fn.
+    /// Lowers the body's statement I/O facts and records their rendering.
+    ///
+    /// The pass emits no diagnostics in this milestone; the rendering is kept
+    /// so the UI harness can observe the model when it sets the summary hook.
     fn check_fn(
         &mut self,
         cx: &LateContext<'tcx>,
@@ -93,7 +96,7 @@ impl<'tcx> LateLintPass<'tcx> for SingleBindingParagraph {
             .push_str(&summary::render_body(cx, body_kind, &blocks));
     }
 
-    /// Verifies that check crate post.
+    /// Writes the accumulated summary when the UI harness requested one.
     fn check_crate_post(&mut self, _cx: &LateContext<'tcx>) {
         if let Err(error) = append_summary_if_requested(STATEMENT_IO_SUMMARY_ENV, &self.summary) {
             debug!(

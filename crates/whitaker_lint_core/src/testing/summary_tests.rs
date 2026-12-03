@@ -33,7 +33,7 @@ fn as_utf8(path: &Path) -> Utf8PathBuf {
     Utf8PathBuf::from_path_buf(path.to_path_buf()).expect("the scratch path should be UTF-8")
 }
 
-/// Verifies that appends one line per call.
+/// Verifies that it appends one line per call.
 #[rstest]
 fn appends_one_line_per_call(scratch: TempDir) {
     let path = scratch.path().join("summary.txt");
@@ -45,7 +45,7 @@ fn appends_one_line_per_call(scratch: TempDir) {
     assert_eq!(read_summary(&path), "first\nsecond\n");
 }
 
-/// Verifies that creates a missing file.
+/// Verifies that it creates a missing file.
 #[rstest]
 fn creates_a_missing_file(scratch: TempDir) {
     let path = scratch.path().join("nested.txt");
@@ -56,7 +56,7 @@ fn creates_a_missing_file(scratch: TempDir) {
     assert_eq!(read_summary(&path), "created\n");
 }
 
-/// Verifies that resolves a bare name against the current directory.
+/// Verifies that it resolves a bare name against the current directory.
 #[rstest]
 fn resolves_a_bare_name_against_the_current_directory() {
     // The sibling's original writer fell back to `.`; the extraction keeps
@@ -73,7 +73,7 @@ fn resolves_a_bare_name_against_the_current_directory() {
     assert_eq!(written, "bare\n");
 }
 
-/// Verifies that rejects a path directly inside a root.
+/// Verifies that it rejects a path directly inside a root.
 #[rstest]
 fn rejects_a_path_directly_inside_a_root() {
     let error = append_summary_to(Utf8Path::new("/summary-at-root.txt"), "x")
@@ -82,7 +82,7 @@ fn rejects_a_path_directly_inside_a_root() {
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
 }
 
-/// Verifies that rejects a non utf8 path.
+/// Verifies that a non-UTF-8 path is rejected.
 #[cfg(unix)]
 #[rstest]
 fn rejects_a_non_utf8_path() {
@@ -96,7 +96,7 @@ fn rejects_a_non_utf8_path() {
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
 }
 
-/// Verifies that writes to the path named by the variable.
+/// Verifies that it writes to the path named by the variable.
 #[test]
 fn writes_to_the_path_named_by_the_variable() {
     let scratch = tempfile::tempdir().expect("a scratch directory should be created");
@@ -135,7 +135,7 @@ fn an_unset_variable_is_not_an_error() {
     let _ = role;
 }
 
-/// Verifies that accepts a bare name from the variable.
+/// Verifies that it accepts a bare name from the variable.
 #[test]
 fn accepts_a_bare_name_from_the_variable() {
     let name = format!("summary-bare-child-{}.txt", std::process::id());

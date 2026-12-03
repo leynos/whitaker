@@ -43,7 +43,7 @@ fn apply_conflict(builder: &mut StmtIoBuilder<&'static str>, conflict: Conflict)
     }
 }
 
-/// Verifies that simple let records its binding as a definition.
+/// Verifies that a simple let records its binding as a definition.
 #[test]
 fn simple_let_records_its_binding_as_a_definition() {
     use googletest::prelude::{assert_that, eq};
@@ -92,7 +92,7 @@ fn redefining_a_simple_let_binding_is_idempotent() {
     assert_eq!(io.defs(), &BTreeSet::from(["out"]));
 }
 
-/// Verifies that pattern let records explicit definitions.
+/// Verifies that a pattern let records explicit definitions.
 #[test]
 fn pattern_let_records_explicit_definitions() {
     let mut builder = StmtIoBuilder::new(StmtForm::PatternLet);
@@ -117,7 +117,7 @@ fn a_kill_coexists_with_a_read_of_the_same_local() {
     assert_eq!(io.kills(), &BTreeSet::from(["x"]));
 }
 
-/// Verifies that modify records a read and the kind.
+/// Verifies that `modify` records a read and the kind.
 #[rstest]
 #[case(MutationKind::CompoundAssign)]
 #[case(MutationKind::ProjectionWrite)]
@@ -219,7 +219,7 @@ fn names_the_smallest_offending_local() {
     assert_eq!(builder.build(), Err(StmtIoError::DefinedAndUsed("a")));
 }
 
-/// Verifies that a def use overlap wins over an internal conflict.
+/// Verifies that a def/use overlap wins over an internal conflict.
 #[test]
 fn a_def_use_overlap_wins_over_an_internal_conflict() {
     let mut builder = semi();
@@ -231,7 +231,7 @@ fn a_def_use_overlap_wins_over_an_internal_conflict() {
     assert_eq!(builder.build(), Err(StmtIoError::DefinedAndUsed("b")));
 }
 
-/// Verifies that rejects a simple let that defines beyond its binding.
+/// Verifies that it rejects a simple let that defines beyond its binding.
 #[test]
 fn rejects_a_simple_let_that_defines_beyond_its_binding() {
     let mut builder = simple_let("x");
@@ -240,7 +240,7 @@ fn rejects_a_simple_let_that_defines_beyond_its_binding() {
     assert_eq!(builder.build(), Err(StmtIoError::ExtraDefinition("y")));
 }
 
-/// Verifies that accepts a simple let that defines only its binding.
+/// Verifies that it accepts a simple let that defines only its binding.
 #[test]
 fn accepts_a_simple_let_that_defines_only_its_binding() {
     let mut builder = simple_let("x");

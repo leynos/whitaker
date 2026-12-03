@@ -56,7 +56,7 @@ fn empty_is_the_identity() {
     );
 }
 
-/// Verifies that lift records every fact.
+/// Verifies that `lift` records every fact.
 #[test]
 fn lift_records_every_fact() {
     let mut builder = simple_let("out");
@@ -141,7 +141,7 @@ fn external_overwrites_exclude_definitions() {
     assert!(paragraph.external_overwrites().is_empty());
 }
 
-/// Verifies that preceded by keeps a use that is also killed.
+/// Verifies that preceding with `preceded_by` keeps a use that is also killed.
 #[test]
 fn preceded_by_keeps_a_use_that_is_also_killed() {
     // `x = x + 1;` both reads and kills `x`, so the input survives the
@@ -159,7 +159,7 @@ fn preceded_by_keeps_a_use_that_is_also_killed() {
     assert_eq!(paragraph.kills(), &BTreeSet::from(["x"]));
 }
 
-/// Verifies that preceded by accumulates definitions and guards.
+/// Verifies that preceding with `preceded_by` accumulates definitions and guards.
 #[test]
 fn preceded_by_accumulates_definitions_and_guards() {
     let mut guard_builder = semi();
@@ -174,7 +174,7 @@ fn preceded_by_accumulates_definitions_and_guards() {
     assert_eq!(paragraph.inputs(), &BTreeSet::new());
 }
 
-/// Verifies that summarize of no statements is empty.
+/// Verifies that `summarize` of no statements is empty.
 #[test]
 fn summarize_of_no_statements_is_empty() {
     let empty: [StmtIo<&str>; 0] = [];
@@ -185,7 +185,7 @@ fn summarize_of_no_statements_is_empty() {
     );
 }
 
-/// Verifies that summarize folds from the left.
+/// Verifies that `summarize` folds from the left.
 #[test]
 fn summarize_folds_from_the_left() {
     let first = defining_and_reading("a", "seed");

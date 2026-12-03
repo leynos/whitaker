@@ -70,11 +70,11 @@ fn collect_statement_io_summary(test_fn: &str, example: &str) -> Option<String> 
     Some(summary_file::take_summary(&summary_path))
 }
 
-/// Verifies that example compiles without diagnostics.
+/// Verifies that the example compiles without diagnostics.
 #[test]
 fn example_compiles_without_diagnostics() { run_example("bootstrap_zero_diagnostic"); }
 
-/// Verifies that example harness records statement io.
+/// Verifies that the example harness records statement I/O.
 #[test]
 fn example_harness_records_statement_io() {
     let Some(summary) =
@@ -92,7 +92,7 @@ fn example_harness_records_statement_io() {
     insta::assert_snapshot!(summary);
 }
 
-/// Verifies that trybuild cases compile without diagnostics.
+/// Verifies that the trybuild cases compile without diagnostics.
 #[test]
 fn trybuild_cases_compile_without_diagnostics() {
     let cases = trybuild::TestCases::new();
