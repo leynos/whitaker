@@ -1,4 +1,4 @@
-.PHONY: help all clean fetch test warm-test-builds trybuild-contracts test-doc mutation-baseline mutation-baseline-build coverage build release lint fmt check-fmt markdownlint nixie publish-check typecheck install-smoke installer-msrv-check release-installer-dry-run package-root-cli package-lints workflow-test workflow-test-deps test-workflow-contracts test-markdown-format test-glibc-baseline test-prune-safety test-sccache-health test-clippy-nightly-gap verus kani install-verus install-kani verus-clone-detector kani-clone-detector verus-string-literals verus-paragraph verus-async-trait kani-string-literals verus-node-origin spelling skill-frontmatter-lint skill-manifest-validate skill-metadata-check skill-manifest-check test-skill-metadata-check clippy-snapshot clippy-snapshot-bundle dylint-env dylint-smoke dylint-tools interrogate test-root-lib test-nextest-filter test-nextest-slow-scope lint-python lint-clippy lint-whitaker
+.PHONY: help all clean fetch test warm-test-builds trybuild-contracts test-doc mutation-baseline mutation-baseline-build coverage build release lint fmt check-fmt markdownlint nixie publish-check typecheck install-smoke installer-msrv-check release-installer-dry-run package-root-cli package-lints workflow-test workflow-test-deps test-workflow-contracts test-markdown-format test-glibc-baseline test-prune-safety test-sccache-health test-clippy-nightly-gap verus kani install-verus install-kani verus-clone-detector kani-clone-detector verus-string-literals verus-paragraph verus-async-trait kani-string-literals verus-node-origin spelling skill-frontmatter-lint skill-manifest-validate skill-metadata-check skill-manifest-check test-skill-metadata-check clippy-snapshot clippy-snapshot-bundle dylint-env dylint-smoke dylint-tools interrogate test-root-lib test-nextest-filter test-nextest-slow-scope test-lint-core-gated lint-python lint-clippy lint-whitaker
 
 # Make chooses the recipe shell itself, so the `shell: bash` default in the
 # workflows does not reach recipes; the `/bin/sh` it would otherwise use
@@ -798,6 +798,13 @@ install-verus: ## Install the pinned Verus release under .verus/<version>
 		exit 1; \
 	}
 	$(PROVER_TOOLS) verus install --repo-root . --target $(VERUS_TARGET)
+
+# `make test` runs `whitaker_lint_core` without `dylint-driver`, because the
+# feature links compiler-private crates. This target runs that crate's gated
+# tests on demand, which is where the compiler-bound helpers are exercised.
+test-lint-core-gated: ## Run the `dylint-driver`-gated whitaker_lint_core tests
+	RUSTFLAGS="$(RUST_FLAGS) $(DEV_STANDARD_FLAGS)" $(CARGO) test $(CARGO_LOCKED) \
+		-p whitaker_lint_core --features dylint-driver --lib
 
 verus: ## Run the pinned Verus proof sidecar
 	./scripts/run-verus.sh

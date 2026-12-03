@@ -5,8 +5,6 @@
 //! independent fixpoint oracle. The named cases pin each class the generator
 //! is meant to reach.
 
-use std::collections::BTreeSet;
-
 use proptest::prelude::*;
 use rstest::rstest;
 
@@ -133,7 +131,8 @@ fn out_of_range_roots_and_successors_are_ignored() {
     assert_eq!(visited, vec![true, true]);
     assert_eq!(visited.iter().filter(|flag| **flag).count(), 2);
     let empty = reachable_from(&[], &[3]);
-    let expected: BTreeSet<usize> = BTreeSet::new();
-    assert!(empty.is_empty());
-    assert_eq!(empty.len(), expected.len());
+    assert!(
+        empty.is_empty(),
+        "a root outside an empty graph yields no nodes"
+    );
 }

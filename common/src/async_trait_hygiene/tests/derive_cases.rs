@@ -72,7 +72,10 @@ fn two_candidates_are_ambiguous_and_recorded() {
 fn prefix_plus_own_name_is_not_its_own_sibling() {
     let mut facts: AsyncTraitFamilyFacts<u32, u32> = AsyncTraitFamilyFacts::new();
     facts.add_trait(1, TraitInfo::new("Tool", "crate::Tool", 7, false));
-    let lone_trait = facts.clone().build().expect("well formed");
+    // With an empty prefix the expected sibling name is the trait's own name,
+    // so the only candidate is the trait itself and self-exclusion decides it.
+    let self_named = FamilyNamingPolicy::new("", false);
+    let lone_trait = facts.clone().build_with(&self_named).expect("well formed");
     assert!(lone_trait.native_sibling_of(&1).is_none());
     facts.add_trait(
         2,

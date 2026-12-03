@@ -513,6 +513,18 @@ source before acting:
 The assessment also noted the EP-M0 gap and the tolerance overage; both are
 recorded above and in D-13.
 
+The final formal review raised four inline findings — a self-exclusion test
+that passed trivially, an ambiguity check that accepted any candidate count,
+and two stale statements in this plan — plus pre-merge requests. All were
+repaired: the self-exclusion test now builds under an empty prefix so the
+trait's own name is the only candidate; the invariant checker rejects
+`Ambiguous` below two candidates; the forbidden-construct scan and the
+acceptance criteria name the witness file and ADR 0025; the gated adapter has
+unit tests and a `make test-lint-core-gated` target that runs them; the
+out-of-range test asserts the empty result rather than a tautology; the shape
+and error helpers have direct assertions; and the developers' guide lists every
+`make verus` group.
+
 The proof assessment agreed that the model proofs are substantive and
 well-founded, and asked for the mutation runs it could not see and for the same
 generator and CI repairs. The seeded faults were run against mutated copies of
@@ -1399,7 +1411,9 @@ observed locally before the green change, and are never committed failing.
     forbidden='\b(assume|admit)\b|assume_specification|uninterp|#\[cfg'
     forbidden="${forbidden}|verifier::(external[a-z_]*|exec_allows_no_decreases_clause)"
     grep -nE "${forbidden}" \
-      verus/async_trait_family_closure.rs verus/async_trait_family_restrict.rs
+      verus/async_trait_family_closure.rs \
+      verus/async_trait_family_closure_witness.rs \
+      verus/async_trait_family_restrict.rs
     ```
 
   - the standard gates pass.
@@ -1503,9 +1517,10 @@ The plan is complete when all of the following hold:
 4. `make check-fmt`, `make lint`, `make markdownlint`, `make nixie`, and
    `make spelling` pass.
 5. The developers' guide documents both layers, the re-use policy, and the
-   error rule. ADR 0014 exists and is linked from the design document and
-   `docs/contents.md`. Roadmap 10.1.1 is checked, and 10.1.2, 10.1.3, and
-   10.2.1 carry the follow-up wording and obligations.
+   error rule. ADR 0025 exists and is linked from the design document and
+   `docs/contents.md` (the plan reserved 0014, which was already taken; see
+   D-12). Roadmap 10.1.1 is checked, and 10.1.2, 10.1.3, and 10.2.1 carry the
+   follow-up wording and obligations.
 
 ## Idempotence and recovery
 

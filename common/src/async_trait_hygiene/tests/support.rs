@@ -289,7 +289,7 @@ fn assert_siblings(index: &AsyncTraitFamilyIndex<u32, u32>) {
             (1, Some(SiblingMatch::Unique(matched))) => {
                 assert_eq!(candidates.first(), Some(matched), "RI-4: sibling differs");
             }
-            (_, Some(SiblingMatch::Ambiguous(matched))) => {
+            (count, Some(SiblingMatch::Ambiguous(matched))) if count >= 2 => {
                 assert_eq!(matched, &candidates, "RI-4: ambiguous set differs");
             }
             (count, other) => panic!("RI-4: {count} candidates but {other:?} recorded"),

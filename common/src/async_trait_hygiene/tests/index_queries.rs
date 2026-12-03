@@ -10,14 +10,57 @@ use super::support::{add_native_family, database_family};
 use crate::async_trait_hygiene::{
     AsyncMethodShape,
     AsyncTraitFamilyFacts,
+    FactKind,
+    FamilyIndexError,
     FamilyNamingPolicy,
     ImplCounts,
+    LifetimeBound,
     MethodDispatch,
     MethodKey,
     ReturnShape,
+    SendBound,
     SiblingMatch,
     TraitInfo,
 };
+
+#[rstest]
+fn shape_helpers_answer_for_every_variant() {
+    assert!(ReturnShape::<u32>::AsyncFn.is_async(), "async fn is async");
+    assert!(
+        !ReturnShape::<u32>::NotAsync.is_async(),
+        "not-async is not async"
+    );
+    assert!(
+        !ReturnShape::<u32>::AsyncFn.is_boxed(),
+        "async fn is not boxed"
+    );
+    let native = ReturnShape::<u32>::ImplFuture {
+        send: SendBound::Send,
+        lifetime: LifetimeBound::Absent,
+    };
+    assert!(!native.is_boxed(), "a native future is not boxed");
+    let boxed = ReturnShape::<u32>::RawBoxedFuture {
+        send: SendBound::NotSend,
+        lifetime: LifetimeBound::Elided,
+    };
+    assert!(boxed.is_boxed(), "a raw boxed future is boxed");
+}
+
+#[rstest]
+fn error_key_reports_the_offending_key() {
+    let unknown = FamilyIndexError::UnknownKey {
+        key: 4,
+        expected: FactKind::Trait,
+        referenced_by: FactKind::DynUse,
+    };
+    assert_eq!(unknown.key(), &4, "the unknown-key error keeps its key");
+    let duplicate = FamilyIndexError::DuplicateKey {
+        key: 9,
+        first: FactKind::Trait,
+        second: FactKind::Impl,
+    };
+    assert_eq!(duplicate.key(), &9, "the duplicate error keeps its key");
+}
 
 #[rstest]
 fn unknown_keys_return_none(database_family: AsyncTraitFamilyFacts<u32, u32>) {
