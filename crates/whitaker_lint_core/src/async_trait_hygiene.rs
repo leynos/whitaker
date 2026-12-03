@@ -63,3 +63,46 @@ pub type HirAsyncTraitFamilyFacts = AsyncTraitFamilyFacts<LocalItemKey, Span>;
 
 /// The family index keyed by local items and spanned by `rustc_span::Span`.
 pub type HirAsyncTraitFamilyIndex = AsyncTraitFamilyIndex<LocalItemKey, Span>;
+
+#[cfg(test)]
+mod tests {
+    //! Unit tests for the compiler-bound key and aliases.
+
+    use super::*;
+
+    /// Builds a local definition id from a raw index.
+    fn local_id(index: usize) -> LocalDefId {
+        LocalDefId {
+            local_def_index: DefIndex::from_usize(index),
+        }
+    }
+
+    #[test]
+    fn key_round_trips_the_definition() {
+        let id = local_id(7);
+        let key = LocalItemKey::from_local_def_id(id);
+        assert_eq!(
+            key.local_def_id(),
+            id,
+            "the key must round-trip its local definition"
+        );
+        assert_eq!(
+            key.def_index(),
+            id.local_def_index,
+            "the key must expose the same index"
+        );
+        assert_eq!(
+            key.def_id(),
+            id.to_def_id(),
+            "the key must resolve to the same definition id"
+        );
+    }
+
+    #[test]
+    fn keys_order_by_definition_index() {
+        let low = LocalItemKey::from_local_def_id(local_id(3));
+        let high = LocalItemKey::from_local_def_id(local_id(9));
+        assert!(low < high, "keys must order as their definition indices do");
+        assert_eq!(low.def_index(), DefIndex::from_usize(3));
+    }
+}

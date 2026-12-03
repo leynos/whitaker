@@ -3040,16 +3040,23 @@ fails a contract instead of silently skipping a suite. `make -n test` itself is
 not used: it evaluates the recipe's `$(shell)` expansions and is too slow for a
 contract.
 
-`make verus` currently runs the three decomposition-advice proofs (the cosine
-threshold, the positional vector algebra, and the sparse-map refinement bridge)
-and the clone-detector sidecars for `LshConfig::new`, `CandidatePair::new`, and
-AST feature-count accumulation. `make kani` runs the provable decomposition
-harness and the clone-detector and string-literal harness groups in one pass.
-Three label-propagation harnesses are excluded from that default because they
-cannot reach a verdict: CBMC spends the entire budget in the propagation loop's
-`Vec` and iterator model without discharging the assertions. They remain
-runnable by name, and the design document and roadmap item 6.4.6 record the
-open modelling work.
+`make verus` runs every proof group: the three decomposition-advice proofs (the
+cosine threshold, the positional vector algebra, and the sparse-map refinement
+bridge), the three clone-detector sidecars (`LshConfig::new`,
+`CandidatePair::new`, and AST feature-count accumulation), the CLI dispatch and
+`whitaker check` argument proofs, the node-origin provenance proof, the
+string-literal proof, and the three async-trait proofs
+(`verus/async_trait_family_closure.rs`,
+`verus/async_trait_family_closure_witness.rs`, and
+`verus/async_trait_family_restrict.rs`). `make verus-async-trait` runs those
+three plus the kernel mirror tripwire, which `make verus` does not run; the
+list matches the `all` group in `scripts/run-verus.sh` and the Makefile targets.
+`make kani` runs the provable decomposition harness and the clone-detector and
+string-literal harness groups in one pass. Three label-propagation harnesses
+are excluded from that default because they cannot reach a verdict: CBMC spends
+the entire budget in the propagation loop's `Vec` and iterator model without
+discharging the assertions. They remain runnable by name, and the design
+document and roadmap item 6.4.6 record the open modelling work.
 
 ### Spelling gate
 
