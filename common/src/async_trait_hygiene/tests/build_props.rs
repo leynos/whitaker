@@ -74,72 +74,70 @@ pub(crate) fn local_alias_shape(alias_key: u32) -> ReturnShape<u32> {
 fn build_from(facts: &[Fact]) -> Result<AsyncTraitFamilyIndex<u32, u32>, FamilyIndexError<u32>> {
     let mut builder: AsyncTraitFamilyFacts<u32, u32> = AsyncTraitFamilyFacts::new();
     for fact in facts {
-        match fact {
-            Fact::Trait(key, name, parent) => {
-                builder.add_trait(
-                    *key,
-                    TraitInfo::new(*name, format!("crate::{name}"), *parent, false),
-                );
-            }
-            Fact::ExpandedTrait(key, name, parent) => {
-                builder.add_trait(
-                    *key,
-                    TraitInfo::new(*name, format!("crate::{name}"), *parent, true),
-                );
-            }
-            Fact::DynUse(key, site) => builder.add_dyn_use(*key, *site),
-            Fact::Supertrait(from, to) => builder.add_supertrait(*from, *to),
-            Fact::Alias(key) => builder.add_boxed_future_alias(
-                *key,
-                BoxedFutureAliasInfo::new("BoxFuture", "crate::BoxFuture", SendBound::Send, true),
-            ),
-            Fact::Method(trait_key, method_key) => builder.add_method_shape(
-                MethodKey::new(*trait_key, *method_key),
-                AsyncMethodShape::new(
-                    "run",
-                    foreign_alias_shape(),
-                    *method_key,
-                    foreign_dispatch(),
-                ),
-            ),
-            Fact::MethodLocal(trait_key, method_key, alias_key) => builder.add_method_shape(
-                MethodKey::new(*trait_key, *method_key),
-                AsyncMethodShape::new(
-                    "run",
-                    local_alias_shape(*alias_key),
-                    *method_key,
-                    local_dispatch(),
-                ),
-            ),
-            Fact::Impl(key, trait_key, bound) => {
-                builder.add_impl(
-                    *key,
-                    ImplInfo::new(
-                        *trait_key,
-                        SelfTyKind::TypeParam {
-                            bounds: BTreeSet::from([*bound]),
-                        },
-                        "crate::impls",
-                        false,
-                    ),
-                );
-            }
-            Fact::ExpandedImpl(key, trait_key, bound) => {
-                builder.add_impl(
-                    *key,
-                    ImplInfo::new(
-                        *trait_key,
-                        SelfTyKind::TypeParam {
-                            bounds: BTreeSet::from([*bound]),
-                        },
-                        "crate::impls",
-                        true,
-                    ),
-                );
-            }
-        }
+        add_fact(&mut builder, fact);
     }
     builder.build()
+}
+
+/// Adds one supplied fact to the builder.
+fn add_fact(builder: &mut AsyncTraitFamilyFacts<u32, u32>, fact: &Fact) {
+    match fact {
+        Fact::Trait(key, name, parent) => {
+            builder.add_trait(*key, trait_info(name, *parent, false));
+        }
+        Fact::ExpandedTrait(key, name, parent) => {
+            builder.add_trait(*key, trait_info(name, *parent, true));
+        }
+        Fact::DynUse(key, site) => builder.add_dyn_use(*key, *site),
+        Fact::Supertrait(from, to) => builder.add_supertrait(*from, *to),
+        Fact::Alias(key) => builder.add_boxed_future_alias(*key, boxed_alias()),
+        Fact::Method(trait_key, method_key) => builder.add_method_shape(
+            MethodKey::new(*trait_key, *method_key),
+            AsyncMethodShape::new(
+                "run",
+                foreign_alias_shape(),
+                *method_key,
+                foreign_dispatch(),
+            ),
+        ),
+        Fact::MethodLocal(trait_key, method_key, alias_key) => builder.add_method_shape(
+            MethodKey::new(*trait_key, *method_key),
+            AsyncMethodShape::new(
+                "run",
+                local_alias_shape(*alias_key),
+                *method_key,
+                local_dispatch(),
+            ),
+        ),
+        Fact::Impl(key, trait_key, bound) => {
+            builder.add_impl(*key, impl_info(*trait_key, *bound, false));
+        }
+        Fact::ExpandedImpl(key, trait_key, bound) => {
+            builder.add_impl(*key, impl_info(*trait_key, *bound, true));
+        }
+    }
+}
+
+/// Builds the trait metadata a generated trait fact denotes.
+fn trait_info(name: &str, parent: u32, expanded: bool) -> TraitInfo<u32> {
+    TraitInfo::new(name, format!("crate::{name}"), parent, expanded)
+}
+
+/// Builds the impl metadata a generated impl fact denotes.
+fn impl_info(trait_key: u32, bound: u32, expanded: bool) -> ImplInfo<u32> {
+    ImplInfo::new(
+        trait_key,
+        SelfTyKind::TypeParam {
+            bounds: BTreeSet::from([bound]),
+        },
+        "crate::impls",
+        expanded,
+    )
+}
+
+/// Builds the alias metadata the generator records.
+fn boxed_alias() -> BoxedFutureAliasInfo {
+    BoxedFutureAliasInfo::new("BoxFuture", "crate::BoxFuture", SendBound::Send, true)
 }
 
 /// Draws a coherent fact sequence from a seed.
