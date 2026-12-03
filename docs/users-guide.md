@@ -848,7 +848,9 @@ Automatic discovery searches system, user, and project locations. If both
 project filenames exist, `.whitaker.toml` overrides `whitaker.toml`. Missing
 optional files are ignored. An explicitly selected missing or unreadable file
 is an error; malformed files are errors whether selected or discovered. TOML
-`extends` layers are supported.
+`extends` layers are supported. An `extends` chain may name at most 64 files,
+including the file that starts the chain; a deeper chain fails rather than
+loading partially.
 
 Within a selected file chain, later layers override earlier layers. Effective
 settings follow defaults, files, legacy environment values, `WHITAKER_*`

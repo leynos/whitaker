@@ -600,8 +600,8 @@ Configuration discovery and merging should be implemented with
 crate.[^4] That gives Whitaker a consistent model for merging CLI flags,
 environment variables, and TOML configuration, including subcommand helpers and
 comma-separated environment values. The
-[OrthoConfig user's guide](ortho-config-users-guide.md) shows how those pieces
-fit a layered command surface.
+[OrthoConfig user's guide](ortho-config-v0-12-0/users-guide.md) shows how those
+pieces fit a layered command surface.
 
 The application configuration boundary is specified by
 [ADR 0008](adrs/adr-0008-ortho-config-cli-boundary.md). Roadmap item 3.6.3
@@ -611,7 +611,7 @@ source selection, compatibility notices, and conversion to validated settings.
 Domain and reusable library crates do not depend on OrthoConfig.
 
 The package targets Rust 1.89.0, while the Dylint and `rustc` private crates
-retain their separately pinned nightly. It enables OrthoConfig v0.10.0's
+retain their separately pinned nightly. It enables OrthoConfig v0.12.0's
 default features. Configuration is TOML, with `whitaker.toml` and the hidden
 project form `.whitaker.toml` discovered in system, user, and project scopes.
 When both project filenames exist, `.whitaker.toml` takes precedence. An

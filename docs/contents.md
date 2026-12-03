@@ -54,8 +54,15 @@
 - [Whitaker command-line interface (CLI) design](whitaker-cli-design.md)
   defines the unified `whitaker` binary, its configuration model, and the
   installation and diagnostic workflows behind it.
-- [OrthoConfig v0.10.0 provenance](ortho-config-provenance.md) records the
-  immutable upstream source and checksums for the imported OrthoConfig guides.
+- [OrthoConfig documentation provenance](ortho-config-provenance.md) records the
+  immutable upstream sources and checksums for the imported OrthoConfig guides.
+- [OrthoConfig v0.12.0 user's guide](ortho-config-v0-12-0/users-guide.md) is the
+  byte-preserved upstream guide for the current dependency release.
+- [OrthoConfig v0.12.0 migration guide](ortho-config-v0-12-0-migration-guide.md)
+  is a compatibility entry point to the byte-preserved release guide, stored
+  under `ortho-config-v0-12-0/` so its relative links resolve correctly.
+- [OrthoConfig v0.11.0 migration guide](ortho-config-v0-12-0/v0-11-0-migration-guide.md)
+  is the byte-preserved intervening release guide.
 - [OrthoConfig v0.10.0 user's guide](ortho-config-users-guide.md) is the
   byte-preserved upstream guide used to design the CLI configuration spine.
 - [OrthoConfig v0.10.0 migration guide](ortho-config-v0-10-0-migration-guide.md)
@@ -63,9 +70,16 @@
   under `ortho-config/` so its relative links resolve to the correct guide.
 - [OrthoConfig v0.10.0 legacy migration link target](v0-10-0-migration-guide.md)
   preserves the original relative link in the imported user's guide.
+- [OrthoConfig v0.11.0 legacy migration link target](v0-11-0-migration-guide.md)
+  preserves the relative link in the imported v0.12.0 user's guide.
+- [OrthoConfig v0.12.0 legacy migration link target](v0-12-0-migration-guide.md)
+  preserves the original relative link in the imported v0.12.0 user's guide.
 - [OrthoConfig ADR 0018 compatibility entry point](adrs/adr-0018-cargo-external-subcommand-entry-point.md)
   links to the upstream Cargo external-subcommand decision; it is not a
   Whitaker design decision.
+- [OrthoConfig ADR 0029 compatibility entry point](adrs/adr-0029-windows-path-shapes-in-injected-working-directories.md)
+  links to the upstream Windows path decision; it is not a Whitaker design
+  decision.
 - [Whitaker clone detector design](whitaker-clone-detector-design.md)
   documents the clone detector architecture, data flow, and supporting
   reasoning.
@@ -92,8 +106,8 @@
   explains the repository's preferred approach to testable Rust design.
 - [Rust doctest dry guide](rust-doctest-dry-guide.md) explains how to keep
   Rust doctests accurate without unnecessary execution.
-- [OrthoConfig user's guide](ortho-config-users-guide.md) explains how to build
-  layered command-line configuration with OrthoConfig.
+- [OrthoConfig user's guide](ortho-config-v0-12-0/users-guide.md) explains how
+  to build layered command-line configuration with OrthoConfig.
 - [Complexity antipatterns and refactoring strategies](complexity-antipatterns-and-refactoring-strategies.md)
   records the complexity patterns Whitaker flags and the refactorings they are
   intended to encourage.
@@ -285,6 +299,9 @@ follows `rfc-nnnn-title-slug.md`, as the
   promotion assessment.
 - [Issue #523 OrthoConfig adoption plan](execplans/issue-523-adopt-ortho-config-v0-10-0-for-the-whitaker-cli.md)
   records the proposed scope, baseline, implementation sequence, and gates.
+- [Issue #707 OrthoConfig v0.12.0 migration plan](execplans/issue-707-migrate-from-ortho-config-v0-11-0-to-v0-12-0.md)
+  records the dependency bump, byte-preserved guide imports, applicability
+  decisions, and regression tests.
 - [Issue #514 debugging note](debugging/debugging-plan-20261024T200138Z.md)
   records the cause, baseline evidence, and approval gate.
 

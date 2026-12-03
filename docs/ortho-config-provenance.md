@@ -1,9 +1,74 @@
-# OrthoConfig v0.10.0 documentation provenance
+# OrthoConfig documentation provenance
 
 The OrthoConfig guides were imported byte-for-byte before designing Whitaker's
-CLI configuration integration. They describe the released v0.10.0 API only;
-planned or unreleased capabilities in those guides are not part of this
-adoption.
+CLI configuration integration. Each release section records the immutable
+upstream source, the imported destination, and the SHA-256 of both. Planned or
+unreleased capabilities in those guides are not part of any adoption.
+
+## v0.12.0 provenance
+
+| Field         | Value                                      |
+| ------------- | ------------------------------------------ |
+| Repository    | `leynos/ortho-config`                      |
+| Tag           | `v0.12.0`                                  |
+| Tag object    | `33317381aeab22b4639aa1733658b1c23e2baa2a` |
+| Peeled commit | `00d273c3bf3fa0b8009195c67be354df907c4a41` |
+
+| Upstream path at the commit       | Imported path                                          | SHA-256                                                            |
+| --------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------ |
+| `docs/users-guide.md`             | `docs/ortho-config-v0-12-0/users-guide.md`             | `cf9bfb6f8d1b51a6153cca43d1c3b11d1ce9078a62e1163e7d889772bd5e7eaf` |
+| `docs/v0-12-0-migration-guide.md` | `docs/ortho-config-v0-12-0/v0-12-0-migration-guide.md` | `1df1d8a62835f0208af65ea88121fb4c6a8a2c174bfe1e8a679077a9d77447e1` |
+| `docs/v0-11-0-migration-guide.md` | `docs/ortho-config-v0-12-0/v0-11-0-migration-guide.md` | `b19d19d05c644829585e5e78f7972d7d68487ff35501695890ea4fddad5f98da` |
+
+The fetched tag object and peeled commit match the values recorded above, the
+imported bytes match the upstream blobs, and the SHA-256 values were computed
+from the imported files. The matching Git blob IDs are `573572a0` for the
+user's guide, `7d5c3084` for the v0.12.0 migration guide, and `ce3e1bed` for
+the v0.11.0 migration guide. The v0.11.0 guide is imported because it is the
+intervening release guide and the v0.12.0 user's guide links to it.
+
+The existing v0.10.0 user's guide already occupies
+`docs/ortho-config-users-guide.md`, so the v0.12.0 guide is stored at
+`docs/ortho-config-v0-12-0/users-guide.md`. The
+`docs/ortho-config-users-guide-v0-12-0.md` compatibility page preserves the
+version-suffixed path and routes readers to the canonical copy, because GitHub
+displays a symbolic link's target path rather than its content. The migration
+guide's unchanged `users-guide.md` relative links resolve to the imported
+guide. The root-level `ortho-config-v0-12-0-migration-guide.md` and
+`v0-12-0-migration-guide.md` files are compatibility entry points, following
+the v0.10.0 convention.
+
+Relative-link mappings for the v0.12.0 set:
+
+| Link target                    | Destination                                              | Resolution                                                    |
+| ------------------------------ | -------------------------------------------------------- | ------------------------------------------------------------- |
+| `users-guide.md`               | `docs/ortho-config-v0-12-0/users-guide.md`               | Imported v0.12.0 guide                                        |
+| `v0-12-0-migration-guide.md`   | `docs/ortho-config-v0-12-0/v0-12-0-migration-guide.md`   | Imported guide                                                |
+| `v0-11-0-migration-guide.md`   | `docs/ortho-config-v0-12-0/v0-11-0-migration-guide.md`   | Imported intervening guide                                    |
+| `v0-10-0-migration-guide.md`   | `docs/ortho-config-v0-12-0/v0-10-0-migration-guide.md`   | Entry point to `docs/ortho-config/v0-10-0-migration-guide.md` |
+| `v0-9-0-migration-guide.md`    | `docs/ortho-config-v0-12-0/v0-9-0-migration-guide.md`    | Entry point to the upstream v0.12.0 tag                       |
+| `adrs/adr-0029-...`            | `docs/ortho-config-v0-12-0/adrs/adr-0029-...md`          | Entry point to the upstream v0.12.0 tag                       |
+| `adrs/adr-0016-...`            | `docs/ortho-config-v0-12-0/adrs/adr-0016-...md`          | Entry point to the upstream v0.12.0 tag                       |
+| `adrs/adr-0004-...`            | `docs/ortho-config-v0-12-0/adrs/adr-0004-...md`          | Entry point to the upstream v0.12.0 tag                       |
+| `developers-guide.md`          | `docs/ortho-config-v0-12-0/developers-guide.md`          | Entry point to the upstream v0.12.0 tag                       |
+| `cargo-orthohelp-api-guide.md` | `docs/ortho-config-v0-12-0/cargo-orthohelp-api-guide.md` | Entry point to the upstream v0.12.0 tag                       |
+| `cargo-orthohelp-design.md`    | `docs/ortho-config-v0-12-0/cargo-orthohelp-design.md`    | Entry point to the upstream v0.12.0 tag                       |
+| `../ortho_l10n/README.md`      | `docs/ortho_l10n/README.md`                              | Version-aware compatibility page                              |
+| `../README.md`                 | `docs/README.md`                                         | Entry point to the upstream v0.12.0 README installation guide |
+| `../CHANGELOG.md`              | `docs/CHANGELOG.md`                                      | Entry point to the upstream v0.12.0 changelog                 |
+| `../examples/hello_world/`     | `docs/examples/hello_world/`                             | Entry point to the upstream v0.12.0 example                   |
+
+The mappings above apply when the guide is opened at
+`docs/ortho-config-v0-12-0/users-guide.md`; its `../` links resolve under
+`docs/` and use the entry points recorded above. The
+`docs/ortho-config-users-guide-v0-12-0.md` compatibility page links to that
+canonical path, so readers who arrive through the version-suffixed path do not
+resolve the guide's relative links from `docs/`.
+
+## v0.10.0 provenance
+
+The v0.10.0 guides describe the released v0.10.0 API only; planned or
+unreleased capabilities in those guides are not part of that adoption.
 
 | Field         | Value                                      |
 | ------------- | ------------------------------------------ |
@@ -31,8 +96,8 @@ relative migration links working without editing either upstream document. The
 renumbered `adrs/adr-0018-cargo-external-subcommand-entry-point.md`),
 `v0-9-0-migration-guide.md`, and sibling `../ortho_l10n/README.md` paths are
 repository-owned pointers to their upstream v0.10.0 sources. A
-`docs/ortho_l10n/README.md` symlink resolves the migration guide's unchanged
-relative link to the top-level compatibility README.
+`docs/ortho_l10n/README.md` compatibility page resolves the migration guide's
+unchanged relative link and names both upstream READMEs.
 
 Code review identified minor grammar issues in the upstream migration guide.
 They remain unchanged to preserve the required source bytes.

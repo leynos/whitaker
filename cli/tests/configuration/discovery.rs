@@ -232,3 +232,89 @@ fn loads_toml_extends_chain(
     )?;
     Ok(())
 }
+
+/// Reject an unusable explicit selector even when a project file would load.
+///
+/// `OrthoConfig` v0.12.0 makes a non-empty explicit selector a required
+/// candidate. Whitaker reaches the same outcome through `ConfigFilePolicy`,
+/// so this pins the integration boundary rather than the upstream internals.
+#[rstest::rstest]
+#[case::cli_selector(true)]
+#[case::environment_selector(false)]
+fn unusable_explicit_selector_fails_closed(
+    #[from(root)] root_res: std::io::Result<TempDir>,
+    #[case] from_cli: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let root = root_res?;
+    write(&root, "whitaker.toml", "[diagnostics]\nlocale = 'cy'\n")?;
+    let fixture = sources(&root, Arc::new(MapEnv::new()), json!({}));
+    let loaded = load_with_sources(&fixture)?;
+    ensure_eq(
+        &loaded.settings.diagnostics.locale,
+        &"cy",
+        "the fixture project file loads without an explicit selector",
+    )?;
+    let missing = root.path().join("missing.toml");
+    let mut input = sources(&root, Arc::new(MapEnv::new()), json!({}));
+    if from_cli {
+        input.config_path = Some(missing);
+    } else {
+        let env = Arc::new(MapEnv::new().with_var("WHITAKER_CONFIG", missing));
+        input.discovery = env.clone();
+        input.environment = env;
+    }
+    let error = load_with_sources(&input)
+        .err()
+        .ok_or("an explicit selector that names no file must not fall back to discovery")?;
+    ensure(
+        error.to_string().contains("missing.toml"),
+        format!("the selector failure must name the missing file, got {error}"),
+    )?;
+    Ok(())
+}
+
+/// Write a linear `extends` chain of `length` files from `whitaker.toml`.
+fn write_extends_chain(root: &TempDir, length: usize) -> std::io::Result<()> {
+    for index in 0..length {
+        let name = if index == 0 {
+            String::from("whitaker.toml")
+        } else {
+            format!("layer{index}.toml")
+        };
+        let contents = if index + 1 < length {
+            format!("extends = 'layer{}.toml'\n", index + 1)
+        } else {
+            String::from("[diagnostics]\nlocale = 'cy'\n")
+        };
+        write(root, &name, contents)?;
+    }
+    Ok(())
+}
+
+/// Bound `extends` chains at `MAX_EXTENDS_DEPTH` files.
+///
+/// The limit counts the file that starts the chain, so a chain naming the
+/// limit loads and a chain naming one more file fails before reading it.
+#[rstest::rstest]
+fn extends_chain_respects_depth_limit(
+    #[from(root)] root_res: std::io::Result<TempDir>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let root = root_res?;
+    write_extends_chain(&root, ortho_config::MAX_EXTENDS_DEPTH)?;
+    ensure_eq(
+        &locale(&sources(&root, Arc::new(MapEnv::new()), json!({})))?,
+        &"cy",
+        "a chain within the limit loads its terminal value",
+    )?;
+    write_extends_chain(&root, ortho_config::MAX_EXTENDS_DEPTH + 1)?;
+    let error = load_with_sources(&sources(&root, Arc::new(MapEnv::new()), json!({})))
+        .err()
+        .ok_or("a chain beyond the limit must fail rather than load partially")?;
+    ensure(
+        error
+            .to_string()
+            .contains("exceeds the maximum depth of 64 files"),
+        format!("the over-limit chain must report the depth limit, got {error}"),
+    )?;
+    Ok(())
+}

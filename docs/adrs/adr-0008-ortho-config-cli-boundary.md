@@ -60,3 +60,10 @@ tests without mutating the process environment. The future CLI presents notices
 and diagnostics, while libraries neither print nor exit. The existing installer
 and CI provisioning retain their current contracts. Later roadmap items
 implement selector precedence, shared presentation flags and execution.
+
+## Amendments
+
+- 2026-12-02: Issue #707 raised the `whitaker-cli` OrthoConfig requirement from
+  v0.10.0 to v0.12.0. The decision, package boundary, merge order, and CLI-only
+  field set are unchanged. The v0.12.0 release adds a 64-file bound to
+  `extends` chains, counting the file that starts the chain.
