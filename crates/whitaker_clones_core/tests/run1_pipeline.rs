@@ -116,8 +116,11 @@ fn run_one_covers_every_run_zero_result() {
 
     assert!(
         !run0.results.is_empty(),
-        "the fixtures must make the token pass accept at least one pair, or this test would check \
-         nothing"
+        concat!(
+            "the fixtures must make the token pass accept at least one pair, or this test would \
+             check ",
+            "nothing",
+        )
     );
     assert!(
         run1.results.len() >= run0.results.len(),

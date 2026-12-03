@@ -1199,6 +1199,9 @@ fn header(status_line: &str, length: usize) -> String {
    run uses the current source rather than a release artefact. The PR #296
    fixture, `pass_implicit_format_capture.rs`, must remain clean because of its
    implicit capture.
+   Whitaker's own `dylint.toml` now lists the lint under `[whitaker]
+   experimental`, and `make lint` (which CI runs against a suite built from the
+   checkout) fails on any regression.
 3. **Estate run.** Run the lint across the df12 Rust repositories in reporting
    mode and record the findings per repository. This is the evidence-gathering
    step, not the fixing step. The summary and any per-repository build
