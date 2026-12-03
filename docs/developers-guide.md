@@ -1995,9 +1995,16 @@ make test-doc       # Run the workspace doctests, which `make test` does not
 make check-fmt      # Verify Rust, Markdown, and Python formatting
 make fmt            # Apply Rust, Markdown, and Python formatting
 make test-root-lib  # Run the whitaker root library's unit tests
+make test-lint-core-gated  # Run the `dylint-driver`-gated lint-core tests
 make test-nextest-filter  # Run the nextest override regression guard
 make test-nextest-slow-scope  # Assert the real Nextest default/ci selections
 ```
+
+`make test` runs `whitaker_lint_core` without `dylint-driver`, because that
+feature links compiler-private crates. `make test-lint-core-gated` runs the
+crate's gated unit tests instead, which is where the compiler-bound helpers
+such as `LocalItemKey` are exercised. Run it after changing anything under
+`crates/whitaker_lint_core` that is gated on the feature.
 
 `make test-nextest-slow-scope` runs `cargo nextest list` against the `default`
 profile for `whitaker-installer` and `whitaker`, and against the `ci` profile
@@ -3042,8 +3049,9 @@ contract.
 
 `make verus` runs every proof group: the three decomposition-advice proofs (the
 cosine threshold, the positional vector algebra, and the sparse-map refinement
-bridge), the three clone-detector sidecars (`LshConfig::new`,
-`CandidatePair::new`, and AST feature-count accumulation), the CLI dispatch and
+bridge), the four clone-detector sidecars (`LshConfig::new`,
+`CandidatePair::new`, AST feature-count accumulation, and the Type-3 cosine
+refinement in `verus/clone_detector_type3_cosine.rs`), the CLI dispatch and
 `whitaker check` argument proofs, the node-origin provenance proof, the
 string-literal proof, and the three async-trait proofs
 (`verus/async_trait_family_closure.rs`,
