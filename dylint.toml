@@ -3,6 +3,14 @@
 # This file configures Whitaker's Dylint-based lints at the workspace level.
 # Lint-specific settings are grouped under tables matching the lint name.
 
+[whitaker]
+# Experimental lints this repository opts in to (ADR 0014). The suite always
+# contains every experimental lint; one runs here only when it is listed.
+# `string_continuation_style` is dogfooded on Whitaker itself (RFC 0002,
+# rollout step 2), so a regression in this repository's own string literals
+# fails `make lint`.
+experimental = ["string_continuation_style"]
+
 [no_std_fs_operations]
 # Crates excluded from the capability-based filesystem policy.
 #

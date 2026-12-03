@@ -93,13 +93,13 @@ fn localizer() -> &'static Localizer {
 fn fallback_messages(function_name: &str) -> DiagnosticMessageSet {
     DiagnosticMessageSet::new(
         format!("test function `{function_name}` has no documentation comment"),
-        String::from(
-            "test functions are easier to review when their documentation states what behaviour \
-             they exercise",
-        ),
-        String::from(
-            "add a `///` comment above the function and its attributes that explains what the \
-             test exercises",
-        ),
+        String::from(concat!(
+            "test functions are easier to review when their documentation states what behaviour ",
+            "they exercise",
+        )),
+        String::from(concat!(
+            "add a `///` comment above the function and its attributes that explains what the ",
+            "test exercises",
+        )),
     )
 }

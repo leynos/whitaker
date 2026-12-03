@@ -96,6 +96,12 @@ fn pipeline_produces_run_one_with_an_added_near_miss() {
     );
 }
 
+/// Failure message for a fixture set the token pass accepts nothing from.
+const NO_ACCEPTED_PAIR_MESSAGE: &str = concat!(
+    "the fixtures must make the token pass accept at least one pair, ",
+    "or this test would check nothing",
+);
+
 /// Check that E1 holds on real data: Run 1 covers every Run 0 result.
 ///
 /// This test needs fixtures the token pass *accepts*, because Run 0 reports only
@@ -114,11 +120,7 @@ fn run_one_covers_every_run_zero_result() {
     let (token_config, ast_config) = configs();
     let (run0, run1) = or_fail(run_named_pipeline(&sources, &token_config, &ast_config));
 
-    assert!(
-        !run0.results.is_empty(),
-        "the fixtures must make the token pass accept at least one pair, or this test would check \
-         nothing"
-    );
+    assert!(!run0.results.is_empty(), "{NO_ACCEPTED_PAIR_MESSAGE}");
     assert!(
         run1.results.len() >= run0.results.len(),
         "Run 1 cannot report fewer results than Run 0, got {} against {}",
