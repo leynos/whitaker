@@ -2635,8 +2635,6 @@ checksum = "5a763e4ca8dea3871aef38f58ef0a6fa9b8a47dd06e34f1503aa32467db87d70"
 name = "rstest_helper_should_be_fixture"
 version = "0.3.0"
 dependencies = [
- "camino",
- "cap-std",
  "dylint_linting",
  "dylint_testing",
  "filetime",
@@ -2738,6 +2736,10 @@ version = "0.3.0"
 
 [[package]]
 name = "rustc_hir"
+version = "0.3.0"
+
+[[package]]
+name = "rustc_hir_typeck"
 version = "0.3.0"
 
 [[package]]
@@ -3016,6 +3018,30 @@ name = "similar"
 version = "2.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bbbb5d9659141646ae647b42fe094daf6c6192d1620870b449d9557f748b2daa"
+
+[[package]]
+name = "single_binding_paragraph"
+version = "0.3.0"
+dependencies = [
+ "dylint_linting",
+ "dylint_testing",
+ "googletest",
+ "insta",
+ "log",
+ "pretty_assertions",
+ "proptest",
+ "rstest",
+ "rustc_hir",
+ "rustc_hir_typeck",
+ "rustc_lint",
+ "rustc_middle",
+ "rustc_session",
+ "rustc_span",
+ "tempfile",
+ "trybuild",
+ "whitaker-common",
+ "whitaker_lint_core",
+]
 
 [[package]]
 name = "sketches-ddsketch"
@@ -3866,10 +3892,12 @@ dependencies = [
  "fluent-templates",
  "fs2",
  "glob",
+ "googletest",
  "intl_pluralrules",
  "log",
  "logtest",
  "once_cell",
+ "pretty_assertions",
  "proptest",
  "regex",
  "rstest",
@@ -3957,6 +3985,7 @@ name = "whitaker_lint_core"
 version = "0.3.0"
 dependencies = [
  "camino",
+ "cap-std",
  "cargo_metadata",
  "dylint_linting",
  "dylint_testing",
@@ -3969,6 +3998,7 @@ dependencies = [
  "rustc_lint",
  "rustc_span",
  "serde",
+ "tempfile",
  "thiserror 2.0.21",
  "toml 1.2.2+spec-1.1.0",
  "whitaker-common",

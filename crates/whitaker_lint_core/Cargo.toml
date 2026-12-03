@@ -16,6 +16,7 @@ dylint-driver = [
 
 [dependencies]
 camino = { workspace = true }
+cap-std = { workspace = true }
 cargo_metadata = { workspace = true }
 dylint_linting = { workspace = true, optional = true }
 rustc_ast = { workspace = true, optional = true }
@@ -33,6 +34,7 @@ proptest = { workspace = true }
 rstest = { workspace = true }
 rstest-bdd = { workspace = true }
 rstest-bdd-macros = { workspace = true }
+tempfile = { workspace = true }
 whitaker-common = { workspace = true }
 whitaker_test_macros = { workspace = true }
 

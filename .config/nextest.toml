@@ -198,6 +198,25 @@ test-group = "serial-dylint-ui"
 retries = { backoff = "exponential", count = 2, delay = "5s" }
 
 [[profile.ci.overrides]]
+# The new paragraph lint crate's example harness rebuilds its lint library
+# through nested Cargo, exactly like the rstest helper crate's. Nothing else
+# matches its plain test name, so without this clause it would fall to the base
+# 300 s bound and be killed mid-build.
+filter = "package(single_binding_paragraph) & (test(example_compiles_without_diagnostics) | test(example_harness_records_statement_io))"
+slow-timeout = { period = "75m", terminate-after = 1, grace-period = "5s" }
+test-group = "serial-dylint-ui"
+retries = { backoff = "exponential", count = 2, delay = "5s" }
+
+[[profile.ci.overrides]]
+# This fixture suite builds the fixture through nested Cargo as well, so give
+# one build the compile-contract-sized allowance rather than retrying work that
+# will reproduce the same compile error.
+filter = "package(single_binding_paragraph) & test(trybuild_cases_compile_without_diagnostics)"
+slow-timeout = { period = "120m", terminate-after = 1, grace-period = "5s" }
+test-group = "serial-dylint-ui"
+retries = 0
+
+[[profile.ci.overrides]]
 # The other trybuild compile contracts build fixtures through nested Cargo.
 # Keep them under one build-sized allowance and avoid retries that repeat work.
 # The allowance has to cover a cold fixture project, not just the cases: one
@@ -422,6 +441,25 @@ filter = "package(rstest_helper_should_be_fixture) & (test(example_compiles_with
 test-group = "serial-dylint-ui"
 retries = { backoff = "exponential", count = 2, delay = "5s" }
 slow-timeout = { period = "75m", terminate-after = 1, grace-period = "5s" }
+
+[[profile.default.overrides]]
+# The new paragraph lint crate's example harness rebuilds its lint library
+# through nested Cargo, exactly like the rstest helper crate's. Nothing else
+# matches its plain test name, so without this clause it would fall to the base
+# 300 s bound and be killed mid-build.
+filter = "package(single_binding_paragraph) & (test(example_compiles_without_diagnostics) | test(example_harness_records_statement_io))"
+slow-timeout = { period = "75m", terminate-after = 1, grace-period = "5s" }
+test-group = "serial-dylint-ui"
+retries = { backoff = "exponential", count = 2, delay = "5s" }
+
+[[profile.default.overrides]]
+# This fixture suite builds the fixture through nested Cargo as well, so give
+# one build the compile-contract-sized allowance rather than retrying work that
+# will reproduce the same compile error.
+filter = "package(single_binding_paragraph) & test(trybuild_cases_compile_without_diagnostics)"
+slow-timeout = { period = "120m", terminate-after = 1, grace-period = "5s" }
+test-group = "serial-dylint-ui"
+retries = 0
 
 [[profile.default.overrides]]
 # The other trybuild compile contracts build fixtures through nested Cargo.

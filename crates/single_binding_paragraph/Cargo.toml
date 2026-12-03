@@ -1,0 +1,59 @@
+[package]
+name = "single_binding_paragraph"
+version = "0.3.0"
+edition = "2024"
+publish = false
+description = "Dylint lint that detects single-binding statement paragraphs"
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+# Unlike the sibling lint crates, the lib test target stays enabled: the
+# adapter's pure classification helpers are crate-private, and their `rstest`
+# tables have to run somewhere. `no_expect_outside_tests` proves a
+# `rustc_private` lint crate's lib test binary builds under `make test`'s
+# `-C prefer-dynamic` flags.
+
+[features]
+default = []
+dylint-driver = [
+    "dep:dylint_linting",
+    "dep:log",
+    "dep:rustc_hir",
+    "dep:rustc_hir_typeck",
+    "dep:rustc_lint",
+    "dep:rustc_middle",
+    "dep:rustc_session",
+    "dep:rustc_span",
+    "dep:whitaker-common",
+    "dep:whitaker_lint_core",
+]
+constituent = ["dylint-driver", "dylint_linting/constituent"]
+
+[dependencies]
+dylint_linting = { workspace = true, optional = true }
+log = { workspace = true, optional = true }
+rustc_hir = { workspace = true, optional = true }
+rustc_hir_typeck = { workspace = true, optional = true }
+rustc_lint = { workspace = true, optional = true }
+rustc_middle = { workspace = true, optional = true }
+rustc_session = { workspace = true, optional = true }
+rustc_span = { workspace = true, optional = true }
+whitaker-common = { workspace = true, optional = true }
+whitaker_lint_core = { workspace = true, features = ["dylint-driver"], optional = true }
+
+[dev-dependencies]
+dylint_testing = { workspace = true }
+googletest = { workspace = true }
+insta = { workspace = true }
+pretty_assertions = { workspace = true }
+proptest = { workspace = true }
+rstest = { workspace = true }
+tempfile = { workspace = true }
+trybuild = { workspace = true }
+
+[lints]
+workspace = true

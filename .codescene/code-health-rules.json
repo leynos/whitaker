@@ -78,6 +78,16 @@
           "weight": 0.0
         }
       ]
+    },
+    {
+      "matching_content_path": "crates/single_binding_paragraph/examples/stmt_io_model.rs",
+      "matching_content_path_doc": "Statement model fixture: primitive parameters are the shapes the adapter classifies, so the fixture must keep them.",
+      "rules": [
+        {
+          "name": "Primitive Obsession",
+          "weight": 0.0
+        }
+      ]
     }
   ]
 }

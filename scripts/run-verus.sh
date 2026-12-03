@@ -31,6 +31,9 @@ proof_files_for_group() {
         string-literals)
             printf '%s\n' "${REPO_ROOT}/verus/string_continuation_rewrite.rs"
             ;;
+        paragraph)
+            printf '%s\n' "${REPO_ROOT}/verus/paragraph_io_summary.rs"
+            ;;
         all)
             printf '%s\n' \
                 "${REPO_ROOT}/verus/decomposition_cosine_threshold.rs" \
@@ -43,7 +46,8 @@ proof_files_for_group() {
                 "${REPO_ROOT}/verus/whitaker_cli_dispatch.rs" \
                 "${REPO_ROOT}/verus/whitaker_check_argv.rs" \
                 "${REPO_ROOT}/verus/node_origin.rs" \
-                "${REPO_ROOT}/verus/string_continuation_rewrite.rs"
+                "${REPO_ROOT}/verus/string_continuation_rewrite.rs" \
+                "${REPO_ROOT}/verus/paragraph_io_summary.rs"
             ;;
         *)
             printf 'unknown Verus proof group: %s\n' "$1" >&2
@@ -69,7 +73,7 @@ set_proof_files_for_group all
 
 if [ $# -gt 0 ] && [ "${1:0:1}" != "-" ]; then
     case "$1" in
-        all|decomposition|clone-detector|cli|string-literals)
+        all|decomposition|clone-detector|cli|string-literals|paragraph)
             set_proof_files_for_group "$1"
             shift
             ;;

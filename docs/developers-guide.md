@@ -2976,6 +2976,7 @@ make verus                 # Run all Verus proof files
 make verus-clone-detector  # Run clone-detector Verus proofs only
 make verus-node-origin     # Run the node-origin provenance proof only
 make verus-string-literals # Run the string-literal Verus proof only
+make verus-paragraph       # Run the paragraph I/O Verus proof only
 make kani                  # Run all Kani harness groups
 make kani-clone-detector   # Run clone-detector Kani harnesses only
 make kani-string-literals  # Run string-literal Kani harnesses only
@@ -3032,13 +3033,17 @@ contract.
 `make verus` currently runs the three decomposition-advice proofs (the cosine
 threshold, the positional vector algebra, and the sparse-map refinement bridge)
 and the clone-detector sidecars for `LshConfig::new`, `CandidatePair::new`, and
-AST feature-count accumulation. `make kani` runs the provable decomposition
-harness and the clone-detector and string-literal harness groups in one pass.
-Three label-propagation harnesses are excluded from that default because they
-cannot reach a verdict: CBMC spends the entire budget in the propagation loop's
-`Vec` and iterator model without discharging the assertions. They remain
-runnable by name, and the design document and roadmap item 6.4.6 record the
-open modelling work.
+AST feature-count accumulation, and the paragraph I/O algebra.
+`make verus-paragraph` runs `verus/paragraph_io_summary.rs`, which declares the
+`paragraph_io_model`, `paragraph_io_compose`, `paragraph_io_fold`,
+`paragraph_io_scoping`, and `paragraph_io_witnesses` modules; Verus verifies
+the whole module crate from that root file. `make kani` runs the provable
+decomposition harness and the clone-detector and string-literal harness groups
+in one pass. Three label-propagation harnesses are excluded from that default
+because they cannot reach a verdict: CBMC spends the entire budget in the
+propagation loop's `Vec` and iterator model without discharging the assertions.
+They remain runnable by name, and the design document and roadmap item 6.4.6
+record the open modelling work.
 
 ### Spelling gate
 
@@ -3367,6 +3372,15 @@ stamps both `LoopSource::While`, so `handle_while_loop` owns it and
 `extract_while_components` reads the `if` the condition becomes. Only the plain
 `loop` is declined — its source is `LoopSource::Loop` — and scored by the
 ordinary block walk. All are flat, so all are silent.
+
+The paragraph I/O sidecar (`verus/paragraph_io_summary.rs` and its modules) is
+a model of the compiler-free algebra in `common/src/paragraph/summary.rs`, not
+of the HIR adapter. It proves identity, associativity, fold agreement with the
+declarative specification, the backward construction, the slicer update rule,
+and preservation of well-formedness for unbounded statement sequences, plus
+non-vacuity witnesses and counterexamples. It does not prove that the adapter
+computes those facts from rustc's HIR; the reviewed statement snapshot and the
+Rust unit tests cover that correspondence.
 
 ### Tooling scripts
 
@@ -5086,6 +5100,99 @@ a time, and a guard that skips the floor certifies nothing.
 The guard is a test target, so it runs in `make test` and needs no separate
 workflow. The crate is not in `dylint.toml`'s `excluded_crates`, so its test
 code uses `cap_std` rather than `std::fs`, per the `no_std_fs_operations` lint.
+
+## Paragraph statement I/O model
+
+`whitaker_common::paragraph` is a compiler-free model of the facts a paragraph
+lint needs about one statement. It is generic over the local-identifier type so
+unit and property tests can instantiate it with `u8`, the Verus sidecar can
+mirror it with `Set<int>`, and the HIR adapter can instantiate it with
+`rustc_hir::ItemLocalId`.
+
+Use it as follows:
+
+- `StmtIoBuilder` records `define`, `bind_internal`, `read`, `kill`, `modify`,
+  and `guard` events for one statement, then `build` either returns a `StmtIo`
+  or reports one of `StmtIoError`'s variants. `modify` also records a read, so
+  `muts ⊆ uses` holds by construction; `build` reports `DefinedAndUsed`,
+  `DefinedAndInternal`, or `ExtraDefinition` in that precedence order, each
+  naming the smallest offending local so the verdict does not depend on event
+  order.
+- `StmtIo` exposes `form`, `defs`, `kills`, `uses`, `muts`, and `guards`.
+  A *kill* replaces a local's whole value; it may also read that local, as
+  `x = x + 1;` does. A *mutation* keeps part of the old value or exposes it
+  mutably, and is tagged with `MutationKind`. A `SimpleLet` fact always has
+  exactly its binding in `defs`, because `ExtraDefinition` rejects anything
+  else.
+- `ParagraphIo::from(&stmt)` lifts one fact; `followed_by` composes two
+  paragraphs; `preceded_by` prepends one statement; `summarize` folds a
+  sequence from the left. `external_overwrites` reports kills that the
+  paragraph does not define, which the single-output check rejects.
+- A paragraph's mutation set is complete only for the statements it was built
+  from. A mutable capture by an `async` block is recorded in the coroutine
+  body's own statements; the enclosing `let` records the capture as a read,
+  because rustc reports the capture at the declared local with no use-site
+  identifier. A plain closure's capture is also recorded on its enclosing
+  statement. A consumer that permits async blocks must therefore not treat the
+  enclosing paragraph's mutation set as covering the block's effects; they are
+  visible in the block's own paragraph. This is the same rule as the guard
+  rule: a nested body is its own paragraph.
+
+Reuse policy:
+
+- Permitted call sites are the `single_binding_paragraph` driver (Lint B), the
+  `rstest_paragraph_should_be_fixture` driver (Lint C), and their tests.
+- The types are not re-exported at the crate root, so `paragraph::StmtForm`
+  cannot be confused with `rstest::StmtShape`.
+- Changing `ParagraphIo::followed_by` requires changing the Verus sidecar in
+  `verus/paragraph_io_summary.rs` and the executable specification in
+  `common/src/paragraph/tests/summary_properties.rs`.
+
+The HIR adapter lives in `crates/single_binding_paragraph/src/stmt_io`. It uses
+`rustc_hir_typeck::expr_use_visitor::ExprUseVisitor` through the
+`rustc_hir_typeck` workspace proxy. That proxy is the only place the crate
+depends on the toolchain's `Delegate` trait and event semantics, so a toolchain
+bump must re-check both: the `Delegate` method set (`consume`, `use_cloned`,
+`borrow`, `copy`, `mutate`, `bind`, `fake_read`) and the `PlaceBase` /
+`BorrowKind` classification.
+
+## Shared environment-gated summary writer
+
+Lint drivers stay diagnostic-silent while their UI harnesses still need to
+observe what the pass computed. Use
+`append_summary_if_requested(env_key, text)` from
+`whitaker_lint_core::testing::summary`: it appends `text` as one line to the
+UTF-8 path named by `env_key`, and does nothing when the variable is unset. It
+opens the parent directory through a `cap_std` capability.
+
+The file-writing core is `append_summary_to(path, text)`, which takes the path
+directly. Tests exercise it without touching the process environment, and the
+environment wrapper is covered in a child process whose variable is set at
+spawn time, following the repository rule that tests do not mutate the process
+environment.
+
+Reuse policy: permitted callers are a lint driver's `check_crate_post` and the
+UI harness that sets the variable. Do not copy the writer into a second driver;
+add a shared helper instead. The writer rejects a non-UTF-8 path, a path with
+no file name, and a path directly inside a filesystem root, because the harness
+always supplies a file inside a directory it created.
+
+## Nested-Cargo UI harness overrides
+
+Every lint crate whose UI harness builds its lint library or fixture through
+nested Cargo needs its own nextest override in both `[profile.default]` and
+`[profile.ci]`, plus an entry in the per-profile tables of
+`tests/workflow_contracts/nextest_overrides.py`. The broad `serial-dylint-ui`
+filter selects module-prefixed test names and integration binaries named `ui`;
+a top-level test in `tests/ui.rs` is reported by its plain name and is not
+selected. Without its own override it falls to the base 300-second bound and is
+killed mid-build. Give the example harness an example-sized allowance with the
+Windows retry policy, and the trybuild contract a compile-contract-sized
+allowance with no retries.
+
+`crates/whitaker_lint_core/tests/nextest_ui_filter.rs` pins the effective
+allowance and group, so an override that exists but is shadowed by an earlier
+clause fails the contract.
 
 ## Regression infrastructure
 

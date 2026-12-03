@@ -15,6 +15,7 @@ pub mod expr;
 pub mod i18n;
 pub mod lcom4;
 pub mod node_origin;
+pub mod paragraph;
 pub mod path;
 pub mod rstest;
 pub mod span;

@@ -1,4 +1,4 @@
-.PHONY: help all clean fetch test warm-test-builds trybuild-contracts test-doc mutation-baseline mutation-baseline-build coverage build release lint fmt check-fmt markdownlint nixie publish-check typecheck install-smoke installer-msrv-check release-installer-dry-run package-root-cli package-lints workflow-test workflow-test-deps test-workflow-contracts test-markdown-format test-glibc-baseline test-prune-safety test-sccache-health test-clippy-nightly-gap verus kani install-verus install-kani verus-clone-detector kani-clone-detector verus-string-literals kani-string-literals verus-node-origin spelling skill-frontmatter-lint skill-manifest-validate skill-metadata-check skill-manifest-check test-skill-metadata-check clippy-snapshot clippy-snapshot-bundle dylint-env dylint-smoke dylint-tools interrogate test-root-lib test-nextest-filter test-nextest-slow-scope lint-python lint-clippy lint-whitaker
+.PHONY: help all clean fetch test warm-test-builds trybuild-contracts test-doc mutation-baseline mutation-baseline-build coverage build release lint fmt check-fmt markdownlint nixie publish-check typecheck install-smoke installer-msrv-check release-installer-dry-run package-root-cli package-lints workflow-test workflow-test-deps test-workflow-contracts test-markdown-format test-glibc-baseline test-prune-safety test-sccache-health test-clippy-nightly-gap verus kani install-verus install-kani verus-clone-detector kani-clone-detector verus-string-literals verus-paragraph kani-string-literals verus-node-origin spelling skill-frontmatter-lint skill-manifest-validate skill-metadata-check skill-manifest-check test-skill-metadata-check clippy-snapshot clippy-snapshot-bundle dylint-env dylint-smoke dylint-tools interrogate test-root-lib test-nextest-filter test-nextest-slow-scope lint-python lint-clippy lint-whitaker
 
 # Make chooses the recipe shell itself, so the `shell: bash` default in the
 # workflows does not reach recipes; the `/bin/sh` it would otherwise use
@@ -35,8 +35,9 @@ CARGO_FLAGS ?= --workspace --all-targets --all-features
 # The patched UI helper has a `deny_warnings` feature that changes fixture
 # diagnostics, so exercise its parser tests separately without all features.
 TEST_EXCLUDES ?= --exclude rustc_ast --exclude rustc_attr_data_structures \
-	--exclude rustc_hir --exclude rustc_lint --exclude rustc_middle \
-	--exclude rustc_session --exclude rustc_span --exclude whitaker_lint_core \
+	--exclude rustc_hir --exclude rustc_hir_typeck --exclude rustc_lint \
+	--exclude rustc_middle --exclude rustc_session --exclude rustc_span \
+	--exclude whitaker_lint_core \
 	--exclude function_attrs_follow_docs --exclude module_max_lines \
 	--exclude no_expect_outside_tests --exclude dylint_testing
 TEST_CARGO_FLAGS ?= $(CARGO_FLAGS) $(TEST_EXCLUDES)
@@ -62,8 +63,10 @@ DOCTEST_EXCLUDES ?= --exclude clippy_utils \
 	--exclude no_expect_outside_tests --exclude no_std_fs_operations \
 	--exclude no_unwrap_or_else_panic --exclude rstest_helper_should_be_fixture \
 	--exclude rustc_ast --exclude rustc_attr_data_structures --exclude rustc_hir \
-	--exclude rustc_lint --exclude rustc_middle --exclude rustc_session \
-	--exclude rustc_span --exclude test_must_not_have_example \
+	--exclude rustc_hir_typeck --exclude rustc_lint --exclude rustc_middle \
+	--exclude rustc_session \
+	--exclude rustc_span --exclude single_binding_paragraph \
+	--exclude test_must_not_have_example \
 	--exclude whitaker_lint_core --exclude whitaker_suite
 DOCTEST_CARGO_FLAGS ?= --workspace --all-features $(DOCTEST_EXCLUDES)
 NEXTEST_PROFILE ?=
@@ -807,6 +810,9 @@ verus-string-literals: ## Run pure string-literal Verus proof
 
 verus-node-origin: ## Run the node-origin provenance Verus proof
 	./scripts/run-verus.sh verus/node_origin.rs
+
+verus-paragraph: ## Run the paragraph I/O Verus proof
+	./scripts/run-verus.sh paragraph
 
 kani: ## Run practical Kani sidecar harnesses
 	./scripts/run-kani.sh

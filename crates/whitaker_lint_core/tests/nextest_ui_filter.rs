@@ -77,6 +77,31 @@ const RSTEST_HELPER_HARNESS: TestIdentity<'static> = TestIdentity {
     name: TestName("example_harness_collects_call_site_evidence"),
 };
 
+/// The new paragraph crate's example harness, which rebuilds its lint library
+/// and fixture through nested Cargo like the sibling's.
+const PARAGRAPH_EXAMPLE_HARNESS: TestIdentity<'static> = TestIdentity {
+    package: PackageName("single_binding_paragraph"),
+    binary: BinaryName("ui"),
+    name: TestName("example_compiles_without_diagnostics"),
+};
+
+/// The paragraph crate's snapshot harness, which runs the example again.
+const PARAGRAPH_SNAPSHOT_HARNESS: TestIdentity<'static> = TestIdentity {
+    package: PackageName("single_binding_paragraph"),
+    binary: BinaryName("ui"),
+    name: TestName("example_harness_records_statement_io"),
+};
+
+/// The paragraph crate's trybuild contract, which also builds its fixture.
+const PARAGRAPH_TRYBUILD_HARNESS: TestIdentity<'static> = TestIdentity {
+    package: PackageName("single_binding_paragraph"),
+    binary: BinaryName("ui"),
+    name: TestName("trybuild_cases_compile_without_diagnostics"),
+};
+
+/// The allowance the paragraph crate's trybuild contract needs.
+const PARAGRAPH_TRYBUILD_SECS: u64 = 120 * 60;
+
 /// A crate that declares a test with the *same name* as [`HARNESS`] but has no
 /// override of its own. It is the negative control: an earlier broad clause
 /// must still reach it, and a filter test that cannot see that is not testing
@@ -264,6 +289,28 @@ fn nested_cargo_harnesses_are_governed_by_the_whole_package_override(
 #[case::ci_package_override(ProfileName("ci"), HARNESS, PACKAGE_OVERRIDE_SECS)]
 #[case::default_rstest_helper(ProfileName("default"), RSTEST_HELPER_HARNESS, PACKAGE_OVERRIDE_SECS)]
 #[case::ci_rstest_helper(ProfileName("ci"), RSTEST_HELPER_HARNESS, PACKAGE_OVERRIDE_SECS)]
+#[case::default_paragraph_example(
+    ProfileName("default"),
+    PARAGRAPH_EXAMPLE_HARNESS,
+    PACKAGE_OVERRIDE_SECS
+)]
+#[case::ci_paragraph_example(ProfileName("ci"), PARAGRAPH_EXAMPLE_HARNESS, PACKAGE_OVERRIDE_SECS)]
+#[case::default_paragraph_snapshot(
+    ProfileName("default"),
+    PARAGRAPH_SNAPSHOT_HARNESS,
+    PACKAGE_OVERRIDE_SECS
+)]
+#[case::ci_paragraph_snapshot(ProfileName("ci"), PARAGRAPH_SNAPSHOT_HARNESS, PACKAGE_OVERRIDE_SECS)]
+#[case::default_paragraph_trybuild(
+    ProfileName("default"),
+    PARAGRAPH_TRYBUILD_HARNESS,
+    PARAGRAPH_TRYBUILD_SECS
+)]
+#[case::ci_paragraph_trybuild(
+    ProfileName("ci"),
+    PARAGRAPH_TRYBUILD_HARNESS,
+    PARAGRAPH_TRYBUILD_SECS
+)]
 #[case::default_shared_name(ProfileName("default"), SHARED_NAME_CONTROL, BROAD_CLAUSE_SECS)]
 #[case::ci_shared_name(ProfileName("ci"), SHARED_NAME_CONTROL, BROAD_CLAUSE_SECS)]
 #[case::default_macro_aware_localized(

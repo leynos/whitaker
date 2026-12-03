@@ -1,0 +1,216 @@
+---
+source: crates/single_binding_paragraph/tests/ui.rs
+expression: summary
+---
+body fn L18
+block L18 wf=ok
+L23 semi defs=[] kills=[] uses=[items#0, seed#0] muts=[items#0:receiver] guards=[]
+tail L24 expr defs=[] kills=[] uses=[items#0] muts=[] guards=[]
+body fn L27
+block L27 wf=ok
+L28 pattern-let defs=[] kills=[] uses=[] muts=[] guards=[]
+L29 pattern-let defs=[] kills=[] uses=[] muts=[] guards=[]
+L30 pattern-let defs=[] kills=[] uses=[] muts=[] guards=[]
+L31 pattern-let defs=[] kills=[] uses=[] muts=[] guards=[]
+L32 pattern-let defs=[] kills=[] uses=[] muts=[] guards=[]
+L33 pattern-let defs=[] kills=[] uses=[] muts=[] guards=[]
+L34 pattern-let defs=[] kills=[] uses=[] muts=[] guards=[]
+L35 pattern-let defs=[] kills=[] uses=[] muts=[] guards=[]
+L36 let(_await_future#0) defs=[_await_future#0] kills=[] uses=[] muts=[] guards=[]
+L37 let(_async_future#0) defs=[_async_future#0] kills=[] uses=[] muts=[] guards=[]
+L38 pattern-let defs=[] kills=[] uses=[] muts=[] guards=[]
+L39 pattern-let defs=[] kills=[] uses=[] muts=[] guards=[]
+L40 pattern-let defs=[] kills=[] uses=[] muts=[] guards=[]
+L41 pattern-let defs=[] kills=[] uses=[] muts=[] guards=[]
+L42 pattern-let defs=[] kills=[] uses=[] muts=[] guards=[]
+L43 pattern-let defs=[] kills=[] uses=[] muts=[] guards=[]
+L44 pattern-let defs=[] kills=[] uses=[] muts=[] guards=[]
+L45 semi defs=[] kills=[] uses=[] muts=[] guards=[]
+L46 pattern-let defs=[] kills=[] uses=[] muts=[] guards=[]
+L47 pattern-let defs=[] kills=[] uses=[] muts=[] guards=[]
+L48 pattern-let defs=[] kills=[] uses=[] muts=[] guards=[]
+body fn L51
+block L51 wf=ok
+L53 let(a#0) defs=[a#0] kills=[] uses=[seed#0] muts=[] guards=[]
+L54 let(b#0) defs=[b#0] kills=[] uses=[a#0] muts=[] guards=[]
+L55 let(out#0) defs=[out#0] kills=[] uses=[b#0] muts=[] guards=[]
+tail L56 expr defs=[] kills=[] uses=[out#0] muts=[] guards=[]
+body fn L61
+block L61 wf=ok
+L63 let-ascribed(client#0) defs=[client#0] kills=[] uses=[seed#0] muts=[] guards=[]
+tail L64 expr defs=[] kills=[] uses=[client#0] muts=[] guards=[]
+body fn L67
+block L67 wf=ok
+L69 pattern-let defs=[r#0] kills=[] uses=[seed#0] muts=[] guards=[]
+tail L70 expr defs=[] kills=[] uses=[r#0] muts=[] guards=[]
+body fn L73
+block L73 wf=ok
+L76 pattern-let defs=[later#0] kills=[] uses=[] muts=[] guards=[]
+L77 semi defs=[] kills=[later#0] uses=[] muts=[] guards=[]
+tail L78 expr defs=[] kills=[] uses=[later#0] muts=[] guards=[]
+body fn L81
+block L81 wf=ok
+L83 pattern-let defs=[kept#0] kills=[] uses=[pair#0] muts=[] guards=[]
+tail L84 expr defs=[] kills=[] uses=[kept#0] muts=[] guards=[]
+body fn L87
+block L87 wf=ok
+L89 pattern-let defs=[a#0, b#0] kills=[] uses=[pair#0] muts=[] guards=[]
+L90 pattern-let defs=[x#0] kills=[] uses=[a#0, b#0] muts=[] guards=[]
+tail L91 expr defs=[] kills=[] uses=[x#0] muts=[] guards=[]
+body fn L94
+block L94 wf=ok
+L96 let(x#0) defs=[x#0] kills=[] uses=[] muts=[] guards=[]
+L97 let(x#1) defs=[x#1] kills=[] uses=[x#0] muts=[] guards=[]
+tail L98 expr defs=[] kills=[] uses=[x#1] muts=[] guards=[]
+body fn L106
+block L106 wf=ok
+tail L106 expr defs=[] kills=[] uses=[seed#0] muts=[] guards=[]
+body fn L108
+block L108 wf=ok
+L110 let(count#0) defs=[count#0] kills=[] uses=[] muts=[] guards=[]
+L111 semi defs=[] kills=[] uses=[count#0] muts=[count#0:compound] guards=[]
+L114 let(point#0) defs=[point#0] kills=[] uses=[] muts=[] guards=[]
+L115 semi defs=[] kills=[] uses=[point#0] muts=[point#0:compound] guards=[]
+L118 semi defs=[] kills=[] uses=[point#0] muts=[point#0:projection] guards=[]
+L120 let(values#0) defs=[values#0] kills=[] uses=[] muts=[] guards=[]
+L121 semi defs=[] kills=[] uses=[values#0] muts=[values#0:projection] guards=[]
+L123 let(borrowed#0) defs=[borrowed#0] kills=[] uses=[] muts=[] guards=[]
+L124 let(reference#0) defs=[reference#0] kills=[] uses=[borrowed#0] muts=[borrowed#0:borrow] guards=[]
+L126 let(loaned#0) defs=[loaned#0] kills=[] uses=[] muts=[] guards=[]
+L127 pattern-let defs=[alias#0] kills=[] uses=[loaned#0] muts=[loaned#0:borrow] guards=[]
+L129 pattern-let defs=[total#0] kills=[] uses=[] muts=[] guards=[]
+L130 semi defs=[] kills=[total#0] uses=[seed#0] muts=[] guards=[]
+L133 let(amount#0) defs=[amount#0] kills=[] uses=[count#0] muts=[] guards=[]
+L138 expr defs=[] kills=[amount#0] uses=[amount#0] muts=[] guards=[]
+tail L141 expr defs=[] kills=[] uses=[alias#0, amount#0, point#0, reference#0, total#0, values#0] muts=[] guards=[]
+block L138 wf=ok
+L139 semi defs=[] kills=[amount#0] uses=[amount#0] muts=[] guards=[]
+body fn L144
+block L144 wf=ok
+L147 pattern-let defs=[value#0] kills=[] uses=[candidate#0] muts=[] guards=[escaping-exit, let-else]
+tail L150 expr defs=[] kills=[] uses=[value#0] muts=[] guards=[]
+block L147 wf=ok
+L148 semi defs=[] kills=[] uses=[] muts=[] guards=[escaping-exit]
+body fn L153
+block L153 wf=ok
+L155 let(items#0) defs=[items#0] kills=[] uses=[] muts=[] guards=[]
+L156 let(push#0) defs=[push#0] kills=[] uses=[items#0] muts=[items#0:borrow] guards=[closure]
+L157 semi defs=[] kills=[] uses=[push#0] muts=[push#0:borrow] guards=[]
+L159 let(value#0) defs=[value#0] kills=[] uses=[] muts=[] guards=[]
+L160 let(reference#0) defs=[reference#0] kills=[] uses=[value#0] muts=[value#0:borrow] guards=[]
+L161 let(bump#0) defs=[bump#0] kills=[] uses=[reference#0] muts=[reference#0:borrow] guards=[closure]
+L162 semi defs=[] kills=[] uses=[bump#0] muts=[bump#0:borrow] guards=[]
+tail L163 expr defs=[] kills=[] uses=[items#0, value#0] muts=[] guards=[]
+body coroutine L166
+block L166 wf=ok
+L168 let(future#0) defs=[future#0] kills=[] uses=[] muts=[] guards=[async-block]
+L169 let(value#0) defs=[value#0] kills=[] uses=[future#0] muts=[] guards=[await]
+L170 semi defs=[] kills=[] uses=[value#0] muts=[] guards=[branch, external-macro]
+body coroutine L168
+block L168 wf=ok
+tail L168 expr defs=[] kills=[] uses=[] muts=[] guards=[]
+body coroutine L173
+block L173 wf=ok
+L177 let(counter#0) defs=[counter#0] kills=[] uses=[] muts=[] guards=[]
+L178 let(block#0) defs=[block#0] kills=[] uses=[counter#0] muts=[] guards=[async-block]
+L182 let(result#0) defs=[result#0] kills=[] uses=[block#0] muts=[] guards=[await]
+L183 semi defs=[] kills=[] uses=[result#0] muts=[] guards=[branch, external-macro]
+body coroutine L178
+block L178 wf=ok
+L179 semi defs=[] kills=[] uses=[counter#0] muts=[counter#0:compound] guards=[]
+tail L180 expr defs=[] kills=[] uses=[counter#0] muts=[] guards=[]
+body fn L186
+block L186 wf=ok
+L188 let(picked#0) defs=[picked#0] kills=[] uses=[value#0] muts=[] guards=[branch]
+L189 let(described#0) defs=[described#0] kills=[] uses=[value#0] muts=[] guards=[branch]
+L193 let(is_small#0) defs=[is_small#0] kills=[] uses=[value#0] muts=[] guards=[branch]
+tail L194 expr defs=[] kills=[] uses=[described#0, is_small#0, picked#0] muts=[] guards=[branch]
+block L188 wf=ok
+tail L188 expr defs=[] kills=[] uses=[value#0] muts=[] guards=[]
+block L188 wf=ok
+tail L188 expr defs=[] kills=[] uses=[] muts=[] guards=[]
+block L194 wf=ok
+tail L195 expr defs=[] kills=[] uses=[picked#0] muts=[] guards=[]
+block L196 wf=ok
+tail L197 expr defs=[] kills=[] uses=[described#0] muts=[] guards=[]
+body fn L201
+block L201 wf=ok
+L204 let(total#0) defs=[total#0] kills=[] uses=[] muts=[] guards=[]
+L205 expr defs=[] kills=[] uses=[total#0, value#0] muts=[total#0:compound] guards=[branch, loop]
+L208 expr defs=[] kills=[] uses=[total#0] muts=[total#0:compound] guards=[loop]
+L212 let(attempts#0) defs=[attempts#0] kills=[] uses=[] muts=[] guards=[]
+L213 let(stopped#0) defs=[stopped#0] kills=[] uses=[attempts#0] muts=[attempts#0:compound] guards=[branch, loop]
+L219 expr defs=[] kills=[] uses=[] muts=[] guards=[]
+tail L222 expr defs=[] kills=[] uses=[stopped#0, total#0] muts=[] guards=[]
+block L205 wf=ok
+L206 semi defs=[] kills=[] uses=[total#0] muts=[total#0:compound] guards=[]
+block L208 wf=ok
+L209 semi defs=[] kills=[] uses=[item#0, total#0] muts=[total#0:compound] guards=[]
+block L213 wf=ok
+L214 semi defs=[] kills=[] uses=[attempts#0] muts=[attempts#0:compound] guards=[]
+tail L215 expr defs=[] kills=[] uses=[attempts#0] muts=[] guards=[branch, escaping-exit]
+block L215 wf=ok
+L216 semi defs=[] kills=[] uses=[] muts=[] guards=[escaping-exit]
+block L219 wf=ok
+L220 semi defs=[] kills=[] uses=[] muts=[] guards=[escaping-exit]
+body fn L225
+block L225 wf=ok
+L227 let(inner#0) defs=[inner#0] kills=[] uses=[value#0] muts=[] guards=[escaping-exit]
+tail L228 expr defs=[] kills=[] uses=[inner#0] muts=[] guards=[]
+body fn L231
+block L231 wf=ok
+L233 expr defs=[] kills=[] uses=[value#0] muts=[] guards=[branch, escaping-exit]
+tail L236 expr defs=[] kills=[] uses=[value#0] muts=[] guards=[]
+block L233 wf=ok
+L234 semi defs=[] kills=[] uses=[] muts=[] guards=[escaping-exit]
+body fn L239
+block L239 wf=ok
+L241 pattern-let defs=[inner#0] kills=[] uses=[value#0] muts=[] guards=[escaping-exit, let-else]
+tail L244 expr defs=[] kills=[] uses=[inner#0] muts=[] guards=[]
+block L241 wf=ok
+L242 semi defs=[] kills=[] uses=[] muts=[] guards=[escaping-exit]
+body fn L248
+block L248 wf=ok
+L250 semi defs=[] kills=[] uses=[] muts=[] guards=[diverging, external-macro]
+body fn L253
+block L253 wf=ok
+L255 item defs=[] kills=[] uses=[] muts=[] guards=[]
+tail L256 expr defs=[] kills=[] uses=[] muts=[] guards=[]
+body fn L255
+block L255 wf=ok
+tail L255 expr defs=[] kills=[] uses=[] muts=[] guards=[]
+body fn L259
+block L259 wf=ok
+L262 let(numbers#0) defs=[numbers#0] kills=[] uses=[a#0, b#0] muts=[] guards=[]
+L263 let(text#0) defs=[text#0] kills=[] uses=[numbers#0] muts=[] guards=[]
+tail L264 expr defs=[] kills=[] uses=[text#0] muts=[] guards=[]
+body fn L267
+block L267 wf=ok
+L269 semi defs=[] kills=[] uses=[value#0] muts=[] guards=[branch, external-macro]
+body fn L278
+block L278 wf=ok
+L280 let(_from_local_macro#0) defs=[_from_local_macro#0] kills=[] uses=[seed#0] muts=[] guards=[macro]
+tail L281 expr defs=[] kills=[] uses=[seed#0] muts=[] guards=[]
+body fn L284
+block L284 wf=ok
+L287 let(unused_value#0) defs=[unused_value#0] kills=[] uses=[seed#0] muts=[] guards=[]
+L288 let(overwritten#0) defs=[overwritten#0] kills=[] uses=[] muts=[] guards=[]
+L289 semi defs=[] kills=[overwritten#0] uses=[] muts=[] guards=[]
+L290 let(never_mutated#0) defs=[never_mutated#0] kills=[] uses=[seed#0] muts=[] guards=[]
+L291 semi defs=[] kills=[] uses=[never_mutated#0, seed#0] muts=[] guards=[branch, external-macro]
+tail L292 expr defs=[] kills=[] uses=[seed#0] muts=[] guards=[]
+body fn L295
+block L295 wf=ok
+L297 let(y#0) defs=[y#0] kills=[] uses=[a#0] muts=[] guards=[]
+tail L301 expr defs=[] kills=[] uses=[y#0] muts=[] guards=[]
+block L297 wf=ok
+L298 let(t#0) defs=[t#0] kills=[] uses=[a#0] muts=[] guards=[]
+tail L299 expr defs=[] kills=[] uses=[t#0] muts=[] guards=[]
+body fn L304
+block L304 wf=ok
+L308 let(total#0) defs=[total#0] kills=[] uses=[seed#0] muts=[] guards=[]
+L309 let(out#0) defs=[out#0] kills=[total#0] uses=[seed#0] muts=[] guards=[]
+tail L313 expr defs=[] kills=[] uses=[out#0, total#0] muts=[] guards=[]
+block L309 wf=ok
+L310 semi defs=[] kills=[total#0] uses=[seed#0] muts=[] guards=[]
+tail L311 expr defs=[] kills=[] uses=[] muts=[] guards=[]

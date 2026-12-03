@@ -153,6 +153,12 @@ excluded_crates = [
 # it stages a real suite library and an installed-bootstrap tree under a
 # `TempDir` so the port can hand out a genuinely inspected prepared value. It
 # is `cfg(test)`-only.
+#
+# `ui::summary_file` is the `single_binding_paragraph` UI harness's read of the
+# statement-I/O summary its child process wrote. The path is handed over the
+# environment and lives under the system temporary directory, so it has no
+# parent capability to derive a `Dir` from. No other test target has a
+# `summary_file` module, so the path names that one target.
 excluded_paths = [
     "whitaker_clones_core::ast::lowering_diagnostics::tests",
     "whitaker::diagnostics::tests",
@@ -160,4 +166,5 @@ excluded_paths = [
     "whitaker::adapters::check::tests",
     "whitaker::cli::check::tests",
     "ui::harness_lock",
+    "ui::summary_file",
 ]

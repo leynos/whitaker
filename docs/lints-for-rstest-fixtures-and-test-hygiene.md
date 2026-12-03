@@ -157,8 +157,11 @@ For each sink binding `S[i]`:
 
 1. Initialize `needed` to local uses inside the sink expression.
 2. Walk backward from `i - 1` while contiguity is preserved.
-3. Include statement `S[j]` when it defines or mutates an item in `needed`.
-4. Update `needed` with statement uses and remove newly satisfied definitions.
+3. Include statement `S[j]` when it defines, kills, or mutates an item in
+   `needed`.
+4. Remove the locals that `S[j]` defines or kills from `needed`, then add the
+   locals that `S[j]` uses. Doing this in that order keeps a local that the
+   statement both reads and kills, which union-first subtraction would drop.
 5. Stop at the first non-contributing statement.
 
 This preserves deterministic behaviour and keeps complexity bounded to local
@@ -166,19 +169,32 @@ block analysis.
 
 ### Statement I/O model
 
+The delivered model is generic over the local-identifier type and lives in
+`whitaker_common::paragraph`; the lint crate instantiates it with
+`rustc_hir::ItemLocalId`. The authoritative definition is the code, not this
+sketch.
+
 ```rust
-#[derive(Clone, Debug, Default)]
-struct StmtIO {
-    defs: std::collections::BTreeSet<rustc_hir::HirId>,
-    uses: std::collections::BTreeSet<rustc_hir::HirId>,
-    muts: std::collections::BTreeSet<rustc_hir::HirId>,
-    has_control_flow: bool,
-    has_macro_only_span: bool,
-    has_closure: bool,
+pub struct StmtIo<L> { /* private fields */ }
+
+impl<L: Ord + Copy> StmtIo<L> {
+    pub fn form(&self) -> StmtForm<L>;
+    pub fn defs(&self) -> &BTreeSet<L>;
+    pub fn kills(&self) -> &BTreeSet<L>;
+    pub fn uses(&self) -> &BTreeSet<L>;
+    pub fn muts(&self) -> &BTreeMap<L, MutationKinds>;
+    pub fn guards(&self) -> GuardSet;
 }
 ```
 
-`BTreeSet` keeps iteration order stable for deterministic diagnostics and UI
+`defs` holds the locals the statement introduces, `kills` the free locals it
+overwrites whole (an overwrite may also read the local), `uses` the free locals
+it reads, and `muts` the free locals it modifies in place, tagged with
+`CompoundAssign`, `ProjectionWrite`, `MutBorrow`, or `MethodReceiver`.
+`muts ⊆ uses` holds by construction. Guards are a bitset of `GuardKind` values:
+`Branch`, `Loop`, `EscapingExit`, `Diverging`, `Await`, `Closure`, `AsyncBlock`,
+`LetElse`, `MacroGenerated`, and `ExternalMacroGenerated`. `BTreeSet` and
+`BTreeMap` keep iteration order stable for deterministic diagnostics and UI
 outputs.
 
 ### Configuration example for lint B
@@ -466,3 +482,74 @@ standard lints.
   `ArgAtom::ConstPath` in this version. That keeps the fingerprint model stable
   for 8.2.2; any distinction between immutable constants and statics can be
   evaluated when 8.2.3 defines threshold semantics.
+
+## Implementation decisions (8.3.1)
+
+- The statement I/O model is generic over the local-identifier type and lives
+  in `whitaker_common::paragraph`. The HIR adapter instantiates it with
+  `rustc_hir::ItemLocalId` rather than `HirId`, because the pinned toolchain
+  deliberately does not implement `Ord` for `HirId`, and closures and
+  coroutines are not HIR owners, so every local referenced inside one item
+  shares its owner.
+- The three design booleans (`has_control_flow`, `has_macro_only_span`,
+  `has_closure`) became a `GuardSet` bitset of named `GuardKind` values.
+  Configuration policy (`reject_closures`, `reject_async`,
+  `skip_external_macro_expansions`) is then one `is_disjoint` mask test.
+- Writes are split into `kills` (a whole-value overwrite that does not read the
+  old value) and `muts` (a modification that keeps part of it), tagged with
+  `CompoundAssign`, `ProjectionWrite`, `MutBorrow`, or `MethodReceiver`. A plain
+  `x = e` is a kill and not a read unless `e` mentions `x`; `x += e`,
+  `x.f = e`, `x[i] = e`, `&mut x`, `ref mut` bindings, mutable closure
+  captures, and auto-referenced `&mut self` receivers are modifications and
+  also reads. `muts ⊆ uses` holds by construction, and
+  `treat_mutating_method_calls_as_defs` is computable from
+  `MutationKind::MethodReceiver`.
+- Guards record the statement's own control flow, including control flow inside
+  macro expansions such as `assert!` and `matches!`, but not control flow
+  inside nested closure or coroutine bodies. A `break` or `continue` whose
+  target was entered inside the statement records only `Loop`; any other exit
+  records `EscapingExit`. `.await` records only `Await`, with no `Loop`,
+  `Branch`, or `EscapingExit` from its desugaring. `assert!` therefore yields a
+  `Branch` guard, which matters for Lint C's assertion filter.
+- A statement whose span comes from a macro expansion is tagged
+  `MacroGenerated` for a local macro and `ExternalMacroGenerated` otherwise. A
+  statement whose span only contains a desugaring is not macro-generated.
+- The adapter lists only blocks whose spans recover to
+  `UserEditableSpan::Direct`, skips `super let` statements and statements whose
+  `LocalSource` is not `Normal`, and never descends into nested bodies.
+- Mutation and overwrite facts come from
+  `rustc_hir_typeck::expr_use_visitor::ExprUseVisitor`, exposed through a new
+  `rustc_hir_typeck` proxy crate, run once per body. `PlaceBase::Upvar` maps to
+  its variable's `ItemLocalId`; `BorrowKind::Mutable` and
+  `BorrowKind::UniqueImmutable` both count as modifications; `Delegate::bind`
+  is overridden so `let` bindings are not mistaken for overwrites.
+- The paragraph algebra composes statement facts over a range and subtracts the
+  locals the earlier paragraph produces (defines or kills) from the later
+  paragraph's inputs. The slicer's backward update rule is
+  `(needed \ (defs ∪ kills)) ∪ uses`, which keeps a local that a statement both
+  reads and kills.
+- The algebra is proved in a Verus sidecar,
+  `verus/paragraph_io_summary.rs` and its modules. The proof covers identity,
+  associativity, agreement between the incremental fold and the declarative
+  specification, the backward construction, the slicer update rule, and
+  preservation of well-formedness, with non-vacuity witnesses and
+  counterexamples. Changing `followed_by` requires changing the sidecar.
+- The adapter's correspondence with rustc is evidenced by a reviewed snapshot
+  over `crates/single_binding_paragraph/examples/stmt_io_model.rs`, not proved.
+  Aliasing through references and interior mutability are not modelled;
+  by-value moves and significant drops are deferred to later roadmap items.
+  Stopping the backward slice at the first non-contributing statement does not
+  make extraction safe on its own: a significant drop inside a paragraph, such
+  as a `MutexGuard` whose sink is computed through the guard, would move to the
+  end of the extracted helper and release the guard earlier than the original
+  scope did. Extraction safety therefore still requires the deferred move and
+  drop analysis; until then these limits are candidate-suppressing, not
+  safety-certifying.
+- The lint honours `allow` at the body before lowering. `ExprUseVisitor` can
+  raise an internal compiler error that `catch_unwind` cannot contain, so the
+  lint level is the user's kill switch until the crate is registered with the
+  suite in 8.5.1. Registration itself is deferred because `define_suite_pass!`
+  handles one optional late pass through two `cfg` arms; adding two more
+  experimental late passes should be solved once for Lints B and C.
+- See [ADR-0023](adrs/adr-0023-statement-io-model-for-paragraph-lints.md) for
+  the placement and trust-boundary decision.

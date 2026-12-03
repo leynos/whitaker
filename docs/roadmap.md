@@ -711,11 +711,25 @@ published-GPUI workspace invocation.
 
 ### 8.3. `single_binding_paragraph` lint
 
-- [ ] 8.3.1. Create the `single_binding_paragraph` lint crate and implement the
+- [x] 8.3.1. Create the `single_binding_paragraph` lint crate and implement the
   local statement I/O model (`defs`, `uses`, `muts`, and control-flow guards).
   See
   [rstest fixture and test hygiene lints](lints-for-rstest-fixtures-and-test-hygiene.md)
-  §Lint B: single-binding paragraph detection. Requires 8.1.2.
+  §Lint B: single-binding paragraph detection. Requires 8.1.2. Status: the
+  crate declares `SINGLE_BINDING_PARAGRAPH` as a diagnostic-silent late pass,
+  with the compiler-free model and paragraph algebra in
+  `whitaker_common::paragraph` and the HIR adapter in
+  `crates/single_binding_paragraph/src/stmt_io`. The model records definitions,
+  whole-value kills, reads, kind-tagged in-place modifications, and a guard
+  bitset; the algebra composes those facts over a contiguous range and is
+  proved in `verus/paragraph_io_summary.rs` and its modules. Unit, property,
+  and behavioural tests cover the pure layer, named `rstest` tables cover the
+  HIR classifications, and an `insta` snapshot pins the facts the adapter
+  computes over `examples/stmt_io_model.rs` through the real Dylint driver.
+  Validation has passed for
+  `cargo nextest run -p single_binding_paragraph --all-targets --all-features`,
+  `make verus-paragraph`, `make check-fmt`, `make lint-clippy`, and
+  `make test`. Suite and installer registration remains assigned to 8.5.1.
 - [ ] 8.3.2. Implement the contiguous backward-slice algorithm, single-output
   checks, and configurable limits for paragraph length and external inputs. See
   [rstest fixture and test hygiene lints](lints-for-rstest-fixtures-and-test-hygiene.md)

@@ -128,6 +128,19 @@ NESTED_EXAMPLE_FILTER: typ.Final[str] = (
     "(test(example_compiles_without_diagnostics) | "
     "test(example_harness_collects_call_site_evidence))"
 )
+#: Both of the new paragraph crate's example harnesses rebuild the fixture
+#: through nested Cargo, so the clause names both plain test names; nothing
+#: else in the broad clause matches them.
+SINGLE_BINDING_EXAMPLE_FILTER: typ.Final[str] = (
+    "package(single_binding_paragraph) & "
+    "(test(example_compiles_without_diagnostics) | "
+    "test(example_harness_records_statement_io))"
+)
+#: Its trybuild contract builds the fixture through nested Cargo too.
+SINGLE_BINDING_TRYBUILD_FILTER: typ.Final[str] = (
+    "package(single_binding_paragraph) & "
+    "test(trybuild_cases_compile_without_diagnostics)"
+)
 NESTED_UI_FIXTURE_FILTER: typ.Final[str] = (
     "package(no_unwrap_or_else_panic) & "
     "test(ui::aliased_test_crate_non_companion_does_not_exempt_parent_function)"
@@ -212,6 +225,24 @@ REQUIRED_OVERRIDES: typ.Final[dict[str, dict[str, Allowance]]] = {
             test_group="serial-dylint-ui",
             retries={"backoff": "exponential", "count": 2, "delay": "5s"},
         ),
+        SINGLE_BINDING_EXAMPLE_FILTER: Allowance(
+            slow_timeout={
+                "period": "75m",
+                "terminate-after": 1,
+                "grace-period": "5s",
+            },
+            test_group="serial-dylint-ui",
+            retries={"backoff": "exponential", "count": 2, "delay": "5s"},
+        ),
+        SINGLE_BINDING_TRYBUILD_FILTER: Allowance(
+            slow_timeout={
+                "period": "120m",
+                "terminate-after": 1,
+                "grace-period": "5s",
+            },
+            test_group="serial-dylint-ui",
+            retries=0,
+        ),
         NESTED_UI_FIXTURE_FILTER: Allowance(
             slow_timeout={
                 "period": "120m",
@@ -278,6 +309,24 @@ REQUIRED_OVERRIDES: typ.Final[dict[str, dict[str, Allowance]]] = {
             },
             test_group="serial-dylint-ui",
             retries={"backoff": "exponential", "count": 2, "delay": "5s"},
+        ),
+        SINGLE_BINDING_EXAMPLE_FILTER: Allowance(
+            slow_timeout={
+                "period": "75m",
+                "terminate-after": 1,
+                "grace-period": "5s",
+            },
+            test_group="serial-dylint-ui",
+            retries={"backoff": "exponential", "count": 2, "delay": "5s"},
+        ),
+        SINGLE_BINDING_TRYBUILD_FILTER: Allowance(
+            slow_timeout={
+                "period": "120m",
+                "terminate-after": 1,
+                "grace-period": "5s",
+            },
+            test_group="serial-dylint-ui",
+            retries=0,
         ),
         NESTED_UI_FIXTURE_FILTER: Allowance(
             slow_timeout={
