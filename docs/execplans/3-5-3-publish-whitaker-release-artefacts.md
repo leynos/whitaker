@@ -5,10 +5,10 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT (expert review applied; awaiting user approval). Implementation
-must not begin until the user explicitly approves this plan. Decisions D-4
-(crates.io publication from CI), D-5 (no v0.3.0 backfill), and D-11 (verified
-multi-package packaging in CI) are called out for explicit approval.
+Status: DRAFT (expert review applied; D-4, D-5, D-11 and the D-12 API break
+accepted by the user on 2026-12-03; pinned-binstall, naming, and workflow
+parity verified on 2026-12-03). Implementation must not begin until the user
+explicitly approves the plan as a whole.
 
 Branch: `3-5-3-publish-whitaker-release-artefacts`
 
@@ -129,10 +129,11 @@ CLI), and in `docs/publishing.md`.
    format, and every existing verification step. It also covers the resolved
    dependency feature set of the installer binary: the installer is built by a
    `cargo build` that names only `-p whitaker-installer`, never together with
-   `-p whitaker`. The planning check found that a combined build adds `clap`'s
-   `env` and `string`, `proc-macro2`'s `span-locations`, and `syn`'s `visit`.
-   Archive bytes are not reproducible today (D-7), so the constraint is about
-   names, layout, and feature set, not checksums. The `ci.yml` pin
+   `-p whitaker`. On `main` at `6dfc244e` a combined build adds `clap` and
+   `clap_builder` `env` and `string`, `num-traits` `default`, `serde_spanned`
+   `default`, and `toml_edit` `serde` (`Artefacts and notes`). Archive bytes
+   are not reproducible today (D-7), so the constraint is about names, layout,
+   and feature set, not checksums. The `ci.yml` pin
    `WHITAKER_INSTALLER_VERSION` and the lint jobs that binstall it are out of
    scope.
 3. The root binstall table stays identical to the installer's apart from the
@@ -153,7 +154,11 @@ CLI), and in `docs/publishing.md`.
    restriction: every new script uses the standard library only
    (`dependencies = []`, `argparse`). Release-path siblings such as
    `scripts/generate_checksums.py` already do this, so a release never
-   downloads a Python package.
+   downloads a Python package. Every new or changed Python file must also pass
+   Ruff 0.17.6 under the checked-in `ruff.toml`, which `make lint`
+   (`lint-python`) and `make check-fmt` (`ruff format --check`) now enforce:
+   numpy docstrings (`D`), annotations (`ANN`), 88 columns, no `assert` outside
+   tests (`S101`), and at most five parameters (`PLR0913`, `PLR0917`).
 7. Interfaces that may change, with every caller updated in the same commit
    and no compatibility shim:
    - The public `whitaker_installer::installer_packaging` module, its types,
@@ -190,9 +195,10 @@ CLI), and in `docs/publishing.md`.
 ## Tolerances (exception triggers)
 
 Comparison base: `git merge-base origin/main HEAD` at the start of
-implementation (expected `755c1f2c` unless `main` advances). This ExecPlan file
-is excluded from every count. Count with rename detection, so a moved file
-counts only its edited lines:
+implementation (expected `6dfc244e`, the `main` this branch was rebased onto on
+2026-12-03, unless `main` advances again). This ExecPlan file is excluded from
+every count. Count with rename detection, so a moved file counts only its
+edited lines:
 
 ```sh
 base=$(git merge-base origin/main HEAD)
@@ -264,12 +270,11 @@ breaching them.
 
 ## Risks
 
-- Risk: `cargo-binstall` 1.16.6 (the version CI pins) may lack
-  `--root-certificates`, or may treat a synthesized manifest differently from
-  1.22.0, which the planning probe used. Severity: medium. Likelihood: low.
-  Mitigation: `EP-M0` re-runs the probe against 1.16.6 before any code depends
-  on it. If 1.16.6 fails, the local check pins the oldest version that passes,
-  and the decision is recorded.
+- Risk (retired 2026-12-03): `cargo-binstall` 1.16.6 (the version CI pins)
+  might lack `--root-certificates` or treat a synthesized manifest differently
+  from 1.22.0. The verification run on 2026-12-03 showed 1.16.6 installing
+  every case over local HTTPS, so the local check uses the same pin as
+  `verify-binstall`.
 - Risk: the first real proof that `cargo binstall whitaker` resolves a
   published archive arrives only with the 0.4.0 tag, after merge. Severity:
   medium. Likelihood: low. Mitigation: the local HTTPS check runs the real
@@ -280,7 +285,7 @@ breaching them.
   post-release evidence.
 - Risk: today's partial-release policy is fail-closed rather than partial.
   `release-compatibility` downloads the x86_64 installer artefact only when the
-  whole `build-installer` matrix succeeded (`release.yml:254`). Any failed leg
+  whole `build-installer` matrix succeeded (`release.yml:253`). Any failed leg
   therefore fails compatibility and blocks `publish`. Adding `whitaker` to
   every leg makes a `whitaker`-only failure release-blocking too. Severity:
   medium. Likelihood: low. Mitigation: this is the desired lockstep behaviour,
@@ -319,9 +324,18 @@ breaching them.
 - [x] (2026-11-28T00:10Z) Community-of-experts design review run as four
   independent reviewers. Feature unification confirmed locally with
   `cargo tree`. Findings applied (D-13).
+- [x] (2026-12-03T02:20Z) User accepted D-4, D-5, D-11, and the D-12 API
+  break.
+- [x] (2026-12-03T02:25Z) Branch rebased onto `main` at `6dfc244e`; release
+  surfaces (`release.yml`, `verify-binstall.yml`, packaging code, installer
+  manifest, `check-release-published.sh`) unchanged since `755c1f2c`. Feature
+  unification re-measured on the new tree.
+- [x] (2026-12-03T02:45Z) Verification of pinned `cargo-binstall` 1.16.6,
+  artefact naming, and release-workflow parity (`Artefacts and notes`).
+  Discharges `EP-M0` question 1 and the `AXIOM-BINSTALL-*` observations.
 - [ ] Plan approved by the user.
-- [ ] `EP-M0` feasibility probe against `cargo-binstall` 1.16.6, and the
-  `whitaker --version` format.
+- [ ] `EP-M0` remainder: runtime `whitaker --version` and the verified
+  multi-package `cargo package` timing.
 - [ ] `EP-M1` the packaging library and packager package either executable.
 - [ ] `EP-M2` the release pipeline builds, checks, and publishes `whitaker`.
 - [ ] `EP-M3` binstall resolution verified before and after publication.
@@ -332,7 +346,7 @@ breaching them.
 - Observation: the root package already carries binstall metadata, and
   `whitaker` 0.3.0 was published to crates.io by hand on 2026-11-16.
   `release.yml` publishes only `whitaker-common` and `whitaker-installer`.
-  Evidence: `Cargo.toml:131-138`; the crates.io API reports `max_version` 0.3.0
+  Evidence: `Cargo.toml:135-142`; the crates.io API reports `max_version` 0.3.0
   for `whitaker`; `release.yml:520-527`. Impact: 3.5.3 is about producing the
   archives and automating the publication, not about writing metadata.
 - Observation: the v0.3.0 release exists but has no `whitaker-*` asset.
@@ -355,7 +369,7 @@ breaching them.
 - Observation: `verify-binstall-manifest` reads the version with
   `sed … | head -n 1`. On the root `Cargo.toml` that finds the
   `[workspace.package]` version before `[package]`. Evidence:
-  `verify-binstall.yml:185`, `Cargo.toml:15` and `:88`. Impact: D-3a makes the
+  `verify-binstall.yml:185`, `Cargo.toml:15` and `:91`. Impact: D-3a makes the
   two values one, and the job reads it through
   `release_assets.py manifest-version`.
 - Observation: the `4-2-1` and `4-3-1` plans diverged from what shipped
@@ -426,7 +440,7 @@ breaching them.
   takes effect on the next tag, so it is called out for approval. The
   alternative was to keep the manual root publication in `docs/publishing.md`.
   That leaves a window in which archives exist that binstall cannot see.
-  Date/Author: 2026-11-28, plan author; requires user approval.
+  Date/Author: 2026-11-28, plan author; accepted by the user 2026-12-03.
 - D-5. Decision: do not backfill v0.3.0. The first release carrying
   `whitaker-*` archives is 0.4.0. Rationale: the only automated route is a
   re-dispatch, which rebuilds and `--clobber`s every published v0.3.0 asset,
@@ -492,7 +506,7 @@ breaching them.
   three packaged crates in `linux-full`, bounded by the CI-cost tolerance. If
   the tolerance is breached, fall back to running it only on pull requests that
   touch a manifest or `src/`, and record the decision. Date/Author: 2026-11-28,
-  plan author, from review; requires user approval.
+  plan author, from review; accepted by the user 2026-12-03.
 - D-12. Decision: rename the Rust packaging surface now, in the same commit
   that changes every caller:
   - the module `installer_packaging` becomes `release_packaging`;
@@ -546,19 +560,24 @@ Not started. Populate at each milestone boundary and at completion.
 
 ## Context and orientation
 
-Inspected base revision: `755c1f2cce7dafe1e9fb7ceda826e0854569538b` (`main`,
-"Fold the Phase 17 DOMAIN amendment into the roadmap (#612)"). Line numbers
-below refer to that revision; relocate symbols with `rg -n '<symbol>'`.
+Inspected base revision: `6dfc244e5a2e0c94b42edfa0f0ae4a8e96feb452` (`main`,
+"Chore(deps): Bump the minor-and-patch group with 2 updates (#708)"). The plan
+was first drafted against `755c1f2c`. Between the two, `release.yml`,
+`verify-binstall.yml`, the packaging modules, `installer/Cargo.toml`, and
+`scripts/check-release-published.sh` did not change. The root package gained a
+`cargo_metadata` dependency, `common` gained `cap-std` and `fs2`, and Ruff
+became a lint and format gate. Line numbers below refer to `6dfc244e`; relocate
+symbols with `rg -n '<symbol>'`.
 
 ### Packages and executables
 
-- Root package `whitaker` (`Cargo.toml:85-138`):
+- Root package `whitaker` (`Cargo.toml:89-142`):
   - Its version is the literal `0.3.0`, and `[workspace.package]` also says
     `0.3.0` (`Cargo.toml:15`).
   - It has one binary, `whitaker`, from `src/main.rs`, with
     `autobins = false`.
-  - It depends on the `whitaker-installer` library and on `ortho_config`
-    0.11, and carries binstall metadata at `Cargo.toml:131-138`.
+  - It depends on the `whitaker-installer` library, `ortho_config` 0.11, and
+    `cargo_metadata`, and carries binstall metadata at `Cargo.toml:135-142`.
   - It is published on crates.io as 0.3.0.
 - `whitaker-installer` (`installer/Cargo.toml`):
   - Its version is the literal `0.3.0`.
@@ -666,8 +685,9 @@ Triggers are `push` of `v*` tags and `workflow_dispatch` with a `tag` input.
 `ci.yml` runs `make test-workflow-contracts`, `make package-root-cli`, and
 `make publish-check` in `linux-full`, and `make install-smoke` and
 `make release-installer-dry-run` in `windows-compat`. The dry run
-(`Makefile:775-832`) builds and packages the installer for the host triple and
-checks that an archive and a checksum exist.
+(`Makefile:843-904`; `package-root-cli` is at `Makefile:952-955`) builds and
+packages the installer for the host triple and checks that an archive and a
+checksum exist.
 
 ### Tests and gates
 
@@ -933,9 +953,12 @@ workspace version that all three crates inherit.
     local HTTPS origin;
   - compile and quick-install are disabled.
 
-  The server must record exactly one successful GET of
-  `/v<v>/asset(p, host, v)`, and the installed binary's SHA-256 must equal the
-  packaged binary's.
+  Every request the server logs must be for `/v<v>/asset(p, t, v)`, at least
+  one must return 200, and the installed binary's SHA-256 must equal the
+  packaged binary's. Binstall 1.16.6 issues two GETs per asset (a probe that it
+  aborts, then the download), so the check must not require exactly one. The
+  check runs with `--targets t` for every `t ∈ T`, because binstall installs a
+  cross-target binary from its archive without executing it.
 - `INV-PUBLISHED` (`REQ-BINSTALL`, after publication): for tags at or above
   0.4.0, `verify-binstall-cli` installs `whitaker@<tag>` from GitHub and
   crates.io on Linux, macOS, and Windows. The installed `whitaker --version`
@@ -954,7 +977,7 @@ workspace version that all three crates inherit.
   regular files nor directories (#461). Boundary: the tgz writer.
 - `AXIOM-BINSTALL-HTTPS`: binstall refuses `http://` package URLs and accepts
   `https://` with an extra trust root from `--root-certificates`. Observed with
-  1.22.0; `EP-M0` confirms it for 1.16.6. Boundary:
+  1.22.0 on 2026-11-27 and with the pinned 1.16.6 on 2026-12-03. Boundary:
   `scripts/verify_binstall_local.py`.
 - `AXIOM-CARGO-MULTI`: `cargo publish` and `cargo package` with several `-p`
   flags package and verify every named crate against a local staging registry
@@ -1157,8 +1180,13 @@ workspace version that all three crates inherit.
   - runs `cargo binstall` with `--no-confirm`, `--no-track`,
     `--disable-strategies compile,quick-install`,
     `--root-certificates <cert>`, `--manifest-path <synth>`, `--root <tmp>`,
-    `--install-path <tmp>/bin`, and `--targets <host>` for `<p>@<v>`;
-  - asserts the request log and the binary hash.
+    `--install-path <tmp>/bin`, and `--targets <t>` for `<p>@<v>`, once for
+    each of the five targets;
+  - asserts the request log (every path expected, at least one 200) and the
+    binary hash.
+
+  The request handler swallows the `BrokenPipeError` that binstall's aborted
+  probe GET raises, so the job log stays readable.
 
   A `try`/`finally` removes the temporary directory and key.
 - A second run repackages the same binaries under version
@@ -1177,9 +1205,11 @@ workspace version that all three crates inherit.
   `installer/src/release_*.rs`, `installer/src/bin/package_installer_bin.rs`,
   `installer/src/binstall_metadata.rs`, either manifest, `verify-binstall.yml`,
   or `scripts/verify_binstall_local.py`. It does not run on Makefile changes.
-- Residual gap: macOS and Windows are not covered before publication.
-  `INV-NAME` and `INV-MEMBER` cover their naming and layout on every host, and
-  `INV-PUBLISHED` covers their binstall resolution.
+- Coverage: because binstall installs cross-target binaries without running
+  them, the Linux job resolves all five targets, including the Windows `.zip`
+  override and `.exe` suffix (verified 2026-12-03). The remaining gap before
+  publication is execution on macOS and Windows, which `INV-PUBLISHED` covers
+  after release.
 
 #### `INV-PUBLISHED`
 
@@ -1284,7 +1314,7 @@ Feature: Installing the root CLI from its release archive
     Given the release archives for the host target are served over HTTPS
     And a manifest carrying the root package's binstall table
     When cargo binstall installs "whitaker" with compile and quick-install disabled
-    Then the server logged one GET of the whitaker archive for the host target
+    Then every request the server logged was for the whitaker archive of the requested target
     And the installed binary is byte-identical to the packaged binary
 
   Scenario: a broken bin-dir cannot fall back to a source build
@@ -1300,20 +1330,19 @@ Feature: Installing the root CLI from its release archive
 
 Questions:
 
-1. Does `cargo-binstall` 1.16.6 accept `--root-certificates` and install from
-   a synthesized manifest whose package URL points at `https://127.0.0.1`?
-2. What exactly does `whitaker --version` print?
+1. Answered on 2026-12-03 (`Artefacts and notes`): `cargo-binstall` 1.16.6
+   accepts `--root-certificates` and installs from synthesized manifests whose
+   package URL points at `https://127.0.0.1`, for all targets.
+2. What exactly does `whitaker --version` print at run time? Statically,
+   `src/cli/parser.rs` declares `#[command(name = "whitaker", version)]`, the
+   same clap form that makes the installer print `whitaker-installer 0.3.0`, so
+   `whitaker 0.3.0` is expected.
 3. Does
    `cargo package --locked -p whitaker-common -p whitaker-installer -p whitaker`
    verify on this tree, and how long does it take?
 
 Steps:
 
-- Install 1.16.6 into a scratch root:
-  `cargo binstall --root /tmp/binstall-1.16.6 cargo-binstall@1.16.6`. Never
-  install into `~/.cargo`.
-- Rerun the planning probe from `Artefacts and notes` with that binary,
-  including the negative control.
 - Run `cargo run -q -p whitaker -- --version`.
 - Run the multi-package `cargo package` with `tee` to `/tmp`, and record the
   wall time.
@@ -1571,10 +1600,11 @@ scripts/verify_binstall_local.py --dist /tmp/whitaker-3-5-3-dist \
   --root-manifest Cargo.toml --installer-manifest installer/Cargo.toml --negative-control
 ```
 
-Expected: the positive run reports one GET per package and matching hashes, for
-both the release version and the pre-release version, and exits 0. The negative
-control reports a successful GET followed by binstall's non-zero exit, and
-itself exits 0.
+Expected: the positive run reports only expected request paths (two GETs per
+asset with binstall 1.16.6) and matching hashes, for every package and target,
+at both the release version and the pre-release version, and exits 0. The
+negative control reports a successful GET followed by binstall's non-zero exit,
+and itself exits 0.
 
 ### `EP-M4` documentation and delivery closure
 
@@ -1641,8 +1671,9 @@ Every hit is either updated or justified in `Decision log`.
 
 ### `EP-M0`, feasibility probe
 
-- Outcome: binstall 1.16.6's behaviour, the `--version` format, and the
-  verified multi-package packaging time are known.
+- Outcome: binstall 1.16.6's behaviour (already established on 2026-12-03),
+  the run-time `--version` format, and the verified multi-package packaging
+  time are known.
 - Requirements: `AXIOM-BINSTALL-HTTPS` and `AXIOM-CARGO-MULTI`.
 - Acceptance evidence: the probe transcripts in `Artefacts and notes`.
 - Conformance check: no repository change.
@@ -1777,8 +1808,9 @@ The work is accepted when all of the following hold:
 - `make package-root-cli` verifies all three crates.
 - `scripts/verify_binstall_local.py` installs both packages from the dry
   run's output with the pinned `cargo-binstall`, at the release version and at
-  a pre-release version. It shows one GET of each expected path and matching
-  hashes, and its negative control fails for the layout reason.
+  a pre-release version, for all five targets. Its log shows only expected
+  request paths, with matching hashes, and its negative control fails for the
+  layout reason.
 - These new and changed tests pass, and each failed for the intended reason
   before its implementation:
   - `release_naming_properties`, `release_version_tests`, and the
@@ -1861,7 +1893,18 @@ ERROR Fatal error: For crate whitaker: Fallback to cargo-install is disabled
 exit=94
 ```
 
-Feature unification (2026-11-28,
+Feature unification on `6dfc244e` (2026-12-03), using the same command, reduced
+to features of crates the installer already uses:
+
+```plaintext
+clap: +['env', 'string']
+clap_builder: +['env', 'string']
+num-traits: +['default']
+serde_spanned: +['default']
+toml_edit: +['serde']
+```
+
+The earlier measurement, on `755c1f2c` (2026-11-28,
 `cargo tree --offline -e features --prefix
 none --target x86_64-unknown-linux-gnu`).
 This is the difference in the installer's feature set between running with
@@ -1884,6 +1927,79 @@ Release state on 2026-11-27:
   Clippy-snapshot assets, and no `whitaker-*` asset.
 - `cargo publish --help` on the pinned toolchain (cargo 1.98.0-nightly)
   lists `-p, --package [<SPEC>]  Package(s) to publish`.
+
+### Verification on 2026-12-03 (pinned `cargo-binstall` 1.16.6)
+
+The scripts used live under `/tmp/whitaker-3-5-3-probe-scripts/` and are not
+part of the repository. `cargo-binstall` 1.16.6 was installed into
+`/tmp/binstall-1.16.6` with `--no-track`, and `--help` lists
+`--root-certificates`.
+
+Real GitHub and crates.io, host target, compile and quick-install disabled:
+
+```plaintext
+=== whitaker-installer@0.3.0
+WARN resolve: When resolving whitaker-installer bin whitaker-package-installer is not found.
+     But since it requires features release-tools, this bin is ignored.   (×4 helper bins)
+WARN The package whitaker-installer v0.3.0 (x86_64-unknown-linux-gnu) has been downloaded from github.com
+exit=0; whitaker-installer --version -> whitaker-installer 0.3.0
+=== whitaker@0.3.0
+tried …/download/v0.3.0/whitaker-x86_64-unknown-linux-gnu-v0.3.0.tar.gz
+tried …/download/v0.3.0/whitaker-x86_64-unknown-linux-gnu-v0.3.0.tgz
+ERROR Fatal error: For crate whitaker: Fallback to cargo-install is disabled
+exit=94
+```
+
+The `whitaker` 0.3.0 crate on crates.io carries an older binstall table than
+the repository. It uses
+`pkg-url = ".../{name}-{target}-v{version}.{archive-format}"` and has only
+`pkg-fmt = "zip"` in its Windows override. This confirms
+`AXIOM-BINSTALL-VERSIONED`: each version ships its own table, and the
+repository's current table first ships with 0.4.0.
+
+Naming and layout against the real v0.3.0 release:
+
+- every sidecar verifies with `sha256sum -c`;
+- rendering both manifests by literal substitution gives exactly the five
+  published `whitaker-installer-*` names, and no published `whitaker-*` names;
+- each downloaded installer archive (`x86_64-unknown-linux-gnu`,
+  `aarch64-apple-darwin`, `x86_64-pc-windows-msvc`) has exactly one member, a
+  regular file (`0o100755` in the tgz files) at the rendered `bin-dir` path;
+- the 21 version-free prefixes in the real asset namespace, plus the five
+  planned `whitaker-<t>-v` prefixes, contain no proper-prefix pair, which is
+  `L-PREFIX`'s premise.
+
+Local HTTPS end-to-end check. The archives were the real installer archives, and
+`whitaker` archives built in the packager's layout. The manifests were
+synthesized from the real ones with only the origin rewritten.
+
+```plaintext
+whitaker-installer@0.3.0 x86_64-unknown-linux-gnu: exit=0 installed=['whitaker-installer']
+whitaker-installer@0.3.0 aarch64-apple-darwin:     exit=0 installed=['whitaker-installer']
+whitaker-installer@0.3.0 x86_64-pc-windows-msvc:   exit=0 installed=['whitaker-installer.exe']
+installer host binary sha256 matches packaged member: True
+whitaker@0.4.0 x86_64-unknown-linux-gnu:           exit=0 installed=['whitaker']
+whitaker@0.4.0 x86_64-pc-windows-msvc:             exit=0 installed=['whitaker.exe']
+whitaker@0.4.0-rc.1+b.5 x86_64-unknown-linux-gnu:  exit=0 installed=['whitaker']
+whitaker@0.4.0-rc.1+b.5 x86_64-pc-windows-msvc:    exit=0 installed=['whitaker.exe']
+installed bytes == packaged payload (both versions): True
+negative control (corrupt bin-dir) whitaker@0.4.0: exit=94 after GET …-v0.4.0.tgz -> 200
+RESULT OK
+```
+
+Every case logged two GETs of the expected path, both 200. The first is
+binstall's probe, which it aborts, so the server saw a `BrokenPipeError`. No
+other path was requested. The `+` in `0.4.0-rc.1+b.5` reached the server
+unencoded.
+
+Release-workflow parity: `git diff 755c1f2c origin/main` is empty for
+`release.yml`, `verify-binstall.yml`, the packaging modules,
+`installer/Cargo.toml`, and `scripts/check-release-published.sh`. The plan's
+citations still hold: the matrix at `release.yml:30-39`, the download condition
+at `:253`, the tag check at `:374-392`, `--clobber` at `:509`, and the
+publication at `:520-527`. `ci.yml` now calls `make package-root-cli` at line
+613, `publish-check` at 616, `install-smoke` at 839, and
+`release-installer-dry-run` at 842.
 
 ## Interfaces and dependencies
 
@@ -2000,3 +2116,17 @@ check), the runner image's `openssl`, `setup-rust`, and `setup-uv`.
   The milestone order is unchanged. The scope grows by D-11, the renames, and
   three scripts in place of two, and the code budget rises from 2,000 to 2,200
   lines accordingly. Awaiting user approval.
+- 2026-12-03: the user accepted D-4, D-5, D-11, and the D-12 API break. The
+  branch was rebased onto `main` at `6dfc244e`; the release surfaces are
+  unchanged, and the context line numbers are refreshed.
+  - The pinned `cargo-binstall` 1.16.6 was verified against GitHub, crates.io,
+    and a local HTTPS server, together with artefact naming and layout against
+    the real v0.3.0 release. That retires the 1.16.6 risk and answers
+    `EP-M0` question 1.
+  - Plan changes: `INV-E2E` now accepts binstall's two GETs per asset and
+    covers all five targets through `--targets`, which closes the
+    Windows/macOS naming gap before publication.
+  - Constraint 2's feature list was re-measured, and Constraint 6 gains the
+    Ruff gate.
+
+  Milestone order, interfaces, and budgets are unchanged.
