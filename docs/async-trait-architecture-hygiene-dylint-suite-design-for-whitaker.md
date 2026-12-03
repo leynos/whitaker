@@ -185,22 +185,33 @@ per compilation session (per crate being linted). It is analogous in spirit to
 keep results deterministic, and let individual lints become simple queries over
 the index.[^2]
 
-| Field                  | Type                                          | Computation source                                                                             | Used by                                       |
-| ---------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| `traits`               | `BTreeMap<DefId, TraitInfo>`                  | HIR item traversal of local traits                                                             | all lints                                     |
-| `dyn_uses`             | `BTreeMap<DefId, Vec<Span>>`                  | Visitor over `hir::TyKind::TraitObject` occurrences                                            | `async_trait_concrete_only`, dyn-family rules |
-| `supertraits`          | `BTreeMap<DefId, Vec<DefId>>`                 | From each trait’s declared bounds                                                              | dyn-closure computation                       |
-| `dyn_required`         | `BTreeSet<DefId>`                             | `dyn_uses` plus transitive supertrait closure                                                  | “concrete-only” and dyn-family classifiers    |
-| `boxed_future_aliases` | `BTreeMap<DefId, BoxedFutureAliasInfo>`       | Scan `type` aliases; match `Pin<Box<dyn Future…>>` shape                                       | alias lints, family classification            |
-| `trait_method_shapes`  | `BTreeMap<(DefId, Symbol), AsyncMethodShape>` | For each trait method, inspect return type and bounds                                          | family method matching, Send/lifetime rules   |
-| `impls`                | `Vec<ImplInfo>`                               | Scan `impl` items; record `trait_def_id`, `self_ty_kind`, where-bounds                         | adapter detection, impl counts                |
-| `adapter_impls`        | `BTreeMap<DefId, AdapterInfo>`                | Filter `impls` to “blanket impl implementing dyn trait for type param bounded by native trait” | adapter-required lint, direct-impl lint       |
-| `native_siblings`      | `BTreeMap<DefId, NativeSiblingInfo>`          | Name convention + same-parent module lookup                                                    | family completeness lints                     |
-| `impl_counts`          | `BTreeMap<DefId, ImplCounts>`                 | Aggregate `impls` by trait                                                                     | severity heuristics and messaging             |
-| `diagnostic_paths`     | small strings                                 | `tcx.def_path_str(def_id)` snapshots for messages                                              | stable reporting                              |
+The model is generic over its key type `K` and site type `S`, so the same
+analysis serves plain unit tests and the compiler-bound adapter. Since 10.1.1
+it lives in `whitaker_common::async_trait_hygiene`, and the gated adapter in
+`whitaker_lint_core::async_trait_hygiene` instantiates it with a `DefIndex`
+newtype and `rustc_span::Span`. ADR 0025 records the representation.
 
-Determinism note: choose `BTreeMap/BTreeSet` for stable iteration and stable
-diagnostics ordering, consistent with other Whitaker architecture designs.[^2]
+| Field                  | Type                                                          | Origin                          | Used by                                       |
+| ---------------------- | ------------------------------------------------------------- | ------------------------------- | --------------------------------------------- |
+| `traits`               | `BTreeMap<K, TraitInfo<K>>`                                   | fact                            | all lints                                     |
+| `dyn_uses`             | `BTreeMap<K, BTreeSet<S>>` (each set non-empty)               | fact                            | `async_trait_concrete_only`, dyn-family rules |
+| `supertraits`          | `BTreeMap<K, BTreeSet<K>>`                                    | fact                            | dyn-closure computation                       |
+| `dyn_required`         | `BTreeSet<K>`                                                 | derived (closure kernel)        | “concrete-only” and dyn-family classifiers    |
+| `boxed_future_aliases` | `BTreeMap<K, BoxedFutureAliasInfo>`                           | fact                            | alias lints, family classification            |
+| `trait_method_shapes`  | `BTreeMap<MethodKey<K>, AsyncMethodShape<K, S>>`              | fact                            | family method matching, Send/lifetime rules   |
+| `impls`                | `BTreeMap<K, ImplInfo<K>>`                                    | fact                            | adapter detection, impl counts                |
+| `adapter_impls`        | `BTreeMap<K, BTreeSet<K>>` (trait to adapter impls)           | derived                         | adapter-required lint, direct-impl lint       |
+| `native_siblings`      | `BTreeMap<K, SiblingMatch<K>>` plus reverse `native_of`       | derived under the naming policy | family completeness lints                     |
+| `impl_counts`          | `BTreeMap<K, ImplCounts>` (traits with at least one impl)     | derived                         | severity heuristics and messaging             |
+| `diagnostic_paths`     | `def_path` in `TraitInfo`, `ImplInfo`, `BoxedFutureAliasInfo` | fact                            | stable reporting                              |
+| `anomalies`            | `BTreeSet<FamilyAnomaly<K>>`                                  | derived                         | family completeness lints                     |
+
+Table: The `AsyncTraitFamilyIndex` fields and where each comes from.
+
+Determinism note: every collection is a `BTreeMap` or `BTreeSet`, so iteration
+and diagnostic ordering depend only on the facts. Sites and supertrait edges
+are sets, which makes repeated identical facts idempotent; keyed facts reject
+duplicates, because a duplicate key signals an extractor bug.
 
 ### 5.2 Algorithms
 
@@ -270,6 +281,12 @@ Sibling traits are detected by finding, for a given dyn-facing trait `T`:
 This “same parent” rule keeps the match unambiguous in large codebases with
 repeated trait names.
 
+Since 10.1.1 the lookup is *derived* by the shared index rather than supplied
+by an extractor, because it needs only trait names and parents. Two candidate
+traits make the match ambiguous, which is recorded as an anomaly rather than an
+error: `async_dyn_family_requires_native_sibling` must still see the family. A
+trait named exactly the prefix plus its own name is not its own sibling.
+
 #### 5.2.4 Blanket adapter detection
 
 The ADR defines the adapter as a blanket impl bridging `Native*` into the dyn
@@ -285,6 +302,11 @@ An impl is treated as the family’s canonical adapter when all hold:
 Method-body inspection (e.g. checking for `Box::pin(NativeTrait::method(..))`)
 is optional and should be a second-stage “confidence upgrade”, not a required
 condition, because HIR body matching across rustc versions is brittle.
+
+Since 10.1.1 the adapter set is *derived* by the shared index from the impl's
+self type and its unique native sibling. A family with no sibling, or with an
+ambiguous one, therefore has no adapter while its impls are still counted — the
+combination `async_dyn_family_requires_blanket_adapter` exists to report.
 
 #### 5.2.5 Boxed-future alias detection
 
@@ -330,19 +352,49 @@ Whitaker distinguishes between:
 - `rustc_private`-bound helpers in the root `whitaker` crate behind the
   `dylint-driver` feature.[^2]
 
-`AsyncTraitFamilyIndex` should live in the `whitaker` crate (not `common`) under
-`#[cfg(feature = "dylint-driver")]`, alongside existing HIR helpers.[^2] This
-keeps the index available to lint crates without forcing compiler dependencies
-into `common`, consistent with other Whitaker designs that keep pure logic
-separate from extraction.[^2]
+This section is superseded by ADR 0025. ADR 0012 made the root `whitaker`
+package a command-line interface and moved every compiler-private helper to
+`crates/whitaker_lint_core`. The model therefore lives in
+`whitaker_common::async_trait_hygiene`, which stays free of `rustc`
+dependencies because it is generic over its key and site types. The
+compiler-bound adapter lives in `whitaker_lint_core::async_trait_hygiene` behind
+`dylint-driver`, mirroring the existing span-recovery split between a pure
+policy in `whitaker_common::rstest` and an adapter in `whitaker_lint_core::hir`.
 
-Proposed module layout:
+Module layout as implemented:
 
-- `whitaker/src/async_trait_hygiene/mod.rs`
-- `whitaker/src/async_trait_hygiene/index.rs`
-- `whitaker/src/async_trait_hygiene/shape.rs` (type-shape classifiers)
-- `whitaker/src/async_trait_hygiene/config.rs` (shared config structs and
-  parsing helpers)
+- `common/src/async_trait_hygiene/mod.rs` (scope, re-use policy, invariants)
+- `common/src/async_trait_hygiene/facts.rs` (fact value types)
+- `common/src/async_trait_hygiene/shape.rs` (return, send, and lifetime shapes)
+- `common/src/async_trait_hygiene/policy.rs` (the naming policy)
+- `common/src/async_trait_hygiene/error.rs` (caller-defect errors)
+- `common/src/async_trait_hygiene/builder.rs` (the fact set and validation)
+- `common/src/async_trait_hygiene/closure.rs` (the dyn-required kernel)
+- `common/src/async_trait_hygiene/derive.rs` (siblings, adapters, counts)
+- `common/src/async_trait_hygiene/index.rs` (the sealed index and its queries)
+- `crates/whitaker_lint_core/src/async_trait_hygiene.rs` (the gated adapter)
+
+### 6.1.1 Implementation decisions (10.1.1)
+
+ADR 0025 records the representation. The decisions that shape later items are:
+
+- The index is built from syntactic facts only. HIR extraction, supertrait
+  predicate reading, return-shape classification, and filtering to local items
+  belong to item 10.1.2; configuration loading belongs to item 10.1.3.
+- Supertraits are recorded from both declaration forms, `trait A: B` and
+  `where Self: B`, because the Rust Reference treats them as equivalent.
+- Representation invariants RI-0 to RI-7 (see
+  `common/src/async_trait_hygiene/mod.rs`) hold by construction, because the
+  derived fields have no setter.
+- A build may fail only for caller defects. Lint consumers treat the error as a
+  Whitaker defect: log it, emit no diagnostics, and never panic.
+- The naming policy is a suite-level setting. A per-lint configuration table may
+  filter results, but it must not change the policy, or two lints sharing one
+  index would disagree about the same family.
+- The closure is proved as the least closed superset of the dyn-used traits
+  (`verus/async_trait_family_closure.rs`), and local restriction is proved
+  separately (`verus/async_trait_family_restrict.rs`). A CI tripwire fails when
+  the production kernel changes without the recorded digest.
 
 ### 6.2 New lint crates
 
@@ -352,9 +404,11 @@ feature-gated rustc dependencies.[^2]
 Add eight crates under `crates/` corresponding to the lint table. Each depends
 on:
 
-- `whitaker` with `features = ["dylint-driver"]` (to access
-  `AsyncTraitFamilyIndex`)
-- `common` (diagnostic helpers, i18n, etc)
+- `whitaker_lint_core` with `features = ["dylint-driver"]`, which re-exports
+  `HirAsyncTraitFamilyIndex` and `LocalItemKey`. ADR 0012 moved the
+  compiler-private helpers there; the root `whitaker` package has no
+  `dylint-driver` feature.
+- `whitaker-common` (diagnostic helpers, i18n, the family model, and so on)
 
 ### 6.3 Suite plumbing
 

@@ -211,6 +211,11 @@ compatibility entry points. Local ADR filenames follow
   kernel, the balanced container stack, the documentation rule, the interim
   path gate, the experimental registration under ADR 0014, and the
   soft-deprecation exit plan.
+- [Architectural decision record (ADR) 0025: async-trait family index
+  representation](adrs/adr-0025-async-trait-family-index-representation.md)
+  records the generic key and site model in `whitaker-common`, the
+  `DefIndex`-keyed adapter behind `dylint-driver`, the least-closed-superset
+  statement of the dyn-required closure, and the caller-defect-only error rule.
 
 ## Requests for comments
 

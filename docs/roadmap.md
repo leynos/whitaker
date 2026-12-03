@@ -888,19 +888,28 @@ published-GPUI workspace invocation.
 
 ### 10.1. Shared family analysis and configuration
 
-- [ ] 10.1.1. Add `whitaker::async_trait_hygiene` modules behind the
-  `dylint-driver` feature and implement the `AsyncTraitFamilyIndex` data model.
+- [x] 10.1.1. Add the `AsyncTraitFamilyIndex` data model in
+  `whitaker_common::async_trait_hygiene`, with the compiler-bound adapter in
+  `whitaker_lint_core::async_trait_hygiene` behind the `dylint-driver` feature.
   See
   [async-trait architecture hygiene Dylint suite design](async-trait-architecture-hygiene-dylint-suite-design-for-whitaker.md)
-  §Shared helper placement in Whitaker and §AsyncTraitFamilyIndex fields.
+  §Shared helper placement in Whitaker, §AsyncTraitFamilyIndex fields, and
+  [ADR 0025](adrs/adr-0025-async-trait-family-index-representation.md).
   Requires 1.1.1.
-- [ ] 10.1.2. Implement dyn-use closure, supertrait closure, boxed-future alias
-  detection, sibling lookup, and adapter discovery with deterministic ordering.
-  See
+- [ ] 10.1.2. Implement HIR fact extraction (dyn uses, supertrait predicates,
+  impls, method return shapes, boxed-future alias shapes) and filter to local
+  items. The dyn-use closure, sibling lookup, and adapter discovery already
+  exist in `whitaker_common::async_trait_hygiene`, so this item supplies facts
+  rather than derivations. It owes a property test that facts extracted from
+  any compiling crate never make `build_with` fail, because only caller defects
+  may fail a build. See
   [async-trait architecture hygiene Dylint suite design](async-trait-architecture-hygiene-dylint-suite-design-for-whitaker.md)
   §Algorithms and §AsyncTraitFamilyIndex fields. Requires 10.1.1.
 - [ ] 10.1.3. Add shared configuration types and loaders for suite defaults,
-  allowlists, alias policy, and `Send` policy overrides. See
+  allowlists, alias policy, and `Send` policy overrides, and map the
+  suite-level naming settings onto `FamilyNamingPolicy`. The policy changes the
+  index's contents, so per-lint tables may filter results but must not change
+  it, or two lints sharing one index would disagree about the same family. See
   [async-trait architecture hygiene Dylint suite design](async-trait-architecture-hygiene-dylint-suite-design-for-whitaker.md)
   §Configuration model. Requires 1.1.2 and 10.1.1.
 
@@ -908,7 +917,9 @@ published-GPUI workspace invocation.
 
 - [ ] 10.2.1. Create the `async_trait_concrete_only` and
   `async_trait_signature_markers_present` lint crates with diagnostics wired to
-  the shared family index. See
+  the shared family index. This is the first end-to-end evidence through
+  `rustc`, so it owes a UI fixture covering diagnostic order across two traits
+  and a foreign boxed-future alias. See
   [async-trait architecture hygiene Dylint suite design](async-trait-architecture-hygiene-dylint-suite-design-for-whitaker.md)
   §Proposed lint table. Requires 10.1.2 and 10.1.3.
 - [ ] 10.2.2. Create the `async_dyn_family_requires_native_sibling` and

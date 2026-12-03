@@ -441,6 +441,12 @@ jobs:
       - name: Check Verus FragmentId bridge
         run: scripts/check-verus-fragment-id-bridge.sh
 
+      # The async-trait closure proof models its kernel by hand, so a kernel
+      # edit must fail here until the recorded digest is revisited. The proof
+      # workflow runs `make verus`, which does not run the tripwire.
+      - name: Check the async-trait kernel mirror
+        run: scripts/check-verus-async-trait-mirror.sh
+
       - name: Setup Rust
         id: setup-rust
         uses: leynos/shared-actions/.github/actions/setup-rust@6cec89bac47a21cf756d68d638a9a510998e57f8
