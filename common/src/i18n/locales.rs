@@ -1,25 +1,17 @@
 //! Locale enumeration and validation.
 //!
 //! This module exposes the set of available locales embedded in the Fluent
-//! bundles and provides utilities for checking whether a given locale tag is
-//! supported.
+//! registry and provides utilities for checking whether a given locale tag is
+//! supported. Selection matches whole tags: a bare language or an unlisted
+//! region is unsupported even when a sibling variant ships.
 
-use fluent_templates::{Loader, loader::LanguageIdentifier};
+use unic_langid::LanguageIdentifier;
 
-use super::LOADER;
-
-static ALL_LOCALES: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
-    let mut locales: Vec<String> = LOADER
-        .locales()
-        .map(std::string::ToString::to_string)
-        .collect();
-    locales.sort_unstable();
-    locales
-});
+use super::REGISTRY;
 
 /// Return a sorted slice of the available locales.
 #[must_use]
-pub fn available_locales() -> &'static [String] { ALL_LOCALES.as_slice() }
+pub fn available_locales() -> &'static [String] { REGISTRY.locales() }
 
 /// Check whether a locale tag is supported by the embedded bundles.
 #[must_use]
@@ -28,7 +20,8 @@ pub fn supports_locale(locale: &str) -> bool {
         .parse::<LanguageIdentifier>()
         .is_ok_and(|identifier| {
             let canonical = identifier.to_string();
-            ALL_LOCALES
+            REGISTRY
+                .locales()
                 .binary_search_by(|candidate| candidate.as_str().cmp(canonical.as_str()))
                 .is_ok()
         })

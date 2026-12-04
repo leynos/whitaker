@@ -1,10 +1,11 @@
 //! Localization loader and helpers for Whitaker diagnostics.
 //!
-//! The loader embeds Fluent resources under the crate-local `locales/`
+//! The registry embeds Fluent resources under the crate-local `locales/`
 //! directory so lint crates can resolve translated strings without touching
-//! the filesystem at runtime. The API exposes a thin wrapper around
-//! `fluent-templates` that tracks whether the fallback bundle was used and
-//! surfaces missing message errors eagerly.
+//! the filesystem at runtime. Unlike a `fluent-templates` static loader, it
+//! classifies each locale attempt, so a missing key is distinguishable from a
+//! message whose arguments do not fit it, and a formatting failure names the
+//! locale and variable that caused it.
 //!
 //! Locale resolution is handled by [`resolve_localizer`], which evaluates
 //! explicit overrides, environment variables, and configuration settings in
@@ -12,14 +13,14 @@
 //!
 //! See [`resolve_message_set`] for fetching a lint’s primary/note/help trio.
 
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::LazyLock};
 
 /// Re-export the Fluent value type for constructing diagnostic arguments.
 /// See [`resolve_message_set`] for loading messages that consume these
 /// arguments.
-pub use fluent_templates::fluent_bundle::FluentValue;
-pub(crate) use fluent_templates::loader::LanguageIdentifier;
-use fluent_templates::static_loader;
+pub use fluent_bundle::FluentValue;
+use registry::BundleRegistry;
+pub(crate) use unic_langid::LanguageIdentifier;
 use unic_langid::langid;
 
 const FALLBACK_LITERAL: &str = "en-GB";
@@ -28,12 +29,8 @@ pub const LOCALES_DIR_NAME: &str = "locales";
 /// Default Fluent bundle filename for diagnostics resources.
 pub const LOCALES_FTL_FILE: &str = "common.ftl";
 
-static_loader! {
-    pub(crate) static LOADER = {
-        locales: "locales",
-        fallback_language: "en-GB",
-    };
-}
+/// Bundles built from the generated locale manifest on first use.
+pub(crate) static REGISTRY: LazyLock<BundleRegistry> = LazyLock::new(BundleRegistry::load);
 
 /// Locale tag used when no supported locale is requested (`en-GB`).
 pub const FALLBACK_LOCALE: &str = FALLBACK_LITERAL;
@@ -68,6 +65,9 @@ mod diagnostics;
 mod helpers;
 mod loader;
 mod locales;
+mod lookup;
+mod registry;
+mod reporting;
 mod selection;
 pub mod testing;
 
@@ -95,5 +95,9 @@ pub use loader::{Arguments, I18nError, Localizer};
 pub use locales::{available_locales, supports_locale};
 pub use selection::{LocaleSelection, LocaleSource, normalize_locale, resolve_localizer};
 
+#[cfg(test)]
+mod fixture_tests;
+#[cfg(test)]
+mod formatting_tests;
 #[cfg(test)]
 mod tests;

@@ -1,0 +1,127 @@
+//! Collect masked formatting failures for the safe localization helpers.
+//!
+//! The safe helpers must keep returning usable fallback text, yet a translation
+//! that fails to format but is rescued by `en-GB` must not disappear. This
+//! adapter implements [`BundleLookup`] over a [`Localizer`], records every
+//! formatting failure it observes, and renders one bounded report for the
+//! caller's bug reporter.
+
+use std::{cell::RefCell, collections::BTreeSet};
+
+use super::{
+    Arguments,
+    AttrKey,
+    BundleLookup,
+    I18nError,
+    Localizer,
+    MessageKey,
+    lookup::{FormattingFailure, LookupTarget},
+};
+
+/// Maximum number of distinct Fluent errors named in one report.
+const MAX_REPORTED_ERRORS: usize = 4;
+
+/// One formatting failure captured during a safe resolution.
+#[derive(Clone, Debug)]
+pub(crate) struct ReportedFailure {
+    locale: String,
+    errors: Vec<String>,
+}
+
+impl ReportedFailure {
+    /// Capture an observer event before its borrowed strings expire.
+    fn from_failure(event: &FormattingFailure<'_>) -> Self {
+        Self {
+            locale: event.locale.to_owned(),
+            errors: event.errors.to_vec(),
+        }
+    }
+}
+
+/// Lookup adapter that records formatting failures while resolving.
+pub(crate) struct ObservedLookup<'a> {
+    localizer: &'a Localizer,
+    failures: RefCell<Vec<ReportedFailure>>,
+}
+
+impl<'a> ObservedLookup<'a> {
+    /// Wrap `localizer` so every observed formatting failure is retained.
+    pub(crate) const fn new(localizer: &'a Localizer) -> Self {
+        Self {
+            localizer,
+            failures: RefCell::new(Vec::new()),
+        }
+    }
+
+    /// Consume the adapter, yielding the failures it recorded.
+    pub(crate) fn into_failures(self) -> Vec<ReportedFailure> { self.failures.into_inner() }
+
+    /// Record one observer event.
+    fn record(&self, event: &FormattingFailure<'_>) {
+        self.failures
+            .borrow_mut()
+            .push(ReportedFailure::from_failure(event));
+    }
+}
+
+impl BundleLookup for ObservedLookup<'_> {
+    fn message(&self, key: MessageKey<'_>, args: &Arguments<'_>) -> Result<String, I18nError> {
+        self.localizer
+            .message_with_args_observed(key.as_ref(), args, &mut |failure| self.record(failure))
+    }
+
+    fn attribute(
+        &self,
+        key: MessageKey<'_>,
+        attribute: AttrKey<'_>,
+        args: &Arguments<'_>,
+    ) -> Result<String, I18nError> {
+        self.localizer.attribute_with_args_observed(
+            LookupTarget::attribute(key.as_ref(), attribute.as_ref()),
+            args,
+            &mut |failure| self.record(failure),
+        )
+    }
+}
+
+/// Render one bounded report naming the key, failed locales, and Fluent errors.
+pub(crate) fn masked_failure_report(
+    lint_name: &str,
+    key: &str,
+    failures: &[ReportedFailure],
+) -> String {
+    let locales = distinct_locales(failures);
+    let errors = bounded_errors(failures);
+
+    format!(
+        "Localization formatting error for `{lint_name}` key `{key}` in locale(s) {locales}: \
+         {errors}"
+    )
+}
+
+/// Return the distinct failed locales, sorted and quoted for a report.
+fn distinct_locales(failures: &[ReportedFailure]) -> String {
+    let locales: BTreeSet<&str> = failures.iter().map(|event| event.locale.as_str()).collect();
+
+    locales
+        .into_iter()
+        .map(|locale| format!("`{locale}`"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Return up to [`MAX_REPORTED_ERRORS`] distinct errors with an ellipsis.
+fn bounded_errors(failures: &[ReportedFailure]) -> String {
+    let mut errors: BTreeSet<&str> = BTreeSet::new();
+    for event in failures {
+        errors.extend(event.errors.iter().map(String::as_str));
+    }
+
+    let total = errors.len();
+    let mut reported: Vec<&str> = errors.into_iter().take(MAX_REPORTED_ERRORS).collect();
+    if total > reported.len() {
+        reported.push("...");
+    }
+
+    reported.join("; ")
+}
