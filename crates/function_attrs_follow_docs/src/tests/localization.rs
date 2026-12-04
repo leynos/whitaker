@@ -145,6 +145,9 @@ fn then_failure(world: &LocalizationWorld, key: String) {
     let error = world.error();
     match &*error {
         I18nError::MissingMessage { key: missing, .. } => assert_eq!(missing, &key),
+        I18nError::Format { .. } => {
+            panic!("expected a missing message error, but Fluent reported a formatting failure")
+        }
     }
 }
 

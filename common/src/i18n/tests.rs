@@ -15,6 +15,7 @@ use super::{
     MessageKey,
     MessageResolution,
     available_locales,
+    branch_phrase,
     normalize_fluent_output,
     safe_resolve_label,
     supports_locale,
@@ -141,4 +142,28 @@ fn message_set_normalization_preserves_replacement_characters() {
     assert_eq!(messages.primary(), "primary\u{FFFD}");
     assert_eq!(messages.note(), "note\u{FFFD}");
     assert_eq!(messages.help(), "help\u{FFFD}");
+}
+
+#[test]
+fn renders_english_branch_phrase() {
+    assert_eq!(branch_phrase(FALLBACK_LOCALE, 0), "0 branches");
+    assert_eq!(branch_phrase(FALLBACK_LOCALE, 1), "1 branch");
+    assert_eq!(branch_phrase(FALLBACK_LOCALE, 4), "4 branches");
+}
+
+#[test]
+fn renders_gaelic_branch_phrase() {
+    assert_eq!(branch_phrase("gd", 1), "1 meur");
+    assert_eq!(branch_phrase("gd", 2), "2 meuran");
+    assert_eq!(branch_phrase("gd", 3), "3 meuran");
+}
+
+#[test]
+fn renders_welsh_branch_phrase() {
+    assert_eq!(branch_phrase("cy", 0), "dim canghennau");
+    assert_eq!(branch_phrase("cy", 1), "un gangen");
+    assert_eq!(branch_phrase("cy", 2), "dwy gangen");
+    assert_eq!(branch_phrase("cy", 3), "tair cangen");
+    assert_eq!(branch_phrase("cy", 6), "chwe changen");
+    assert_eq!(branch_phrase("cy", 11), "11 canghennau");
 }
