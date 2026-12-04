@@ -198,28 +198,38 @@ Utilities shared by lints:
   translations at emission time without repeatedly negotiating locales. The
   lints supply structured arguments such as the offending attribute snippet or
   receiver type, keeping Fluent bundles free from ad hoc string formatting.
-- When lookups fail, log the missing message and fall back to deterministic
-  English strings, so the lint still emits actionable output without treating
-  localization gaps as compiler bugs.
-- Embed `.ftl` resources under `common/locales/<lang>/<crate>.ftl` using
-  `fluent_templates::static_loader!`. The loader resides in `common::i18n` and
-  exposes a `FluentBundle` facade that lint crates invoke through helper
-  functions (`message`, `note`, `help`). Embedding avoids runtime I/O and keeps
-  CI deterministic.
+- Classify every lookup attempt as absent, clean, or a formatting failure.
+  `Localizer` tries the requested locale and then `en-GB`; the first clean
+  result wins. When no attempt is clean, the first formatting failure becomes
+  `I18nError::Format` with the key, locale, and Fluent error text, and
+  `MissingMessage` is reserved for a key absent from every attempted locale.
+- Report each formatting failure to a per-lookup observer. Production logs one
+  `log::warn!` event naming the key, locale, and variables without argument
+  values. The safe helpers install a collecting observer, so a failure masked
+  by a later locale is forwarded once to the lint's `report_bug` callback. ADR
+  0015 records that `log` is inert inside a Dylint cdylib, so the reporter path
+  is the durable signal and the warning is a best-effort developer aid.
+- Embed `.ftl` resources under `common/locales/<lang>/<crate>.ftl` through a
+  project-owned registry. `common/build.rs` emits a sorted
+  `(locale, file, source)` manifest with `include_str!`, and the registry
+  builds one resource-owning concurrent `FluentBundle` per canonical locale on
+  first use. Malformed resources, duplicate identifiers, and canonical locale
+  collisions panic with the locale and file name. Embedding avoids runtime I/O
+  and keeps CI deterministic.
 - Ship an `en-GB` fallback plus `cy` and `gd` secondary locales that translate
   every lint slug. The additional bundles act as reference implementations for
   translators and drive behavioural coverage that exercises non-English
   lookups, including languages with richer plural categories, alongside
   fallback resolution.
 - Keep Fluent resources compatible with the `fluent-syntax 0.12` parser shipped
-  by `fluent-templates 0.13`. Named term arguments triggered parser failures in
+  by `fluent-bundle 0.16`. Named term arguments triggered parser failures in
   the Welsh bundles, so the `cy` resources now inline select expressions and
   avoid helper terms when plural logic is required. This keeps localization
   coverage intact without requiring a dependency upgrade.
 - Provide an `en-GB` fallback bundle that always loads. Additional locales live
-  alongside it and are discovered dynamically when the loader initializes.
-  Messages use stable slugs such as `function_attrs_follow_docs.primary` and
-  `.help` attributes to mirror the structure used by `rustc`.
+  alongside it and enter the registry from the generated manifest. Messages use
+  stable slugs such as `function_attrs_follow_docs` and its `.note` and `.help`
+  attributes to mirror the structure used by `rustc`.
 - Honour a `DYLINT_LOCALE` environment variable and a `dylint.toml` override in
   `SharedConfig`. The helper resolves the caller locale in the order: explicit
   argument, `DYLINT_LOCALE`, configuration entry, and finally the fallback.
@@ -277,9 +287,14 @@ Utilities shared by lints:
   message, attribute, and term parity against `en-GB`; the variables each call
   site supplies; the plural categories of the installed `intl_pluralrules`
   release; frozen literals; and that every string renders through the embedded
-  loader. Deliberate exceptions are tables in the test, named by locale and
-  key. The older `common/tests/i18n_quality` suite described above is not a
-  Cargo test target and does not run.
+  loader. It also compares every message and attribute byte for byte against a
+  test-only `fluent_templates::static_loader!` kept as an independent oracle,
+  rejects shipped tags that range-match each other, and renders every
+  non-exception key in its own locale through
+  `testing::render_without_fallback`, failing on `I18nError::Format`.
+  Deliberate exceptions are tables in the test, named by locale and key. The
+  older `common/tests/i18n_quality` suite described above is not a Cargo test
+  target and does not run.
 - Keep bidirectional control characters out of every catalogue. Diagnostics
   are framed by the compiler's own left-to-right text, and
   `normalize_fluent_output` removes Fluent's isolates, so a direction mark at
