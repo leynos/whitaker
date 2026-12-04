@@ -23,7 +23,7 @@ pub const EXPECTED_TAGS: [&str; 35] = [
 ];
 
 /// Keys a locale has not translated yet and resolves through the fallback.
-const KNOWN_MISSING_KEYS: [(&str, &str); 1] = [("gd", "common-lint-count.fallback-note")];
+pub const KNOWN_MISSING_KEYS: [(&str, &str); 1] = [("gd", "common-lint-count.fallback-note")];
 
 /// Plural selects that enumerate exact numbers instead of categories.
 ///

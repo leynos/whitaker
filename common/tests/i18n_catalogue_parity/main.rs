@@ -12,6 +12,7 @@
 //! directory by accident fails the suite. The translator's guide
 //! (`docs/translators-guide.md`) documents each rule these gates enforce.
 
+mod differential;
 mod inputs;
 mod rules;
 mod summary;
