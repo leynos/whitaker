@@ -132,6 +132,9 @@ fn then_failure(world: &WorldCell, key: String) {
                 "localization should fail for the requested key"
             );
         }
+        I18nError::Format { .. } => {
+            panic!("expected a missing message error, but Fluent reported a formatting failure")
+        }
     }
 }
 

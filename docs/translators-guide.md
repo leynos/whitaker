@@ -11,10 +11,9 @@ owns terminology and each locale's register.
 
 ## 1. Introduction
 
-Whitaker uses [Project Fluent](https://projectfluent.org/) for localization,
-through the `fluent-templates` crate. The catalogues are embedded in the
-`whitaker-common` crate at compile time, so no lint reads a translation file at
-runtime.
+Whitaker uses [Project Fluent](https://projectfluent.org/) for localization.
+The catalogues are embedded in the `whitaker-common` crate at compile time by a
+project-owned registry, so no lint reads a translation file at runtime.
 
 The localized surface is the diagnostics the lints emit: each lint's primary
 message, note, help, and, where present, span label and suggestion label. The
@@ -64,21 +63,21 @@ records that status and how to lift it.
 
 ## 2. The locale registry
 
-The directory tree is the registry. `static_loader!` in
-`common/src/i18n/mod.rs` embeds every directory under `common/locales/` as one
-locale, named by the directory, and `available_locales` in
-`common/src/i18n/locales.rs` reports whatever the loader embedded. There is no
-separate list of tags in production code to keep in step.
+The directory tree is the registry. `common/build.rs` emits a sorted manifest
+of every directory under `common/locales/`, and `common/src/i18n/registry.rs`
+builds one bundle per canonical locale tag from that manifest.
+`available_locales` in `common/src/i18n/locales.rs` reports the registry keys.
+There is no separate list of tags in production code to keep in step.
 
-`common/build.rs` registers `common/locales/` as a build input, so adding a
-directory or a file rebuilds the embedded bundle. Without it, a new file would
-be invisible to an already-built crate.
+`common/build.rs` registers `common/locales/` and every locale directory as
+build inputs, so adding a directory or a file rebuilds the embedded manifest.
+Without it, a new file would be invisible to an already-built crate.
 
 One list is deliberately independent of the registry: `EXPECTED_TAGS` in
-`common/tests/i18n_catalogue_parity/rules.rs`. A test that only read the loader
-back could never notice a locale added or dropped by accident, so the parity
-tests compare both the loader and the directory tree against that written-out
-list.
+`common/tests/i18n_catalogue_parity/rules.rs`. A test that only read the
+registry back could never notice a locale added or dropped by accident, so the
+parity tests compare both the registry and the directory tree against that
+written-out list.
 
 ### Fallback policy
 
@@ -106,7 +105,7 @@ unlisted regions is proposed follow-up work. Until it exists, do not document a
 bare tag such as `es` as supported.
 
 **Message lookup** falls back per message. When the selected locale lacks a
-message or an attribute, the loader renders the `en-GB` text for that one
+message or an attribute, the lookup renders the `en-GB` text for that one
 string. Scottish Gaelic has no `common-lint-count.fallback-note`, and the test
 `untranslated_keys_fall_back_to_the_source_text` shows the English text
 appearing in its place. A catalogue that is missing a string therefore still
@@ -135,10 +134,10 @@ common/locales/
     └── …
 ```
 
-Every locale directory holds the same 13 file names as `en-GB`. The loader
+Every locale directory holds the same 13 file names as `en-GB`. The registry
 merges all the files of a directory into one bundle, so a message identifier
-must be unique across the whole locale, not just within its file. Nothing is
-generated: translators edit the `.ftl` files directly.
+must be unique across the whole locale, not just within its file. No catalogue
+content is generated: translators edit the `.ftl` files directly.
 
 ### Fluent file format
 
@@ -168,9 +167,22 @@ The rules that matter in this repository are:
 - A pattern continues on the next line only if that line is indented. Keep
   each pattern on one line, except for select expressions.
 
-A syntax error does not break the build. The loader keeps the entries it could
-parse and silently discards the rest, which is why the parity tests parse every
-file strictly.
+A syntax error does not break the build, but it is not silent either. The
+embedded registry parses every resource on first use and panics when a locale
+file cannot be parsed or defines the same message identifier twice; the panic
+names the locale and file. The parity tests still parse every file strictly so
+`make test` reports the defect rather than a runtime panic.
+
+The build layout is also strict. Every resource lives directly inside
+`locales/<tag>/`; a root-level `.ftl` file or a nested directory containing one
+fails the build with the offending path.
+
+A pattern that refers to an argument the lint does not supply is a formatting
+error. Fluent reports it when the message is formatted, not when the file is
+parsed. The lookup falls back to `en-GB` and reports the failure; when no
+locale can format the message, the diagnostic names the unknown variable.
+Translations must therefore use the variables the source pattern uses, subject
+to the documented exceptions in the parity tests.
 
 ## 4. Message key conventions
 
@@ -562,8 +574,9 @@ Neither list substitutes for the other.
 
 No localization check runs at compile time. The build embeds whatever is in
 `common/locales/`, including a file with a syntax error or a missing message.
-All validation is in tests, which `make test` runs locally and in continuous
-integration (CI):
+The first runtime lookup then panics if a resource is malformed or defines a
+duplicate identifier. All validation is in tests, which `make test` runs
+locally and in continuous integration (CI):
 
 - **Missing or extra file**: reported as `file set differs from en-GB`.
 - **Syntax error**: reported with the parser's error list for the file.
@@ -573,6 +586,12 @@ integration (CI):
   or `drops $x`.
 - **Plural mismatch**: reported with the variants found and the categories
   expected.
+- **Formatting error**: reported by the no-fallback rendering gate as
+  `formatting failed for message ...`, naming the unknown variable. A failure
+  masked by `en-GB` still warns at runtime and is forwarded to the lint's bug
+  reporter.
+- **Fallback rendering**: every non-exception key must render in its own
+  locale, not only through the `en-GB` fallback.
 - **Altered literal**: reported as `lost the literal`.
 - **Registry drift**: the loader or the directory tree disagrees with
   `EXPECTED_TAGS`.

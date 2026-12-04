@@ -31,6 +31,14 @@ the new registry version exists; it does not claim that the registry copy has
 already been published. See
 [#405](https://github.com/leynos/whitaker/issues/405).
 
+## Breaking changes pending the next release
+
+`whitaker-common::i18n::I18nError` gains a `Format { key, locale, errors }`
+variant. Adding an enum variant is a breaking change for downstream exhaustive
+matches, so the next `whitaker-common` release must be at least a minor version
+bump, and its notes must tell consumers to handle the new variant alongside
+`MissingMessage`.
+
 ## Pre-publish validation
 
 Run the project publish gate to ensure production-like builds and packaging

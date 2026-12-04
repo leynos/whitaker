@@ -2,19 +2,30 @@
 //!
 //! This module defines the [`Localizer`] struct for resolving translated
 //! messages from Fluent bundles, along with supporting types for arguments
-//! and lookup errors.
+//! and lookup errors. A lookup classifies every locale attempt, so an absent
+//! key is distinguishable from a message whose arguments do not fit it.
 
-use std::{borrow::Cow, collections::HashMap, str::FromStr};
+use std::{borrow::Cow, collections::HashMap, fmt, str::FromStr};
 
-use fluent_templates::{Loader, fluent_bundle::FluentValue};
+use fluent_bundle::FluentValue;
 use thiserror::Error;
 
 use super::{
     FALLBACK_LANGUAGE,
     FALLBACK_LITERAL,
-    LOADER,
     LanguageIdentifier,
+    REGISTRY,
     locales::supports_locale,
+    lookup::{
+        FormattingFailure,
+        LookupContext,
+        LookupTarget,
+        log_formatting_failure,
+        lookup_in_locale,
+        lookup_in_registry,
+        promote_arguments,
+    },
+    registry::BundleRegistry,
 };
 
 /// `HashMap` wrapper used when passing Fluent arguments to lookups.
@@ -31,18 +42,42 @@ pub enum I18nError {
         /// The locale tag the lookup was resolved against.
         locale: String,
     },
+    /// Raised when the message exists but Fluent could not format it.
+    #[error(
+        "formatting failed for message `{key}` in locale `{locale}`: {}",
+        .errors.join("; ")
+    )]
+    Format {
+        /// The Fluent message key (including any attribute suffix) that was requested.
+        key: String,
+        /// The locale whose pattern failed to format.
+        locale: String,
+        /// Fluent's error text, which names the offending variable.
+        errors: Vec<String>,
+    },
 }
 
 /// Resolve localization messages for a specific locale.
 ///
-/// The loader eagerly falls back to `en-GB` when the requested locale is not
-/// recognized. This mirrors the planned lookup order that surfaces explicit
-/// configuration, environment overrides, and finally the bundled fallback.
-#[derive(Clone, Debug)]
+/// The loader tries the resolved locale first and then falls back to `en-GB`.
+/// A formatting failure in the resolved locale is reported to the lookup
+/// observer even when the fallback succeeds.
+#[derive(Clone)]
 pub struct Localizer {
     language: LanguageIdentifier,
     language_tag: String,
     fallback_used: bool,
+    registry: &'static BundleRegistry,
+}
+
+impl fmt::Debug for Localizer {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Localizer")
+            .field("language", &self.language_tag)
+            .field("fallback_used", &self.fallback_used)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Localizer {
@@ -61,11 +96,39 @@ impl Localizer {
     /// assert!(fallback.used_fallback());
     /// ```
     #[must_use]
-    pub fn new(locale: Option<&str>) -> Self {
+    pub fn new(locale: Option<&str>) -> Self { Self::with_registry(locale, &REGISTRY) }
+
+    /// Create a localizer fixed to the configured fallback locale.
+    fn fallback(registry: &'static BundleRegistry) -> Self {
+        Self {
+            language: FALLBACK_LANGUAGE.clone(),
+            language_tag: FALLBACK_LITERAL.to_owned(),
+            fallback_used: true,
+            registry,
+        }
+    }
+
+    /// Create a localizer over an explicit registry for unit tests.
+    #[cfg(test)]
+    pub(crate) fn for_fixture(locale: &str, registry: &'static BundleRegistry) -> Self {
+        let language = match LanguageIdentifier::from_str(locale) {
+            Ok(language) => language,
+            Err(error) => panic!("fixture locale `{locale}` is invalid: {error}"),
+        };
+        Self {
+            language_tag: language.to_string(),
+            language,
+            fallback_used: false,
+            registry,
+        }
+    }
+
+    /// Create a localizer for `locale` over `registry`.
+    fn with_registry(locale: Option<&str>, registry: &'static BundleRegistry) -> Self {
         match locale {
             Some(value) if supports_locale(value) => LanguageIdentifier::from_str(value)
                 .map_or_else(
-                    |_| Self::fallback(),
+                    |_| Self::fallback(registry),
                     |identifier| {
                         let language_tag = identifier.to_string();
 
@@ -73,10 +136,11 @@ impl Localizer {
                             language: identifier,
                             language_tag,
                             fallback_used: false,
+                            registry,
                         }
                     },
                 ),
-            _ => Self::fallback(),
+            _ => Self::fallback(registry),
         }
     }
 
@@ -96,95 +160,124 @@ impl Localizer {
     ///
     /// # Errors
     ///
-    /// Returns [`I18nError::MissingMessage`] when `key` is not defined for the
-    /// resolved locale.
-    pub fn message(&self, key: &str) -> Result<String, I18nError> { self.lookup(key, None, None) }
+    /// Returns [`I18nError::MissingMessage`] when `key` is absent from every
+    /// attempted locale, or [`I18nError::Format`] when it exists but Fluent
+    /// could not format it.
+    pub fn message(&self, key: &str) -> Result<String, I18nError> {
+        let mut observer = log_formatting_failure;
+        self.message_observed(key, &mut observer)
+    }
 
     /// Fetch the translated message with Fluent arguments.
     ///
     /// # Errors
     ///
-    /// Returns [`I18nError::MissingMessage`] when `key` is not defined for the
-    /// resolved locale.
+    /// Returns [`I18nError::MissingMessage`] when `key` is absent from every
+    /// attempted locale, or [`I18nError::Format`] when it exists but Fluent
+    /// could not format it.
     pub fn message_with_args(&self, key: &str, args: &Arguments<'_>) -> Result<String, I18nError> {
-        self.lookup(key, None, Some(args))
+        let mut observer = log_formatting_failure;
+        self.message_with_args_observed(key, args, &mut observer)
     }
 
     /// Fetch a translated attribute, e.g. `function.primary`.
     ///
     /// # Errors
     ///
-    /// Returns [`I18nError::MissingMessage`] when `key.attribute` is not
-    /// defined for the resolved locale.
+    /// Returns [`I18nError::MissingMessage`] when `key.attribute` is absent
+    /// from every attempted locale, or [`I18nError::Format`] when it exists
+    /// but Fluent could not format it.
     pub fn attribute(&self, key: &str, attribute: &str) -> Result<String, I18nError> {
-        self.lookup(key, Some(attribute), None)
+        let mut observer = log_formatting_failure;
+        self.attribute_observed(key, attribute, &mut observer)
     }
 
     /// Fetch a translated attribute with Fluent arguments.
     ///
     /// # Errors
     ///
-    /// Returns [`I18nError::MissingMessage`] when `key.attribute` is not
-    /// defined for the resolved locale.
+    /// Returns [`I18nError::MissingMessage`] when `key.attribute` is absent
+    /// from every attempted locale, or [`I18nError::Format`] when it exists
+    /// but Fluent could not format it.
     pub fn attribute_with_args(
         &self,
         key: &str,
         attribute: &str,
         args: &Arguments<'_>,
     ) -> Result<String, I18nError> {
-        self.lookup(key, Some(attribute), Some(args))
+        let mut observer = log_formatting_failure;
+        self.attribute_with_args_observed(
+            LookupTarget::attribute(key, attribute),
+            args,
+            &mut observer,
+        )
     }
 
-    /// Resolve a message key and promote optional arguments for the bundle.
-    fn lookup(
+    /// Fetch a message, reporting each formatting failure to `observer`.
+    pub(crate) fn message_observed(
         &self,
         key: &str,
-        attribute: Option<&str>,
+        observer: &mut dyn FnMut(&FormattingFailure<'_>),
+    ) -> Result<String, I18nError> {
+        self.lookup(LookupTarget::message(key), None, observer)
+    }
+
+    /// Fetch a message with arguments, reporting formatting failures.
+    pub(crate) fn message_with_args_observed(
+        &self,
+        key: &str,
+        args: &Arguments<'_>,
+        observer: &mut dyn FnMut(&FormattingFailure<'_>),
+    ) -> Result<String, I18nError> {
+        self.lookup(LookupTarget::message(key), Some(args), observer)
+    }
+
+    /// Fetch an attribute, reporting each formatting failure to `observer`.
+    pub(crate) fn attribute_observed(
+        &self,
+        key: &str,
+        attribute: &str,
+        observer: &mut dyn FnMut(&FormattingFailure<'_>),
+    ) -> Result<String, I18nError> {
+        self.lookup(LookupTarget::attribute(key, attribute), None, observer)
+    }
+
+    /// Fetch an attribute with arguments, reporting formatting failures.
+    pub(crate) fn attribute_with_args_observed(
+        &self,
+        target: LookupTarget<'_>,
+        args: &Arguments<'_>,
+        observer: &mut dyn FnMut(&FormattingFailure<'_>),
+    ) -> Result<String, I18nError> {
+        self.lookup(target, Some(args), observer)
+    }
+
+    /// Render a key or `key.attribute` in this localizer's own locale.
+    ///
+    /// Unlike the public message methods, this helper never falls back to
+    /// `en-GB`; it exists for tests that must prove a catalogue entry renders
+    /// in the locale that owns it.
+    pub(crate) fn render_in_locale(
+        &self,
+        key: &str,
         args: Option<&Arguments<'_>>,
     ) -> Result<String, I18nError> {
-        let lookup_key = attribute.map_or_else(|| key.to_owned(), |attr| format!("{key}.{attr}"));
-
-        let maybe_value = args.map_or_else(
-            || LOADER.try_lookup(&self.language, lookup_key.as_str()),
-            |arguments| {
-                let owned_arguments = promote_arguments(arguments);
-                LOADER.try_lookup_with_args(&self.language, lookup_key.as_str(), &owned_arguments)
-            },
-        );
-
-        maybe_value.ok_or_else(|| I18nError::MissingMessage {
-            key: lookup_key,
-            locale: self.language_tag.clone(),
-        })
+        lookup_in_locale(self.registry, &self.language, key, args)
     }
 
-    /// Create a localizer fixed to the configured fallback locale.
-    fn fallback() -> Self {
-        Self {
-            language: FALLBACK_LANGUAGE.clone(),
-            language_tag: FALLBACK_LITERAL.to_owned(),
-            fallback_used: true,
-        }
-    }
-}
+    /// Resolve a message or attribute with optional arguments.
+    fn lookup(
+        &self,
+        target: LookupTarget<'_>,
+        args: Option<&Arguments<'_>>,
+        observer: &mut dyn FnMut(&FormattingFailure<'_>),
+    ) -> Result<String, I18nError> {
+        let promoted = args.map(promote_arguments);
+        let context = LookupContext {
+            registry: self.registry,
+            locale: &self.language,
+        };
 
-/// Own the keys and values required by the static Fluent bundle lookup.
-fn promote_arguments(
-    arguments: &Arguments<'_>,
-) -> HashMap<Cow<'static, str>, FluentValue<'static>> {
-    arguments
-        .iter()
-        .map(|(key, value)| (Cow::Owned(key.as_ref().to_owned()), promote_value(value)))
-        .collect()
-}
-
-/// Promote a Fluent value to owned data with a static lifetime.
-fn promote_value(value: &FluentValue<'_>) -> FluentValue<'static> {
-    match value {
-        FluentValue::String(text) => FluentValue::String(Cow::Owned(text.as_ref().to_owned())),
-        FluentValue::Number(number) => FluentValue::Number(number.clone()),
-        FluentValue::Custom(custom) => FluentValue::Custom(custom.duplicate()),
-        FluentValue::None => FluentValue::None,
-        FluentValue::Error => FluentValue::Error,
+        lookup_in_registry(context, target, promoted.as_ref(), observer)
     }
 }

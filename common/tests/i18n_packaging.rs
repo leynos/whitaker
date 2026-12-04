@@ -9,15 +9,15 @@ mod unix {
     //! Unix-only packaging checks that shell out to `cargo package` and `tar`.
     //!
     //! These helpers stage a temporary target directory, build the package
-    //! tarball, and list its contents so the test can assert that the
-    //! fallback Fluent bundle ships with the crate.
+    //! tarball, and list its contents so the test can assert that every
+    //! checkout Fluent bundle ships with the crate.
 
-    use std::{error::Error, io, process::Command};
+    use std::{error::Error, io, path::Path, process::Command};
 
-    use camino::Utf8Path;
+    use camino::{Utf8Path, Utf8PathBuf};
     use cap_std::{ambient_authority, fs_utf8::Dir};
     use tempfile::{Builder, TempDir};
-    use whitaker_common::i18n::packaged_fallback_locale_path;
+    use whitaker_common::i18n::{locales_root, packaged_locale_path};
 
     type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -28,19 +28,79 @@ mod unix {
             .ok_or("temporary package target directory must be UTF-8")?;
         let crate_path = package_crate_path(target_path)?;
         let tar_listing = package_tar_listing(&crate_path)?;
-        let expected_entry = packaged_fallback_locale_path()
-            .to_string_lossy()
-            .replace('\\', "/");
+        let expected_entries = checkout_locale_entries()?
+            .into_iter()
+            .map(|(locale, file)| {
+                packaged_locale_path(&locale, &file)
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            })
+            .collect::<Vec<_>>();
 
-        if tar_listing.lines().any(|line| line == expected_entry) {
+        if expected_entries.is_empty() {
+            return Err("the checkout must contain at least one Fluent resource".into());
+        }
+
+        let missing: Vec<&String> = expected_entries
+            .iter()
+            .filter(|entry| !tar_listing.lines().any(|line| line == entry.as_str()))
+            .collect();
+
+        if missing.is_empty() {
             Ok(())
         } else {
             Err(format!(
-                "expected packaged tarball to include the fallback Fluent bundle \
-                 `{expected_entry}`, but it did not"
+                "expected packaged tarball to include every checkout Fluent bundle, but these \
+                 were missing: {missing:?}"
             )
             .into())
         }
+    }
+
+    /// List every `(locale, file)` pair under the checkout's `locales` tree.
+    fn checkout_locale_entries() -> TestResult<Vec<(String, String)>> {
+        let root_path = Utf8PathBuf::from_path_buf(locales_root())
+            .map_err(|path| format!("locale root is not UTF-8: {}", path.display()))?;
+        let root = Dir::open_ambient_dir(&root_path, ambient_authority())?;
+        let mut entries = Vec::new();
+
+        for raw_locale in root.entries()? {
+            let locale = raw_locale?;
+            if locale.file_type()?.is_dir() {
+                let locale_name = locale.file_name()?;
+                locale_entries(&root, &locale_name, &mut entries)?;
+            }
+        }
+
+        entries.sort();
+        Ok(entries)
+    }
+
+    /// Append every Fluent resource in one locale directory.
+    fn locale_entries(
+        root: &Dir,
+        locale: &str,
+        entries: &mut Vec<(String, String)>,
+    ) -> io::Result<()> {
+        let directory = root.open_dir(locale)?;
+        for raw_file in directory.entries()? {
+            let file = raw_file?;
+            if !file.file_type()?.is_file() {
+                continue;
+            }
+            let file_name = file.file_name()?;
+            if is_ftl_file_name(&file_name) {
+                entries.push((locale.to_owned(), file_name));
+            }
+        }
+        Ok(())
+    }
+
+    /// Report whether `name` is a Fluent resource file name.
+    fn is_ftl_file_name(name: &str) -> bool {
+        Path::new(name)
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("ftl"))
     }
 
     fn package_target_dir() -> io::Result<TempDir> {
