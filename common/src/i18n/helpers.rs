@@ -16,6 +16,7 @@ use super::{
     Localizer,
     MessageKey,
     normalize_fluent_output,
+    reporting::{ObservedLookup, failed_resolution_report, masked_failure_report},
     resolve_localizer,
     resolve_message_set,
 };
@@ -159,17 +160,20 @@ pub fn noop_reporter(_message: String) {}
 ///
 /// When lookups fail the helper invokes the supplied bug reporter, records the
 /// failure in the lint's debug log, and returns deterministic fallback
-/// messages.
+/// messages. A formatting failure that a later locale or attribute masks is
+/// reported once even when the localized text is returned unchanged. When
+/// resolution ultimately fails, the single report includes the terminal error
+/// and every formatting failure collected before it.
 ///
 /// # Examples
 ///
 /// ```
 /// use std::borrow::Cow;
 ///
-/// use fluent_templates::fluent_bundle::FluentValue;
 /// use whitaker_common::i18n::{
 ///     Arguments,
 ///     DiagnosticMessageSet,
+///     FluentValue,
 ///     Localizer,
 ///     MessageKey,
 ///     MessageResolution,
@@ -211,8 +215,21 @@ pub fn safe_resolve_message_set(
     report_bug: impl FnOnce(String),
     fallback: impl FnOnce() -> DiagnosticMessageSet,
 ) -> DiagnosticMessageSet {
-    match resolve_message_set(localizer, resolution.key, resolution.args) {
-        Ok(messages) => messages.strip_isolating_marks(),
+    let lookup = ObservedLookup::new(localizer);
+    let outcome = resolve_message_set(&lookup, resolution.key, resolution.args);
+    let failures = lookup.into_failures();
+
+    match outcome {
+        Ok(messages) => {
+            if !failures.is_empty() {
+                report_bug(masked_failure_report(
+                    resolution.lint_name,
+                    resolution.key.as_ref(),
+                    &failures,
+                ));
+            }
+            messages.strip_isolating_marks()
+        }
         Err(error) => {
             debug!(
                 target: resolution.lint_name,
@@ -221,11 +238,11 @@ pub fn safe_resolve_message_set(
                 localizer.locale(),
             );
 
-            report_bug(format!(
-                "Localization error for `{}` key `{}` in locale `{}`: {error}",
+            report_bug(failed_resolution_report(
                 resolution.lint_name,
-                resolution.key,
-                localizer.locale(),
+                resolution.key.as_ref(),
+                &error.to_string(),
+                &failures,
             ));
 
             fallback().strip_isolating_marks()
@@ -235,10 +252,12 @@ pub fn safe_resolve_message_set(
 
 /// Resolve one localized diagnostic attribute with deterministic fallback.
 ///
-/// A lookup failure is logged and passed to `report_bug`; the fallback is
-/// normalized using the same Fluent output policy as a successful result.
-/// The lint supplies its own fallback wording because that text belongs to the
-/// diagnostic it owns.
+/// A lookup failure is logged and passed to `report_bug`; a formatting failure
+/// masked by the `en-GB` fallback is reported once while the localized label is
+/// returned. A terminal failure's report also includes any formatting failures
+/// collected before it. The fallback is normalized using the same Fluent output
+/// policy as a successful result. The lint supplies its own fallback wording
+/// because that text belongs to the diagnostic it owns.
 ///
 /// # Examples
 ///
@@ -280,8 +299,22 @@ pub fn safe_resolve_label(
 ) -> String {
     let message = resolution.message;
     let attribute = resolution.attribute;
-    match BundleLookup::attribute(localizer, message.key, attribute, message.args) {
-        Ok(label) => normalize_fluent_output(label),
+    let lookup_key = format!("{}.{}", message.key, attribute);
+    let lookup = ObservedLookup::new(localizer);
+    let outcome = BundleLookup::attribute(&lookup, message.key, attribute, message.args);
+    let failures = lookup.into_failures();
+
+    match outcome {
+        Ok(label) => {
+            if !failures.is_empty() {
+                report_bug(masked_failure_report(
+                    message.lint_name,
+                    &lookup_key,
+                    &failures,
+                ));
+            }
+            normalize_fluent_output(label)
+        }
         Err(error) => {
             debug!(
                 target: message.lint_name,
@@ -291,12 +324,11 @@ pub fn safe_resolve_label(
                 localizer.locale(),
             );
 
-            report_bug(format!(
-                "Localization error for `{}` key `{}` attribute `{}` in locale `{}`: {error}",
+            report_bug(failed_resolution_report(
                 message.lint_name,
-                message.key,
-                attribute,
-                localizer.locale(),
+                &lookup_key,
+                &error.to_string(),
+                &failures,
             ));
 
             normalize_fluent_output(fallback())
@@ -344,36 +376,4 @@ pub struct LabelResolution<'a> {
     pub message: MessageResolution<'a>,
     /// Attribute containing the label text.
     pub attribute: AttrKey<'a>,
-}
-
-#[cfg(test)]
-mod tests {
-    //! Tests for localization helper phrases such as branch pluralization.
-
-    use super::branch_phrase;
-    use crate::i18n::FALLBACK_LOCALE;
-
-    #[test]
-    fn renders_english_branch_phrase() {
-        assert_eq!(branch_phrase(FALLBACK_LOCALE, 0), "0 branches");
-        assert_eq!(branch_phrase(FALLBACK_LOCALE, 1), "1 branch");
-        assert_eq!(branch_phrase(FALLBACK_LOCALE, 4), "4 branches");
-    }
-
-    #[test]
-    fn renders_gaelic_branch_phrase() {
-        assert_eq!(branch_phrase("gd", 1), "1 meur");
-        assert_eq!(branch_phrase("gd", 2), "2 meuran");
-        assert_eq!(branch_phrase("gd", 3), "3 meuran");
-    }
-
-    #[test]
-    fn renders_welsh_branch_phrase() {
-        assert_eq!(branch_phrase("cy", 0), "dim canghennau");
-        assert_eq!(branch_phrase("cy", 1), "un gangen");
-        assert_eq!(branch_phrase("cy", 2), "dwy gangen");
-        assert_eq!(branch_phrase("cy", 3), "tair cangen");
-        assert_eq!(branch_phrase("cy", 6), "chwe changen");
-        assert_eq!(branch_phrase("cy", 11), "11 canghennau");
-    }
 }

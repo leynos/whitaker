@@ -23,6 +23,7 @@ Feature: Localizer helpers
     When I resolve the diagnostic message set
     Then the fallback primary message contains "Fallback primary"
     And a delayed bug is recorded mentioning "missing-key"
+    And a delayed bug is recorded mentioning "missing for locale"
 
   Scenario: Localization succeeds without falling back
     Given DYLINT_LOCALE is not set
@@ -43,4 +44,5 @@ Feature: Localizer helpers
     And a message key "function_attrs_follow_docs" is requested
     When I resolve the diagnostic message set
     Then the fallback primary message contains "Fallback primary"
-    And a delayed bug is recorded mentioning "function_attrs_follow_docs"
+    And a delayed bug is recorded mentioning "formatting failed"
+    And a delayed bug is recorded mentioning "$subject"

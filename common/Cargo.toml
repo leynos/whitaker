@@ -16,15 +16,19 @@ default = []
 cap-std = { workspace = true }
 fs2 = "0.4"
 camino = { workspace = true }
-fluent-templates = { workspace = true }
+fluent-bundle = { workspace = true }
 glob = "0.3.3"
 log = { workspace = true }
 once_cell = { workspace = true }
 tempfile = "3.14.0"
 thiserror = { workspace = true }
-unic-langid = { workspace = true }
+# `langid!` lives behind this feature; `fluent-templates` used to enable it
+# transitively, but that crate is now only a dev-dependency.
+unic-langid = { workspace = true, features = ["macros"] }
 
 [dev-dependencies]
+# The parity suite keeps an independent static loader as its rendering oracle.
+fluent-templates = { workspace = true }
 # Matches the parser `fluent-templates` 0.15 embeds, so the catalogue parity
 # gates accept exactly the syntax the loader accepts.
 fluent-syntax = "0.12.0"
