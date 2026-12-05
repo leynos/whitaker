@@ -201,13 +201,13 @@ fn lookup_single(
         return Attempt::Absent;
     };
     let bare_pattern = message.value();
-    let pattern = attribute.map_or(bare_pattern, |name| {
+    let maybe_pattern = attribute.map_or(bare_pattern, |name| {
         message
             .attributes()
             .find(|candidate| candidate.id() == name)
             .map(|found| found.value())
     });
-    let Some(pattern) = pattern else {
+    let Some(pattern) = maybe_pattern else {
         return Attempt::Absent;
     };
 
