@@ -2,8 +2,11 @@
 //!
 //! Every field is private and there is no public constructor: an index exists
 //! only as the output of [`AsyncTraitFamilyFacts::build_with`], so its
-//! representation invariants hold by construction. Queries return borrowed
-//! data in ascending key order, never in insertion or hash order.
+//! representation invariants hold by construction. Queries never return data
+//! in insertion or hash order: key-ordered queries borrow in ascending key
+//! order, `dyn_use_sites` yields sites in ascending site order, `anomalies`
+//! orders by enum variant before fields, and `is_dyn_required` and
+//! `impl_counts` return values.
 //!
 //! [`AsyncTraitFamilyFacts::build_with`]: super::AsyncTraitFamilyFacts::build_with
 
