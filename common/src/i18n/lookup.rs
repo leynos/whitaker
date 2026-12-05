@@ -200,18 +200,15 @@ fn lookup_single(
     let Some(message) = bundle.get_message(message_id) else {
         return Attempt::Absent;
     };
-    let pattern = match attribute {
-        Some(name) => match message
+    let bare_pattern = message.value();
+    let pattern = attribute.map_or(bare_pattern, |name| {
+        message
             .attributes()
             .find(|candidate| candidate.id() == name)
-        {
-            Some(found) => found.value(),
-            None => return Attempt::Absent,
-        },
-        None => match message.value() {
-            Some(value) => value,
-            None => return Attempt::Absent,
-        },
+            .map(|found| found.value())
+    });
+    let Some(pattern) = pattern else {
+        return Attempt::Absent;
     };
 
     let mut errors = Vec::new();
