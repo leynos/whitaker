@@ -430,6 +430,15 @@ and its re-use policy.
   instruction was to complete and merge; it is reported alongside the final
   outcome. Disposition: accepted and reported, not waived silently.
   Date/Author: 2026-12-02, implementing agent.
+- Decision D-14 (tolerance re-measured after the rebase): D-13 measured the
+  overage against base `6dfc244e`. Rebasing onto main `c0336f10` changed the
+  comparison to 40 non-plan files and 5,604 net lines, against limits of 40
+  files and 4,500 lines. The file limit is now met exactly; the line limit is
+  exceeded by 1,104. The tolerance's required action is escalation, and the
+  overage is reported to the user alongside the final outcome under the same
+  standing instruction as D-13. It is not waived. This entry records the
+  re-measurement; D-13 keeps the figures it measured. Date/Author: 2026-12-05,
+  implementing agent.
 - Decision D-9: impl-method shapes are out of scope.
   Rationale: `async_trait_signature_markers_present` needs only the trait-side
   `'async_trait` markers for local traits. Impls of foreign `#[async_trait]`
@@ -484,7 +493,7 @@ that preceded the assessment repairs; the hosted `linux-full` and
 `windows-compat` jobs carry the full suite as CI evidence. The focused suite
 (53 tests) passes on the final head, and the supplementary gated run
 `cargo test -p whitaker_lint_core --features dylint-driver --lib` passes with
-77 tests.
+79 tests.
 
 The completeness assessment raised six findings. Each was verified against the
 source before acting:
@@ -1340,8 +1349,8 @@ traversal here; that is 10.1.2.
 
 ### Stage E: documentation (EP-M5)
 
-- Write ADR 0014,
-  `docs/adrs/adr-0014-async-trait-family-index-representation.md`, using the
+- Write ADR 0025,
+  `docs/adrs/adr-0025-async-trait-family-index-representation.md`, using the
   ADR template in `docs/documentation-style-guide.md`. It records D-1, D-2,
   D-3, D-4, and A-DEFINDEX. The rejected options it lists are:
   - `DefPathHash` keys;
@@ -1354,7 +1363,7 @@ traversal here; that is 10.1.2.
   - amend §5.2.3 and §5.2.4 to say where siblings and adapters are now
     derived;
   - amend §6.1 for the new placement;
-  - add §6.1.1 "Implementation decisions (10.1.1)". It links ADR 0014 and
+  - add §6.1.1 "Implementation decisions (10.1.1)". It links ADR 0025 and
     records RI-0 to RI-7, the error rule (D-4), and the suite-level
     naming-policy constraint.
 - In `docs/developers-guide.md`:
@@ -1372,7 +1381,7 @@ traversal here; that is 10.1.2.
     heading and text to `whitaker_lint_core`.
 - In `docs/repository-layout.md:52-56`, add "async-trait family analysis"
   to the list of topics in `common/`.
-- Add ADR 0014 to the ADR list in `docs/contents.md`.
+- Add ADR 0025 to the ADR list in `docs/contents.md`.
 - In `docs/roadmap.md`:
   - mark 10.1.1 `[x]` and correct its module path to
     `whitaker_common::async_trait_hygiene` and
@@ -1450,7 +1459,7 @@ observed locally before the green change, and are never committed failing.
   guide, repository layout, contents, and roadmap updates. Acceptance: all
   documentation gates and standard gates pass, and the roadmap shows 10.1.1 as
   done. Conformance check: reconcile every `Surprises` entry with the design
-  document and ADR 0014 before setting the status to `COMPLETE`.
+  document and ADR 0025 before setting the status to `COMPLETE`.
 
 ## Concrete steps
 
