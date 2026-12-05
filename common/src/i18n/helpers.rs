@@ -161,7 +161,9 @@ pub fn noop_reporter(_message: String) {}
 /// When lookups fail the helper invokes the supplied bug reporter, records the
 /// failure in the lint's debug log, and returns deterministic fallback
 /// messages. A formatting failure that a later locale or attribute masks is
-/// reported once even when the localized text is returned unchanged.
+/// reported once even when the localized text is returned unchanged. When
+/// resolution ultimately fails, the single report includes the terminal error
+/// and every formatting failure collected before it.
 ///
 /// # Examples
 ///
@@ -252,9 +254,10 @@ pub fn safe_resolve_message_set(
 ///
 /// A lookup failure is logged and passed to `report_bug`; a formatting failure
 /// masked by the `en-GB` fallback is reported once while the localized label is
-/// returned. The fallback is normalized using the same Fluent output policy as
-/// a successful result. The lint supplies its own fallback wording because that
-/// text belongs to the diagnostic it owns.
+/// returned. A terminal failure's report also includes any formatting failures
+/// collected before it. The fallback is normalized using the same Fluent output
+/// policy as a successful result. The lint supplies its own fallback wording
+/// because that text belongs to the diagnostic it owns.
 ///
 /// # Examples
 ///

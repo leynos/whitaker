@@ -4,8 +4,11 @@ This ExecPlan is a living document. Keep `Constraints`, `Tolerances`, `Risks`,
 `Progress`, `Surprises & Discoveries`, `Decision Log`, and
 `Outcomes & Retrospective` current as work proceeds.
 
-Status: IN PROGRESS. Milestones M1-M3 are defined; implementation begins from
-the repository baseline at commit `c0336f10a44f6ac9b60f9c107ec1271aa54a55b6`.
+Status: COMPLETE. Milestones M1-M3 are implemented in pull request
+[#717](https://github.com/leynos/whitaker/pull/717). Hosted `linux-full`,
+`coverage-check`, `windows-compat`, Kani/Verus, CodeScene, Gecko and packaging
+checks pass. The repository baseline is
+`c0336f10a44f6ac9b60f9c107ec1271aa54a55b6`.
 
 Issue: [leynos/whitaker#677](https://github.com/leynos/whitaker/issues/677)
 
@@ -180,8 +183,23 @@ each new gate fail for the intended reason.
   The final trybuild `public_api_contract` test was starved behind more than
   200 queued compilations and is deferred to the full test gate, which owns its
   120-minute allowance.
-- [ ] Run the full `make lint` and `make test` gates.
-- [ ] Request CodeRabbit reviews.
+- [x] Run the full commit gates. The first local `make lint` reached the
+  Dylint step and failed because Cargo build scripts compile as the synthetic
+  `build_script_build` crate; the exclusion and reason are now in
+  `dylint.toml`. The hosted `linux-full` gate then passed on the corrected
+  head, and Kani/Verus, CodeScene, Gecko and packaging checks passed.
+- [x] Request a CodeRabbit agent review. It reported one finding: a terminal
+  error discarded formatting failures collected before it. The report now
+  combines both causes, with a fixture regression.
+- [x] Confirm the fix with a second CodeRabbit review: zero findings. The
+  hosted Dylint pass also rejected the nested `lookup_single` matches, which
+  the flattened selection and separate optional binding fixed.
+- [x] Re-run the focused lib tests on the final source: 535 passed, 0 failed,
+  including the combined terminal-and-masked report regression.
+- [x] Confirm the hosted gates: `linux-full` passed in 17m33s,
+  `coverage-check` in 42m22s, and `windows-compat` in 1h36m; Kani/Verus,
+  CodeScene, Gecko and packaging checks also passed.
+- [ ] Complete the assessment, readiness and merge lifecycle.
 
 ## Surprises & discoveries
 
@@ -217,6 +235,14 @@ each new gate fail for the intended reason.
 - 2026-12-04: CodeScene flagged five-argument lookup and registry helpers. The
   lookup now carries a `LookupContext` and `LookupTarget`, and the registry
   carries a `RegistryEntry`, keeping every helper at four arguments or fewer.
+- 2026-12-05: The Dylint `no_std_fs_operations` lint checks Cargo build scripts
+  as the synthetic `build_script_build` crate, so `whitaker_common`'s exemption
+  does not cover `common/build.rs`. Build scripts receive ambient
+  `CARGO_MANIFEST_DIR` and `OUT_DIR` paths from Cargo, so the capability policy
+  cannot apply; the crate name is excluded with that rationale.
+- 2026-12-05: CodeRabbit found that a terminal resolution error discarded
+  formatting failures already observed. The terminal report now includes both
+  causes, and a fixture test pins it.
 
 ## Decision log
 
@@ -286,10 +312,25 @@ Lessons:
 - CodeScene's argument-heavy-function rule pointed at the same helpers the
   workspace lint thresholds would have flagged; grouping them into request
   structs improved the public-facing code shape.
+- The Dylint suite lints Cargo build scripts as the synthetic
+  `build_script_build` crate. Their ambient `CARGO_MANIFEST_DIR` and `OUT_DIR`
+  paths cannot satisfy the capability policy, so the crate name is excluded
+  with that reason rather than contorting the build script.
+- The `bumpy_road_function` and `shadow_reuse` lints rejected the first
+  flattened `lookup_single` shape; selecting the bare value first and naming
+  the optional result separately satisfied both.
 
-Final gate results are recorded in the pull request.
+Hosted `linux-full`, `coverage-check` and `windows-compat` pass on the final
+head, as do Kani/Verus, CodeScene, Gecko and packaging checks. The CodeRabbit
+agent review reported one valid finding, which was fixed and confirmed by a
+second review with zero findings.
 
 ## Revision note
 
 Initial draft, 2026-12-04: created from the issue, the CodeRabbit coding plan,
 and the baseline survey.
+
+Revised 2026-12-05: recorded the build-script lint exemption, the CodeRabbit
+finding and its fix, the final focused and hosted evidence, and the shifted
+size tolerance. The remaining work is the assessment, readiness and merge
+lifecycle.
