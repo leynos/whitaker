@@ -16,7 +16,7 @@ use super::{
     Localizer,
     MessageKey,
     normalize_fluent_output,
-    reporting::{ObservedLookup, masked_failure_report},
+    reporting::{ObservedLookup, failed_resolution_report, masked_failure_report},
     resolve_localizer,
     resolve_message_set,
 };
@@ -214,9 +214,11 @@ pub fn safe_resolve_message_set(
     fallback: impl FnOnce() -> DiagnosticMessageSet,
 ) -> DiagnosticMessageSet {
     let lookup = ObservedLookup::new(localizer);
-    match resolve_message_set(&lookup, resolution.key, resolution.args) {
+    let outcome = resolve_message_set(&lookup, resolution.key, resolution.args);
+    let failures = lookup.into_failures();
+
+    match outcome {
         Ok(messages) => {
-            let failures = lookup.into_failures();
             if !failures.is_empty() {
                 report_bug(masked_failure_report(
                     resolution.lint_name,
@@ -234,11 +236,11 @@ pub fn safe_resolve_message_set(
                 localizer.locale(),
             );
 
-            report_bug(format!(
-                "Localization error for `{}` key `{}` in locale `{}`: {error}",
+            report_bug(failed_resolution_report(
                 resolution.lint_name,
-                resolution.key,
-                localizer.locale(),
+                resolution.key.as_ref(),
+                &error.to_string(),
+                &failures,
             ));
 
             fallback().strip_isolating_marks()
@@ -294,14 +296,17 @@ pub fn safe_resolve_label(
 ) -> String {
     let message = resolution.message;
     let attribute = resolution.attribute;
+    let lookup_key = format!("{}.{}", message.key, attribute);
     let lookup = ObservedLookup::new(localizer);
-    match BundleLookup::attribute(&lookup, message.key, attribute, message.args) {
+    let outcome = BundleLookup::attribute(&lookup, message.key, attribute, message.args);
+    let failures = lookup.into_failures();
+
+    match outcome {
         Ok(label) => {
-            let failures = lookup.into_failures();
             if !failures.is_empty() {
                 report_bug(masked_failure_report(
                     message.lint_name,
-                    &format!("{}.{}", message.key, attribute),
+                    &lookup_key,
                     &failures,
                 ));
             }
@@ -316,12 +321,11 @@ pub fn safe_resolve_label(
                 localizer.locale(),
             );
 
-            report_bug(format!(
-                "Localization error for `{}` key `{}` attribute `{}` in locale `{}`: {error}",
+            report_bug(failed_resolution_report(
                 message.lint_name,
-                message.key,
-                attribute,
-                localizer.locale(),
+                &lookup_key,
+                &error.to_string(),
+                &failures,
             ));
 
             normalize_fluent_output(fallback())

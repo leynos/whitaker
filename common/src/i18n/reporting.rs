@@ -99,6 +99,27 @@ pub(crate) fn masked_failure_report(
     )
 }
 
+/// Render one report for a failed resolution, keeping masked failures.
+///
+/// A lookup can format the primary message with errors, then fail on a later
+/// attribute. Reporting only the terminal error would hide the formatting
+/// failure the collector already saw, so both causes travel together.
+pub(crate) fn failed_resolution_report(
+    lint_name: &str,
+    key: &str,
+    terminal: &str,
+    failures: &[ReportedFailure],
+) -> String {
+    let mut report = format!("Localization error for `{lint_name}` key `{key}`: {terminal}");
+
+    if !failures.is_empty() {
+        report.push_str("; ");
+        report.push_str(&masked_failure_report(lint_name, key, failures));
+    }
+
+    report
+}
+
 /// Return the distinct failed locales, sorted and quoted for a report.
 fn distinct_locales(failures: &[ReportedFailure]) -> String {
     let locales: BTreeSet<&str> = failures.iter().map(|event| event.locale.as_str()).collect();

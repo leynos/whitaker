@@ -317,3 +317,50 @@ fn safe_message_set_reports_one_masked_failure() {
         "the report should name the failed variable: {report}"
     );
 }
+
+#[test]
+fn safe_message_set_reports_masked_failure_beside_terminal_error() {
+    let localizer = fixture_localizer("cy", &[("cy", CY_BROKEN), ("en-GB", EN_CLEAN)]);
+    let args = callsite_arguments();
+    let emitter = RecordingEmitter::default();
+    let fallback = DiagnosticMessageSet::new(
+        String::from("Fallback primary"),
+        String::from("Fallback note"),
+        String::from("Fallback help"),
+    );
+
+    let messages = safe_resolve_message_set(
+        &localizer,
+        MessageResolution {
+            lint_name: "probe-lint",
+            key: MessageKey::new("probe"),
+            args: &args,
+        },
+        |message| emitter.record(message),
+        || fallback.clone(),
+    );
+
+    assert_eq!(
+        messages.primary(),
+        "Fallback primary",
+        "the missing note should select the caller's fallback"
+    );
+
+    let reports = emitter.recorded_messages();
+    assert_eq!(
+        reports.len(),
+        1,
+        "the terminal error and the masked failure share one report"
+    );
+    let report = reports
+        .first()
+        .expect("the failed resolution should be reported");
+    assert!(
+        report.contains("missing for locale"),
+        "the report should retain the terminal error: {report}"
+    );
+    assert!(
+        report.contains("Unknown variable: $callsite"),
+        "the report should retain the earlier masked failure: {report}"
+    );
+}
