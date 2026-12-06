@@ -1995,9 +1995,16 @@ make test-doc       # Run the workspace doctests, which `make test` does not
 make check-fmt      # Verify Rust, Markdown, and Python formatting
 make fmt            # Apply Rust, Markdown, and Python formatting
 make test-root-lib  # Run the whitaker root library's unit tests
+make test-lint-core-gated  # Run the `dylint-driver`-gated lint-core tests
 make test-nextest-filter  # Run the nextest override regression guard
 make test-nextest-slow-scope  # Assert the real Nextest default/ci selections
 ```
+
+`make test` runs `whitaker_lint_core` without `dylint-driver`, because that
+feature links compiler-private crates. `make test-lint-core-gated` runs the
+crate's gated unit tests instead, which is where the compiler-bound helpers
+such as `LocalItemKey` are exercised. Run it after changing anything under
+`crates/whitaker_lint_core` that is gated on the feature.
 
 `make test-nextest-slow-scope` runs `cargo nextest list` against the `default`
 profile for `whitaker-installer` and `whitaker`, and against the `ci` profile
@@ -2977,10 +2984,21 @@ make verus-clone-detector  # Run clone-detector Verus proofs only
 make verus-node-origin     # Run the node-origin provenance proof only
 make verus-string-literals # Run the string-literal Verus proof only
 make verus-paragraph       # Run the paragraph I/O Verus proof only
+make verus-async-trait     # Run the async-trait proofs and the kernel mirror
 make kani                  # Run all Kani harness groups
 make kani-clone-detector   # Run clone-detector Kani harnesses only
 make kani-string-literals  # Run string-literal Kani harnesses only
 ```
+
+`make verus-async-trait` runs the mirror tripwire before the three async-trait
+proof files. The tripwire records its digest in
+`verus/async_trait_family_closure.rs` on the `// production-kernel-sha256:`
+line and hashes the kernel text between the `// verus-mirror: begin` and
+`// verus-mirror: end` markers in `common/src/async_trait_hygiene/closure.rs`.
+After changing that kernel, re-read the model, update the recorded digest with
+the value the script prints, and commit both together; changing only one side
+fails the check, and a PR that runs `make verus` alone does not run the
+tripwire, which is why `ci.yml` calls it directly.
 
 `make verus` and `make kani` each cover both proof groups; the narrower targets
 exist so a change to one sidecar can be proved without paying for the other.
@@ -3030,20 +3048,28 @@ fails a contract instead of silently skipping a suite. `make -n test` itself is
 not used: it evaluates the recipe's `$(shell)` expansions and is too slow for a
 contract.
 
-`make verus` currently runs the three decomposition-advice proofs (the cosine
-threshold, the positional vector algebra, and the sparse-map refinement bridge)
-and the clone-detector sidecars for `LshConfig::new`, `CandidatePair::new`, and
-AST feature-count accumulation, and the paragraph I/O algebra.
-`make verus-paragraph` runs `verus/paragraph_io_summary.rs`, which declares the
-`paragraph_io_model`, `paragraph_io_compose`, `paragraph_io_fold`,
-`paragraph_io_scoping`, and `paragraph_io_witnesses` modules; Verus verifies
-the whole module crate from that root file. `make kani` runs the provable
-decomposition harness and the clone-detector and string-literal harness groups
-in one pass. Three label-propagation harnesses are excluded from that default
-because they cannot reach a verdict: CBMC spends the entire budget in the
-propagation loop's `Vec` and iterator model without discharging the assertions.
-They remain runnable by name, and the design document and roadmap item 6.4.6
-record the open modelling work.
+`make verus` runs every proof group: the three decomposition-advice proofs (the
+cosine threshold, the positional vector algebra, and the sparse-map refinement
+bridge), the four clone-detector sidecars (`LshConfig::new`,
+`CandidatePair::new`, AST feature-count accumulation, and the Type-3 cosine
+refinement in `verus/clone_detector_type3_cosine.rs`), the CLI dispatch and
+`whitaker check` argument proofs, the node-origin provenance proof, the
+string-literal proof, the paragraph I/O algebra, and the three async-trait
+proofs (`verus/async_trait_family_closure.rs`,
+`verus/async_trait_family_closure_witness.rs`, and
+`verus/async_trait_family_restrict.rs`). `make verus-paragraph` runs
+`verus/paragraph_io_summary.rs`, which declares the `paragraph_io_model`,
+`paragraph_io_compose`, `paragraph_io_fold`, `paragraph_io_scoping`, and
+`paragraph_io_witnesses` modules; Verus verifies the whole module crate from
+that root file. `make verus-async-trait` runs those three proofs plus the
+kernel mirror tripwire, which `make verus` does not run; the list matches the
+`all` group in `scripts/run-verus.sh` and the Makefile targets. `make kani`
+runs the provable decomposition harness and the clone-detector and
+string-literal harness groups in one pass. Three label-propagation harnesses
+are excluded from that default because they cannot reach a verdict: CBMC spends
+the entire budget in the propagation loop's `Vec` and iterator model without
+discharging the assertions. They remain runnable by name, and the design
+document and roadmap item 6.4.6 record the open modelling work.
 
 ### Spelling gate
 
@@ -3097,6 +3123,21 @@ those routes add trusted assumptions rather than proving the production
 implementation itself. The repository therefore keeps the Verus proof honest:
 it mirrors the real branch order and `checked_mul` overflow behaviour, while
 Kani calls the actual constructor and checks its runtime behaviour directly.
+
+The async-trait family proofs follow the same discipline. The closure kernel in
+`common/src/async_trait_hygiene/closure.rs` is modelled by
+`verus/async_trait_family_closure.rs`, which proves that the worklist returns
+the least closed superset of the dyn-used traits for every finite graph, and by
+`verus/async_trait_family_closure_witness.rs`, which supplies the concrete
+witness and refutes two seeded faults. `verus/async_trait_family_restrict.rs`
+proves that keeping only local nodes loses nothing for local nodes, and its
+counterexample shows the no-foreign-to-local-edge premise is necessary. Because
+the workspace denies `indexing_slicing`, the kernel reads through `.get()` and
+can never be textually identical to the model, so
+`scripts/check-verus-async-trait-mirror.sh` fingerprints the kernel between its
+`verus-mirror` markers and fails when it changes without the recorded digest
+being revisited. An exhaustive small-scope test and a property test compare the
+real kernel with an independent fixpoint oracle.
 
 For the current clone-detector constructors, the split is:
 
@@ -4572,25 +4613,25 @@ The following table lists the reusable policy symbols exported from
 The policy layer has no dependency on `rustc_span` and can be unit-tested with
 any `Clone + PartialEq` span type (e.g., `miette::SourceSpan`).
 
-### Adapter layer — `whitaker` (feature `dylint-driver`)
+### Adapter layer — `whitaker_lint_core` (feature `dylint-driver`)
 
-`whitaker::hir` provides a thin adapter over `rustc_span::Span`:
+`whitaker_lint_core::hir` provides a thin adapter over `rustc_span::Span`:
 
-The following table lists the `whitaker::hir` adapter functions that bridge from
-`rustc_span::Span` into the shared recovery policy.
+The following table lists the `whitaker_lint_core::hir` adapter functions that
+bridge from `rustc_span::Span` into the shared recovery policy.
 
 | Symbol                                                             | Description                                                                                                                                                   |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `span_recovery_frames(span: Span) -> Vec<SpanRecoveryFrame<Span>>` | Walks `source_callsite()` from `span`, building an ordered frame list. Stops on dummy spans, non-expansion frames, or when the walk makes no progress.        |
 | `recover_user_editable_hir_span(span: Span) -> Option<Span>`       | Calls `span_recovery_frames` then delegates to `recover_user_editable_span`, returning the inner value of `Direct` or `Recovered`, or `None` for `MacroOnly`. |
 
-Both functions are re-exported from `whitaker` under
+Both functions are re-exported from `whitaker_lint_core` under
 `#[cfg(feature = "dylint-driver")]`.
 
 ### Consuming the helpers in a lint
 
 ```rust
-use whitaker::recover_user_editable_hir_span;
+use whitaker_lint_core::recover_user_editable_hir_span;
 
 // Recover a user-editable span for an attribute.
 let user_span: Option<Span> = recover_user_editable_hir_span(attr.span);
@@ -4642,6 +4683,77 @@ Unit coverage for both rules lives in
 `crates/function_attrs_follow_docs/src/tests/order_detection.rs`
 (`parsed_attribute_span_recovers_whitelisted_kinds` and
 `attribute_within_item_span_boundaries`).
+
+## Shared async-trait hygiene helpers
+
+The async-trait architecture hygiene lints all query one shared analysis of
+async interface families, split across the same two layers as the span-recovery
+helpers. ADR 0025 records the representation decisions.
+
+### Async-trait model layer — `whitaker_common::async_trait_hygiene`
+
+The model is generic over its key type `K` and site type `S`, so unit tests use
+plain integers while lint crates use compiler types. It reads no compiler
+state: an extractor supplies facts and the model derives everything else.
+
+The following table lists the model symbols that lint crates consume.
+
+| Symbol                                                                                                                                                                                                                               | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AsyncTraitFamilyFacts<K, S>`                                                                                                                                                                                                        | The fact set a caller fills in. Command methods are `add_trait`, `add_dyn_use`, `add_supertrait`, `add_boxed_future_alias`, `add_method_shape`, and `add_impl`.                                                                                                                                                                                                                                                                                                                                                         |
+| `AsyncTraitFamilyIndex<K, S>`                                                                                                                                                                                                        | The sealed index. Key-ordered queries return borrowed data: `traits`, `dyn_uses`, `supertraits_of`, `dyn_required`, `boxed_future_aliases`, `boxed_future_alias`, `methods_of`, `supertrait_owners`, `impls`, `impl_info`, `impls_of`, `native_sibling_of`, `native_of`, and `adapters_of`. `dyn_use_sites` returns sites in ascending site order; `anomalies` orders by enum variant before fields; `policy` is the borrowed policy. `is_dyn_required` returns `bool` and `impl_counts` returns `ImplCounts` by value. |
+| `FamilyNamingPolicy`                                                                                                                                                                                                                 | The suite-level naming policy: the native-sibling prefix and whether siblings may cross modules.                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `FamilyIndexError<K>`                                                                                                                                                                                                                | A caller defect: a duplicate key, a key recorded under two item kinds, or a reference to an unrecorded key.                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `TraitInfo`, `ImplInfo`, `AsyncMethodShape`, `BoxedFutureAliasInfo`, `MethodKey`, `MethodDispatch`, `ReturnShape`, `AliasRef`, `SelfTyKind`, `SendBound`, `LifetimeBound`, `ImplCounts`, `SiblingMatch`, `FamilyAnomaly`, `FactKind` | The fact and result value types. Structs have private fields, constructors, and accessors.                                                                                                                                                                                                                                                                                                                                                                                                                              |
+
+### Async-trait adapter layer — `whitaker_lint_core` (feature `dylint-driver`)
+
+`whitaker_lint_core::async_trait_hygiene` supplies the compiler-bound
+instantiation and nothing else. It does not traverse HIR; item spans come from
+`tcx.def_span`.
+
+| Symbol                     | Description                                                                                                                          |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `LocalItemKey`             | A `#[derive(Ord)]` newtype over `rustc_span::def_id::DefIndex`, with `from_local_def_id`, `local_def_id`, `def_id`, and `def_index`. |
+| `HirAsyncTraitFamilyFacts` | `AsyncTraitFamilyFacts<LocalItemKey, Span>`.                                                                                         |
+| `HirAsyncTraitFamilyIndex` | `AsyncTraitFamilyIndex<LocalItemKey, Span>`.                                                                                         |
+
+`DefId` and `LocalDefId` deliberately do not implement `Ord`, so keys wrap the
+index rather than the id.
+
+### Re-use policy
+
+Build the index at most once per crate per lint pass, then query it. It is
+never mutated after construction and never persists beyond the pass.
+
+- New derived fields belong inside `AsyncTraitFamilyFacts::build_with`, so the
+  representation invariants keep holding by construction.
+- A new fact needs validation for its references, a defect case in
+  `common/src/async_trait_hygiene/tests/build_cases.rs`, and a read-back check
+  in `build_readback.rs`.
+- A lint that receives `Err` must treat it as a Whitaker defect: log it at debug
+  level, emit no diagnostics, and never panic.
+- The naming policy is suite-level. A per-lint configuration table may filter
+  results but must not change the policy.
+
+### Consuming the index in a lint
+
+```rust
+use whitaker_lint_core::{HirAsyncTraitFamilyFacts, LocalItemKey};
+
+let mut facts = HirAsyncTraitFamilyFacts::new();
+// Populate from HIR in roadmap item 10.1.2.
+let index = match facts.build() {
+    Ok(index) => index,
+    Err(error) => {
+        log::debug!("family index build failed: {error}");
+        return;
+    }
+};
+if index.is_dyn_required(&key) {
+    // Report the finding.
+}
+```
 
 ## Writing an early pass
 

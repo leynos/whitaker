@@ -9,12 +9,16 @@ extern crate rustc_data_structures;
 #[cfg(all(feature = "dylint-driver", not(test)))]
 extern crate rustc_driver;
 
+#[cfg(feature = "dylint-driver")]
+pub mod async_trait_hygiene;
 pub mod config;
 #[cfg(feature = "dylint-driver")]
 pub mod hir;
 pub mod lints;
 pub mod testing;
 
+#[cfg(feature = "dylint-driver")]
+pub use async_trait_hygiene::{HirAsyncTraitFamilyFacts, HirAsyncTraitFamilyIndex, LocalItemKey};
 pub use config::{ModuleMaxLinesConfig, SharedConfig};
 #[cfg(feature = "dylint-driver")]
 pub use hir::{
