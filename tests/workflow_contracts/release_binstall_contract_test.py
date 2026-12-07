@@ -205,8 +205,7 @@ _GOOD: typ.Final = {
             id="a-conditional-install",
         ),
         pytest.param(
-            _GOOD
-            | {"steps": [{"run": "echo no binstall"}, _GOOD["steps"][1]]},
+            _GOOD | {"steps": [{"run": "echo no binstall"}, _GOOD["steps"][1]]},
             "no step installs",
             id="an-unpinned-binstall",
         ),
