@@ -74,10 +74,7 @@ jobs:
         shell: bash
     steps:
       - name: Install cargo-binstall
-        uses: taiki-e/install-action@18b1216eba7f8039b0f8d131d5473787f0edce68  # v2.85.3
-        with:
-          tool: cargo-binstall@1.16.6
-          fallback: none
+        uses: leynos/shared-actions/.github/actions/install-binstall@0724d40faefa28df83bb1228408b744d910ffe0a
 
       # binstall looks the release up through api.github.com. Anonymous calls
       # from a shared runner are rate limited (403), and binstall then waits
@@ -174,10 +171,7 @@ jobs:
           persist-credentials: false
 
       - name: Install cargo-binstall
-        uses: taiki-e/install-action@18b1216eba7f8039b0f8d131d5473787f0edce68  # v2.85.3
-        with:
-          tool: cargo-binstall@1.16.6
-          fallback: none
+        uses: leynos/shared-actions/.github/actions/install-binstall@0724d40faefa28df83bb1228408b744d910ffe0a
 
       # A version-bump pull request names a release that does not exist yet;
       # there is nothing to install, so say so and skip rather than fail.
