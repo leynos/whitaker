@@ -28,14 +28,10 @@ BINSTALL_COMMAND: typ.Final[str] = (
 #: The step that proves the extracted binary runs, not merely that it exists.
 VERSION_COMMAND: typ.Final[str] = "whitaker-installer --version"
 
-#: The exact cargo-binstall release the job installs, so a new binstall
-#: cannot change what the check means without a reviewed edit here.
-BINSTALL_TOOL: typ.Final[str] = "cargo-binstall@1.16.6"
-
-#: The reviewed, SHA-pinned action that installs binstall. An unrelated action
-#: naming the same tool would satisfy a check on the tool alone.
+#: The shared, SHA-pinned action that installs a checksum-verified binstall.
 BINSTALL_ACTION: typ.Final[str] = (
-    "taiki-e/install-action@18b1216eba7f8039b0f8d131d5473787f0edce68"
+    "leynos/shared-actions/.github/actions/install-binstall"
+    "@0724d40faefa28df83bb1228408b744d910ffe0a"
 )
 
 #: The job's condition: after a successful publish, and not after a cancel.
@@ -61,24 +57,11 @@ def _header_violations(job: dict[str, typ.Any]) -> list[str]:
     return violations
 
 
-def _is_pinned_installer(step: dict[str, typ.Any]) -> bool:
-    """Report whether a step uses the pinned action with the fallback disabled."""
-    return (
-        step.get("uses") == BINSTALL_ACTION
-        and (step.get("with") or {}).get("fallback") == "none"
-    )
-
-
 def _tool_violations(steps: list[dict[str, typ.Any]]) -> list[str]:
     """Return why no step installs binstall with the pinned action."""
-    installers = [
-        step for step in steps if (step.get("with") or {}).get("tool") == BINSTALL_TOOL
-    ]
-    if installers and all(_is_pinned_installer(step) for step in installers):
+    if any(step.get("uses") == BINSTALL_ACTION for step in steps):
         return []
-    return [
-        f"no step installs {BINSTALL_TOOL} with the pinned action and fallback none"
-    ]
+    return ["no step installs cargo-binstall with the pinned action"]
 
 
 def _command_violations(steps: list[dict[str, typ.Any]], command: str) -> list[str]:
@@ -114,8 +97,7 @@ def binstall_violations(job: dict[str, typ.Any]) -> list[str]:
     Examples
     --------
     >>> binstall_violations({"needs": "publish", "if": VERIFY_CONDITION,
-    ...     "steps": [{"uses": BINSTALL_ACTION,
-    ...                "with": {"tool": BINSTALL_TOOL, "fallback": "none"}},
+    ...     "steps": [{"uses": BINSTALL_ACTION},
     ...               {"run": BINSTALL_COMMAND},
     ...               {"run": VERSION_COMMAND}]})
     []
@@ -185,10 +167,7 @@ _GOOD: typ.Final = {
     "needs": "publish",
     "if": VERIFY_CONDITION,
     "steps": [
-        {
-            "uses": BINSTALL_ACTION,
-            "with": {"tool": BINSTALL_TOOL, "fallback": "none"},
-        },
+        {"uses": BINSTALL_ACTION},
         {"run": BINSTALL_COMMAND},
         {"run": VERSION_COMMAND},
     ],
@@ -226,8 +205,7 @@ _GOOD: typ.Final = {
             id="a-conditional-install",
         ),
         pytest.param(
-            _GOOD
-            | {"steps": [{"with": {"tool": "cargo-binstall"}}, _GOOD["steps"][1]]},
+            _GOOD | {"steps": [{"run": "echo no binstall"}, _GOOD["steps"][1]]},
             "no step installs",
             id="an-unpinned-binstall",
         ),
@@ -241,18 +219,6 @@ _GOOD: typ.Final = {
             },
             "pinned action",
             id="an-unrelated-action",
-        ),
-        pytest.param(
-            _GOOD
-            | {
-                "steps": [
-                    _GOOD["steps"][0]
-                    | {"with": {"tool": BINSTALL_TOOL, "fallback": "cargo-install"}},
-                    _GOOD["steps"][1],
-                ]
-            },
-            "fallback none",
-            id="a-fallback-left-enabled",
         ),
         pytest.param(
             _GOOD | {"needs": "build-installer"},

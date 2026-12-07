@@ -561,10 +561,7 @@ jobs:
       # step below have a single, unconditional path instead of a
       # compiler fallback that would never have been the intended route.
       - name: Install cargo-binstall
-        uses: taiki-e/install-action@18b1216eba7f8039b0f8d131d5473787f0edce68  # v2.85.3
-        with:
-          tool: cargo-binstall@1.16.6
-          fallback: none
+        uses: leynos/shared-actions/.github/actions/install-binstall@0724d40faefa28df83bb1228408b744d910ffe0a
 
       - name: Cache Whitaker installer
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
