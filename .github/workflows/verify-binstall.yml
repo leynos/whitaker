@@ -74,7 +74,7 @@ jobs:
         shell: bash
     steps:
       - name: Install cargo-binstall
-        uses: leynos/shared-actions/.github/actions/install-binstall@0724d40faefa28df83bb1228408b744d910ffe0a
+        uses: leynos/shared-actions/.github/actions/install-binstall@c325c8135eea3c3386b869c062cc8fb91381b4ef
 
       # binstall looks the release up through api.github.com. Anonymous calls
       # from a shared runner are rate limited (403), and binstall then waits
@@ -171,7 +171,7 @@ jobs:
           persist-credentials: false
 
       - name: Install cargo-binstall
-        uses: leynos/shared-actions/.github/actions/install-binstall@0724d40faefa28df83bb1228408b744d910ffe0a
+        uses: leynos/shared-actions/.github/actions/install-binstall@c325c8135eea3c3386b869c062cc8fb91381b4ef
 
       # A version-bump pull request names a release that does not exist yet;
       # there is nothing to install, so say so and skip rather than fail.
