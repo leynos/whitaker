@@ -1,0 +1,54 @@
+[package]
+name = "brain_type"
+version = "0.3.0"
+edition = "2024"
+publish = false
+description = "Dylint lint reporting types that have accreted too much behaviour"
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+dylint-driver = [
+    "dep:dylint_linting",
+    "dep:log",
+    "dep:rustc_hir",
+    "dep:rustc_lint",
+    "dep:rustc_middle",
+    "dep:rustc_span",
+    "whitaker_lint_core/dylint-driver",
+]
+constituent = ["dylint-driver", "dylint_linting/constituent"]
+
+[dependencies]
+whitaker-common = { workspace = true }
+whitaker_lint_core = { workspace = true }
+serde = { workspace = true }
+dylint_linting = { workspace = true, optional = true }
+log = { workspace = true, optional = true }
+rustc_hir = { workspace = true, optional = true }
+rustc_lint = { workspace = true, optional = true }
+rustc_middle = { workspace = true, optional = true }
+rustc_span = { workspace = true, optional = true }
+
+[dev-dependencies]
+camino = { workspace = true }
+dylint_testing = { workspace = true }
+googletest = { workspace = true }
+pretty_assertions = { workspace = true }
+proptest = { workspace = true }
+rstest = { workspace = true }
+rstest-bdd = { workspace = true }
+rstest-bdd-macros = { workspace = true }
+serial_test = { workspace = true }
+tempfile = { workspace = true }
+toml = { workspace = true }
+whitaker_test_macros = { workspace = true }
+
+[lints]
+workspace = true

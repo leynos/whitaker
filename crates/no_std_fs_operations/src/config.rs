@@ -3,12 +3,12 @@
 
 use std::{collections::HashSet, fmt};
 
+use log::warn;
 use serde::{
     Deserialize,
     de::{IgnoredAny, MapAccess, Visitor},
 };
-
-use crate::exclusion::PathExclusions;
+use whitaker_lint_core::path_exclusion::{PathExclusions, bounded_entry};
 
 /// Lint name used for `dylint.toml` lookups, diagnostic codes, and log targets.
 pub(crate) const LINT_NAME: &str = "no_std_fs_operations";
@@ -249,9 +249,20 @@ impl NoStdFsConfig {
     }
 
     /// Build the module-path exclusion set from `excluded_paths`.
+    ///
+    /// Malformed entries are surfaced here so a silently ignored typo (for
+    /// example `my_app::`) is discoverable in the logs.
     #[must_use]
     pub(crate) fn path_exclusions(&self) -> PathExclusions {
-        PathExclusions::new(&self.excluded_paths)
+        let build = PathExclusions::build(&self.excluded_paths);
+        for entry in &build.rejected {
+            warn!(
+                target: LINT_NAME,
+                "ignoring malformed `excluded_paths` entry {}",
+                bounded_entry(entry)
+            );
+        }
+        build.exclusions
     }
 }
 

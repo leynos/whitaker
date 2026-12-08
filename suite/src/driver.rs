@@ -1,6 +1,7 @@
 //! Combined lint wiring for the suite cdylib.
 
 // Import constituent lint pass types required by `late_lint_methods!`.
+use brain_type::BrainType;
 use bumpy_road_function::BumpyRoadFunction;
 use conditional_max_n_branches::ConditionalMaxNBranches;
 use dylint_linting::dylint_library;
@@ -82,7 +83,7 @@ rustc_lint::late_lint_methods!(
 /// # use whitaker_suite::register_suite_lints;
 /// let mut store = LintStore::new();
 /// register_suite_lints(&mut store, &ExperimentalSelection::none());
-/// assert_eq!(store.get_lints().len(), 13);
+/// assert_eq!(store.get_lints().len(), 14);
 /// assert_eq!(store.late_passes.len(), 1);
 /// assert_eq!(store.pre_expansion_passes.len(), 0);
 /// ```
@@ -125,6 +126,7 @@ pub fn experimental_passes() -> Vec<ExperimentalPass> {
         pre_expansion_pass::<MissingDocsInTestFunctions>("missing_docs_in_test_functions"),
         late_pass::<MacroAwareCognitiveComplexity>("macro_aware_cognitive_complexity"),
         late_pass::<RstestHelperShouldBeFixture>("rstest_helper_should_be_fixture"),
+        late_pass::<BrainType>("brain_type"),
     ]
 }
 

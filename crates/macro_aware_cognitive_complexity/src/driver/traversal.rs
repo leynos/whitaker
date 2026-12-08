@@ -13,19 +13,16 @@
 
 use rustc_hir::{
     Arm,
-    Block,
     Body,
     Closure,
     ClosureKind,
-    CoroutineDesugaring,
-    CoroutineKind,
     Expr,
     ExprKind,
     intravisit::{self, Visitor},
 };
 use rustc_lint::LateContext;
 use rustc_span::{Span, sym};
-use whitaker_lint_core::hir::node_origin::node_origin;
+use whitaker_lint_core::hir::{async_fn_body, node_origin::node_origin};
 
 use crate::policy::{ChargeLedger, Claim, Event, Observed};
 
@@ -75,34 +72,6 @@ pub(super) fn collect_events<'tcx>(cx: &LateContext<'tcx>, root: &'tcx Expr<'tcx
     };
     visitor.visit_expr(root);
     visitor.events
-}
-
-/// Unwrap the authored block of an `async fn` body.
-///
-/// This mirrors pinned Clippy's `get_async_fn_body`; the shape must be
-/// rechecked whenever the rustc pin changes.
-fn async_fn_body<'tcx>(cx: &LateContext<'tcx>, body: &'tcx Body<'tcx>) -> Option<&'tcx Expr<'tcx>> {
-    if let ExprKind::Closure(&Closure {
-        body: coroutine_body,
-        kind: ClosureKind::Coroutine(CoroutineKind::Desugared(CoroutineDesugaring::Async, _)),
-        ..
-    }) = body.value.kind
-        && let ExprKind::Block(
-            Block {
-                expr:
-                    Some(Expr {
-                        kind: ExprKind::DropTemps(inner),
-                        ..
-                    }),
-                ..
-            },
-            _,
-        ) = cx.tcx.hir_body(coroutine_body).value.kind
-    {
-        Some(inner)
-    } else {
-        None
-    }
 }
 
 /// What the walker does after recording an expression.

@@ -13,12 +13,12 @@ use rustc_ast::{
 };
 use rustc_span::Span;
 use whitaker_common::SimplePath;
+use whitaker_lint_core::path_exclusion::PathExclusions;
 
 use super::{
     literal::{join_format_string, outermost_macro_name, plain_join_literal},
     shadow::is_format_macro_name,
 };
-use crate::exclusion::PathExclusions;
 
 /// Positive safe-span set consumed by the expression checks.
 #[derive(Default)]

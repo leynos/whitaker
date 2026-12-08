@@ -269,10 +269,17 @@ fn scenario_registers_late_experimental_lint(world: RegistrationWorld) { let _ =
 )]
 fn scenario_registers_rstest_helper_lint(world: RegistrationWorld) { let _ = world; }
 
-/// Enabling every experimental lint registers every experimental pass.
+/// Opting in to the `brain_type` lint registers its late pass.
 #[scenario(
     path = "tests/features/suite_registration_late_experimental.feature",
     index = 2
+)]
+fn scenario_registers_brain_type_lint(world: RegistrationWorld) { let _ = world; }
+
+/// Enabling every experimental lint registers every experimental pass.
+#[scenario(
+    path = "tests/features/suite_registration_late_experimental.feature",
+    index = 3
 )]
 fn scenario_registers_every_experimental_lint(world: RegistrationWorld) { let _ = world; }
 

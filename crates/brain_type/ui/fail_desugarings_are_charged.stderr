@@ -1,0 +1,16 @@
+warning: `Desugared` has WMC=12, LCOM4=2, foreign reach=5, and a brain method `run` (CC=11, LOC=26).
+  --> $DIR/fail_desugarings_are_charged.rs:16:12
+   |
+LL | pub struct Desugared {
+   |            ^^^^^^^^^
+   |
+note: WMC measures total cognitive complexity across all methods. Brain methods are methods with high complexity and size. LCOM4 >= 2 indicates the type has multiple unrelated responsibilities. Foreign reach of 5 indicates coupling to external modules.
+  --> $DIR/fail_desugarings_are_charged.rs:16:12
+   |
+LL | pub struct Desugared {
+   |            ^^^^^^^^^
+   = help: Consider extracting or simplifying brain methods, splitting unrelated responsibilities into separate types, reducing coupling to external modules.
+   = note: `#[warn(brain_type)]` on by default
+
+warning: 1 warning emitted
+

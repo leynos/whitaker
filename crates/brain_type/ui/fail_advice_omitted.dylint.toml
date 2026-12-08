@@ -1,0 +1,9 @@
+[brain_type]
+wmc_warn = 10
+wmc_deny = 40
+lcom4_warn = 1
+lcom4_deny = 3
+brain_method_deny_count = 5
+brain_method_min_cc = 4
+brain_method_min_lines = 6
+max_methods_for_advice = 3

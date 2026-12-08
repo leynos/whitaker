@@ -11,8 +11,6 @@ mod config;
 mod diagnostics;
 #[cfg(feature = "dylint-driver")]
 mod driver;
-#[cfg(feature = "dylint-driver")]
-mod exclusion;
 
 #[cfg(feature = "dylint-driver")]
 pub use driver::{STRING_CONTINUATION_STYLE, StringContinuationStyle};

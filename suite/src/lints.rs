@@ -44,7 +44,7 @@ impl LintDescriptor {
     ///     .iter()
     ///     .filter(|lint| lint.is_experimental())
     ///     .count();
-    /// assert_eq!(experimental, 4);
+    /// assert_eq!(experimental, 5);
     /// ```
     #[must_use]
     pub fn is_experimental(&self) -> bool {
@@ -115,6 +115,11 @@ pub const SUITE_LINTS: &[LintDescriptor] = &[
         pass: PassKind::Late,
     },
     LintDescriptor {
+        name: "brain_type",
+        crate_name: "brain_type",
+        pass: PassKind::Late,
+    },
+    LintDescriptor {
         name: "missing_docs_in_test_functions",
         crate_name: "missing_docs_in_test_functions",
         pass: PassKind::PreExpansion,
@@ -139,6 +144,7 @@ pub const SUITE_LINT_DECLS: &[&Lint] = &[
     string_continuation_style::STRING_CONTINUATION_STYLE,
     macro_aware_cognitive_complexity::MACRO_AWARE_COGNITIVE_COMPLEXITY,
     rstest_helper_should_be_fixture::RSTEST_HELPER_SHOULD_BE_FIXTURE,
+    brain_type::BRAIN_TYPE,
     missing_docs_in_test_functions::MISSING_DOCS_IN_TEST_FUNCTIONS,
 ];
 
@@ -162,6 +168,7 @@ pub const SUITE_LINT_DECLS: &[&Lint] = &[
 ///     // Experimental lints are always declared; opt-in decides whether they run.
 ///     "string_continuation_style",
 ///     "rstest_helper_should_be_fixture",
+///     "brain_type",
 ///     "macro_aware_cognitive_complexity",
 ///     "missing_docs_in_test_functions",
 /// ] {

@@ -1435,3 +1435,42 @@ milestone closes.
   trust lints adopt it once it exists (roadmap items 1.3.1 to 1.3.3, ADR 002).
   Out of scope here: this ADR fixes the `dylint.toml` route and the
   `HirId`-aware emission path, and neither forecloses the macro.
+
+## Amendments
+
+### 2026-11-24: `brain_type` implementation (roadmap 6.2.4)
+
+The accepted text above is preserved. These amendments record where
+implementing 6.2.4 established that a rule's stated mechanism was wrong or
+incomplete. Each is a mechanism change; the rule's intent is unchanged.
+
+- **Capture rule 6's predicate is superseded by ADR 0013.** The rule says the
+  driver passes `span.from_expansion()` to the builders. ADR 0013, accepted
+  later, forbids that in any lint, and RFC 0010 §9 already planned the switch:
+  `from_expansion()` is true for compiler desugarings, so using it would drop
+  every authored `for` loop, `while` loop and `?`. The builder parameters still
+  read `is_from_expansion`, but `brain_type` — which has never shipped — passes
+  `whitaker_lint_core::is_generated(span)` from the start. Roadmap item 16.4.1
+  retains the parameter rename.
+- **Capture rule 5's guard borrows the visitor, not the builder.** The rule
+  describes nesting as "entered and left across separate visitor callbacks",
+  which matches `check_expr`/`check_expr_post`. With `rustc_hir::intravisit`,
+  push, walk and pop happen in one stack frame, and `walk_expr` needs the whole
+  visitor mutably, so a guard that borrows only the builder does not compile
+  (`E0499`). `NestingScope` therefore borrows the visitor through the
+  `HasSinks` trait, and the borrow checker — not the walk — is what forces
+  last-in, first-out release.
+- **Capture rule 3's retrieval clause is satisfied per method.** The rule asks
+  phase two to reach exactly the declarations phase one counted. `brain_type`
+  records each method's `LocalDefId` alongside its index in phase one and hands
+  the port one method at a time, so the policy — not the adapter — decides what
+  is captured, and the port is infallible so the method count cannot diverge.
+- **The resolver home recorded in §Location resolution is stale.** The ADR
+  places `resolve_subject_location` in the root `whitaker` crate under
+  `src/location/`. Compiler-facing shared helpers live in `whitaker_lint_core`
+  (ADR 0012) and the root `src/` holds the command-line interface, so roadmap
+  item 6.5.1 owns re-siting it. 6.2.4 does not implement the resolver.
+- **No `lcom4_deny` disjunct in the phase-one gate.** Decision 3 of the 6.2.4
+  ExecPlan establishes that low cohesion escalates a reportable subject rather
+  than creating one, so the gate's proved specification has no `lcom4_deny`
+  term. The rule's soundness contract is unchanged; its statement narrows.

@@ -1,0 +1,170 @@
+//! Decomposition advice for a reportable subject.
+//!
+//! Clustering is quadratic in edges and runs label propagation for up to `2n`
+//! passes, so it is computed only for a subject that will actually be reported,
+//! and only while the method count stays under the configured cap (D-8).
+//!
+//! The [`Cluster`] seam exists so a test can count invocations and prove that
+//! clustering never runs for an unreportable subject or above the cap.
+
+use whitaker_common::decomposition_advice::{
+    DecompositionContext,
+    DecompositionError,
+    DecompositionSuggestion,
+    MethodProfile,
+    SubjectKind,
+    suggest_decomposition,
+};
+
+/// The decomposition advice attached to a finding.
+///
+/// # Examples
+///
+/// ```
+/// use brain_type::policy::Advice;
+///
+/// assert_eq!(Advice::Disabled, Advice::Disabled);
+/// assert_ne!(
+///     Advice::Disabled,
+///     Advice::OmittedTooManyMethods { methods: 4, cap: 3 }
+/// );
+/// ```
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Advice {
+    /// Clustering ran; these are its suggestions, possibly none.
+    Suggestions(Vec<DecompositionSuggestion>),
+    /// The subject has more methods than the cap allows, so advice was skipped.
+    OmittedTooManyMethods {
+        /// The subject's method count.
+        methods: usize,
+        /// The configured `max_methods_for_advice`.
+        cap: usize,
+    },
+    /// Clustering was attempted and the analysis rejected its own input.
+    Unavailable(DecompositionError),
+    /// A zero cap disables advice entirely.
+    Disabled,
+}
+
+/// The clustering step, behind a seam so tests can count invocations.
+///
+/// The production implementation is [`ShippedCluster`], which delegates to the
+/// shipped `suggest_decomposition`.
+///
+/// # Examples
+///
+/// ```
+/// use brain_type::policy::Cluster;
+/// use whitaker_common::decomposition_advice::{
+///     DecompositionError,
+///     DecompositionSuggestion,
+///     MethodProfile,
+/// };
+///
+/// struct Failing;
+///
+/// impl Cluster for Failing {
+///     fn cluster(
+///         &mut self,
+///         _subject: &str,
+///         methods: &[MethodProfile],
+///     ) -> Result<Vec<DecompositionSuggestion>, DecompositionError> {
+///         Err(DecompositionError::MissingFeatureMetadata {
+///             vector_count: methods.len(),
+///         })
+///     }
+/// }
+///
+/// let mut cluster = Failing;
+/// assert!(cluster.cluster("Parser", &[]).is_err());
+/// ```
+pub trait Cluster {
+    /// Cluster `methods` of `subject` into decomposition suggestions.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DecompositionError`] when the analysis rejects its own input.
+    fn cluster(
+        &mut self,
+        subject: &str,
+        methods: &[MethodProfile],
+    ) -> Result<Vec<DecompositionSuggestion>, DecompositionError>;
+}
+
+/// The production [`Cluster`]: the shipped decomposition analysis.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ShippedCluster;
+
+impl Cluster for ShippedCluster {
+    fn cluster(
+        &mut self,
+        subject: &str,
+        methods: &[MethodProfile],
+    ) -> Result<Vec<DecompositionSuggestion>, DecompositionError> {
+        let context = DecompositionContext::new(subject, SubjectKind::Type);
+        suggest_decomposition(&context, methods)
+    }
+}
+
+/// Decide the advice for a reportable subject with `methods` profiles.
+///
+/// The cap is applied before any clustering: zero disables advice, and a count
+/// above the cap omits it with a note naming both numbers. Only a count at or
+/// below the cap clusters.
+///
+/// # Examples
+///
+/// ```
+/// use brain_type::policy::{Advice, Cluster, advice_for};
+/// use whitaker_common::decomposition_advice::MethodProfileBuilder;
+///
+/// #[derive(Default)]
+/// struct Counting(usize);
+///
+/// impl Cluster for Counting {
+///     fn cluster(
+///         &mut self,
+///         _subject: &str,
+///         _methods: &[whitaker_common::decomposition_advice::MethodProfile],
+///     ) -> Result<
+///         Vec<whitaker_common::decomposition_advice::DecompositionSuggestion>,
+///         whitaker_common::decomposition_advice::DecompositionError,
+///     > {
+///         self.0 += 1;
+///         Ok(Vec::new())
+///     }
+/// }
+///
+/// let mut cluster = Counting::default();
+/// let methods = vec![MethodProfileBuilder::new("run").build()];
+/// assert_eq!(
+///     advice_for("Wide", &methods, 0, &mut cluster),
+///     Advice::Disabled
+/// );
+/// assert_eq!(cluster.0, 0, "a zero cap never clusters");
+/// ```
+#[must_use]
+pub fn advice_for(
+    subject: &str,
+    methods: &[MethodProfile],
+    cap: usize,
+    cluster: &mut impl Cluster,
+) -> Advice {
+    if cap == 0 {
+        return Advice::Disabled;
+    }
+    if methods.len() > cap {
+        return Advice::OmittedTooManyMethods {
+            methods: methods.len(),
+            cap,
+        };
+    }
+    match cluster.cluster(subject, methods) {
+        Ok(suggestions) => Advice::Suggestions(suggestions),
+        Err(error) => Advice::Unavailable(error),
+    }
+}
+
+#[cfg(test)]
+#[path = "tests/advice.rs"]
+mod tests;

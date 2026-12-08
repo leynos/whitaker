@@ -5,6 +5,9 @@ from __future__ import annotations
 import os
 import subprocess
 from pathlib import Path
+from typing import NamedTuple
+
+import pytest
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 RUN_VERUS = REPOSITORY_ROOT / "scripts" / "run-verus.sh"
@@ -63,6 +66,15 @@ def test_default_command_is_the_pinned_tool_and_selects_the_group(
     assert "--extra-arg=--time" in arguments, "extra flags reach Verus"
 
 
+def test_the_brain_type_group_selects_its_proof(tmp_path: Path) -> None:
+    """Select the brain_type gate proof when the group is named."""
+    status, arguments = _run_without_make(tmp_path, "brain-type")
+
+    assert status == 0
+    proof = str(REPOSITORY_ROOT / "verus" / "brain_type_gate" / "mod.rs")
+    assert arguments[arguments.index("--proof-file") + 1] == proof
+
+
 def test_a_failing_run_exits_one_with_the_install_hint(tmp_path: Path) -> None:
     """Fail closed, naming the install target, when the tool reports failure."""
     bin_directory = tmp_path / "bin"
@@ -83,3 +95,67 @@ def test_a_failing_run_exits_one_with_the_install_hint(tmp_path: Path) -> None:
 
     assert result.returncode == 1
     assert "make install-verus" in result.stderr
+
+
+def _run_with_pinned_tool(
+    tmp_path: Path, tool_body: str, *arguments: str, expected: str
+) -> subprocess.CompletedProcess[str]:
+    """Run the script with a fake prover tool and an expected count pin."""
+    tool = tmp_path / "fake-verus"
+    tool.write_text(f"#!/bin/sh\n{tool_body}\n", encoding="utf-8")
+    tool.chmod(0o755)
+    environment = {
+        key: value for key, value in os.environ.items() if key != "PROVER_TOOLS"
+    }
+    environment["PROVER_TOOLS"] = str(tool)
+    environment["VERUS_EXPECTED_VERIFIED"] = expected
+    return subprocess.run(
+        ["/bin/bash", str(RUN_VERUS), *arguments],
+        cwd=REPOSITORY_ROOT,
+        env=environment,
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+
+
+class PinnedCase(NamedTuple):
+    """One expected outcome for a pinned Verus run."""
+
+    tool_body: str
+    status: int
+    needle: str
+    stream: str
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        PinnedCase(
+            'echo "verification results:: 27 verified, 0 errors"',
+            0,
+            "verification results:: 27 verified, 0 errors",
+            "stdout",
+        ),
+        PinnedCase(
+            'echo "verification results:: 26 verified, 0 errors"',
+            1,
+            'expected "verification results:: 27 verified, 0 errors"',
+            "stderr",
+        ),
+        PinnedCase(
+            'echo "error: proof failed"\nexit 3', 1, "make install-verus", "stderr"
+        ),
+    ],
+)
+def test_the_count_pin_enforces_the_pinned_summary(
+    tmp_path: Path, case: PinnedCase
+) -> None:
+    """Accept the pin, reject a changed count, and keep the failure hint."""
+    result = _run_with_pinned_tool(
+        tmp_path, case.tool_body, "brain-type", expected="27"
+    )
+
+    assert result.returncode == case.status, result.stderr
+    output = result.stdout if case.stream == "stdout" else result.stderr
+    assert case.needle in output

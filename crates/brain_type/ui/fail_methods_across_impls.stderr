@@ -1,0 +1,21 @@
+warning: `Store` has WMC=18, LCOM4=1, foreign reach=2, and 3 brain methods: `load` (CC=6, LOC=18), `save` (CC=6, LOC=18), `save` (CC=6, LOC=18).
+  --> $DIR/fail_methods_across_impls.rs:11:12
+   |
+LL | pub struct Store {
+   |            ^^^^^
+   |
+note: WMC measures total cognitive complexity across all methods. Brain methods are methods with high complexity and size. Foreign reach of 2 indicates coupling to external modules.
+  --> $DIR/fail_methods_across_impls.rs:11:12
+   |
+LL | pub struct Store {
+   |            ^^^^^
+note: This type also exceeds the escalation thresholds: 3 brain methods >= 2.
+  --> $DIR/fail_methods_across_impls.rs:11:12
+   |
+LL | pub struct Store {
+   |            ^^^^^
+   = help: Consider extracting or simplifying brain methods, reducing coupling to external modules.
+   = note: `#[warn(brain_type)]` on by default
+
+warning: 1 warning emitted
+

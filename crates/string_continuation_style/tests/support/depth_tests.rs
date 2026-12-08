@@ -1,7 +1,8 @@
 //! Tests that nested expansion depth is restored after each walk.
 
+use whitaker_lint_core::path_exclusion::PathExclusions;
+
 use super::WrapperDepth;
-use crate::exclusion::PathExclusions;
 
 #[rstest::rstest]
 #[case::source_containers(&[false, false], &[Some(0), Some(0)])]
