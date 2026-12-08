@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc efb908e48eb0d423892c24e057a2efcefc293fac18bebcee2c27ded9a281f9f2 # shrinks to tree = Node { event: Structural, generated: false, children: [Node { event: StructuralNested, generated: false, children: [] }] }

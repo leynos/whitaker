@@ -2982,6 +2982,7 @@ Use the Makefile targets for normal proof runs:
 make verus                 # Run all Verus proof files
 make verus-clone-detector  # Run clone-detector Verus proofs only
 make verus-node-origin     # Run the node-origin provenance proof only
+make verus-brain-type      # Run the brain_type gate proof only
 make verus-string-literals # Run the string-literal Verus proof only
 make verus-paragraph       # Run the paragraph I/O Verus proof only
 make verus-async-trait     # Run the async-trait proofs and the kernel mirror
@@ -3004,8 +3005,16 @@ tripwire, which is why `ci.yml` calls it directly.
 exist so a change to one sidecar can be proved without paying for the other.
 `make verus-node-origin` wraps the explicit-file invocation
 `./scripts/run-verus.sh verus/node_origin.rs`; it is also part of the `all`
-group, so `make verus` covers it. Both narrow targets delegate to the same
-group argument in their script: `./scripts/run-verus.sh string-literals` reads
+group, so `make verus` covers it. `make verus-brain-type` likewise wraps the
+`brain-type` group, which reads `verus/brain_type_gate/mod.rs`, and is also
+part of `all`. `make verus-brain-type` additionally pins the proof's obligation
+count: `VERUS_EXPECTED_VERIFIED=$(BRAIN_TYPE_VERIFIED_COUNT)` makes
+`scripts/run-verus.sh` fail unless the isolated run reports
+`verification results:: 27 verified, 0 errors`. `make verus` repeats that
+isolated invocation because its combined run cannot attribute a summary to a
+particular proof file, so a deleted lemma is caught by the aggregate target
+too. Both narrow targets delegate to the same group argument in their script:
+`./scripts/run-verus.sh string-literals` reads
 `verus/string_continuation_rewrite.rs`, and
 `./scripts/run-kani.sh string-literals` runs the bounded continuation-scanner
 harness. `make proof`-style aggregate targets do not exist; run `make kani` and
@@ -5213,6 +5222,66 @@ The guard is a test target, so it runs in `make test` and needs no separate
 workflow. The crate is not in `dylint.toml`'s `excluded_crates`, so its test
 code uses `cap_std` rather than `std::fs`, per the `no_std_fs_operations` lint.
 
+### The `brain_type` driver and its shared core
+
+Roadmap item 6.2.4 implements the first consumer of that boundary. Its two
+runnable halves live in different crates on purpose, and both are reused.
+
+**`crates/brain_type`** holds the lint. `src/policy/` is compiler-free and is
+what `make test` exercises; `src/driver/` sits behind the `dylint-driver`
+feature and is only reached through the Dylint build.
+
+| Module                | Owns                                                         |
+| --------------------- | ------------------------------------------------------------ |
+| `policy::config`      | the `[brain_type]` table and the resolved settings           |
+| `policy::gate`        | the phase-one gate, proved in `verus/brain_type_gate/mod.rs` |
+| `policy::report`      | reportability under Decision 3 and escalation selection      |
+| `policy::accumulator` | phase-one records and deterministic finalization             |
+| `policy::port`        | the `DeepCapture` port phase two implements                  |
+| `policy::advice`      | the method cap and the clustering seam                       |
+| `policy::render`      | the diagnostic text, Fluent first and shipped prose second   |
+| `driver::phase_one`   | subject registration and per-method scalars                  |
+| `driver::walker`      | the HIR `DeepCapture` adapter                                |
+| `driver::paths`       | written-type lowering and foreign-key rendering              |
+| `driver::emit`        | `emit_node_span_lint` at the subject's declaration           |
+
+**`whitaker_lint_core`** holds the two compiler-free pieces the next consumers
+share. Their scope and reuse policy:
+
+- `brain_trust::{events, sinks, nesting}` is the four-sink capture core. It is
+  owned by ADR 0015 capture rule 4 and is the only place that applies a
+  `CcEvent` to the four builders. `brain_trait` (roadmap 6.3.3) and the Sonar
+  model (15.6.1) must consume it rather than writing a second dispatch, because
+  item 16.4.1 requires a brain method's complexity to equal the function-level
+  score. Permitted call-sites: any brain trust lint, and the Sonar model. It
+  must not acquire a `rustc` dependency.
+- `hir::sonar` is the HIR-to-`CcEvent` classifier, behind `dylint-driver`. It
+  implements the mapping table in
+  [the brain trust design](brain-trust-lints-design.md#implementation-decisions-624).
+  It is the only place a HIR construct is mapped to a Sonar increment; a
+  second mapping would drift from the first, which item 16.4.1 forbids.
+
+Four helpers were lifted into `whitaker_lint_core` so 6.2.4 would not copy them:
+`path_exclusion::PathExclusions`, `hir::item_path::crate_anchored_path`,
+`hir::cfg_test::is_cfg_test_attribute`, and `hir::async_body::async_fn_body`.
+Their former private copies are deleted; a new lint that needs any of them
+should call the shared one.
+
+Two verification obligations attach to this area, and neither is discharged by
+running `make test`:
+
+- **The gate.** `verus/brain_type_gate/mod.rs` proves that an excluded subject
+  is never reportable and that no sound gate over phase-one scalars excludes
+  more. `make verus-brain-type` runs it and fails unless the verified count
+  matches the pinned `BRAIN_TYPE_VERIFIED_COUNT`; `make verus` repeats that
+  pinned invocation after its combined run. The proof says nothing about the
+  HIR adapter, the sinks, or the advice; those are covered by the policy and UI
+  tests.
+- **The UI lanes.** `crates/brain_type/tests/ui.rs` runs the default lane and
+  the `--test` lane inside one top-level `fn ui()`, so both inherit the
+  serialized UI group. Adding a second harness would put it back on the base
+  timeout, which is why the nextest filter test pins this shape.
+
 ## Paragraph statement I/O model
 
 `whitaker_common::paragraph` is a compiler-free model of the facts a paragraph
@@ -6751,13 +6820,14 @@ Whitaker categorizes lints into two tiers:
   `[whitaker] experimental` in `dylint.toml`; `--experimental` builds a local
   suite with all of them enabled.
 
-The current experimental set contains `macro_aware_cognitive_complexity`,
-`missing_docs_in_test_functions`, `rstest_helper_should_be_fixture` and
-`string_continuation_style`. All four are compiled into every suite through its
-`dylint-driver` feature. Each runs only behind its own opt-in
+The current experimental set contains `brain_type`,
+`macro_aware_cognitive_complexity`, `missing_docs_in_test_functions`,
+`rstest_helper_should_be_fixture` and `string_continuation_style`. All five are
+compiled into every suite through its `dylint-driver` feature. Each runs only
+behind its own opt-in
 ([ADR 0014](adrs/adr-0014-per-lint-experimental-opt-in.md)): a repository
 lists the ones it wants under `[whitaker] experimental` in `dylint.toml`, and an
-`--experimental` build enables all four without that list. The set is declared
+`--experimental` build enables all five without that list. The set is declared
 in `whitaker_common::experimental::EXPERIMENTAL_LINTS`, which the suite reads
 (`LintDescriptor::is_experimental`) and the installer's
 `EXPERIMENTAL_LINT_CRATES` must equal; a test pins the equality. The suite's

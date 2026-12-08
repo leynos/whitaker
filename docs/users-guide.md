@@ -1186,6 +1186,116 @@ fn adds(#[case] a: i32, #[case] b: i32, #[case] expected: i32) {
 
 ______________________________________________________________________
 
+### `brain_type`
+
+This lint is experimental. It runs only when you list it under
+`[whitaker] experimental` in `dylint.toml`.
+
+Reports a struct, enum, or union whose methods, taken across every authored
+`impl` block in the crate, are complex in aggregate, contain at least one
+"brain method", and fall apart into unrelated groups. It answers the question
+the other complexity lints cannot: not "is this function long?" but "has this
+type accreted unrelated behaviour?".
+
+Measured signals:
+
+- **WMC** (weighted methods count): the sum of the cognitive complexity of the
+  type's methods.
+- **Brain method**: a method whose cognitive complexity is at least
+  `brain_method_min_cc` *and* which spans at least `brain_method_min_lines`
+  physical lines.
+- **LCOM4**: the number of connected components in the graph whose nodes are
+  methods that take a receiver and whose edges are shared field accesses or
+  direct calls. One component means cohesive; more means the type bundles
+  unrelated responsibilities.
+- **Foreign reach**: the number of distinct items outside the crate that the
+  type's methods reference. It is reported but has no threshold.
+
+The lint warns when WMC, at least one brain method, and low cohesion all hold.
+It escalates — adds a note naming each condition, and is denied if you set the
+lint to `deny` — when WMC reaches `wmc_deny`, when the brain method count
+reaches `brain_method_deny_count`, or when LCOM4 reaches `lcom4_deny`. Low
+cohesion alone never reports a type: a handful of small, unrelated helpers on a
+data type is ordinary code, not a brain type.
+
+To opt in:
+
+```toml
+[whitaker]
+experimental = ["brain_type"]
+```
+
+**Configuration:**
+
+```toml
+[brain_type]
+wmc_warn = 60
+wmc_deny = 100
+lcom4_warn = 2
+lcom4_deny = 3
+brain_method_deny_count = 2
+brain_method_min_cc = 25
+brain_method_min_lines = 80
+max_methods_for_advice = 128
+excluded_crates = []
+excluded_paths = []
+```
+
+| Key                       | Default | Meaning                                                          |
+| ------------------------- | ------- | ---------------------------------------------------------------- |
+| `wmc_warn`                | `60`    | Warn when WMC reaches this.                                      |
+| `wmc_deny`                | `100`   | Escalate when WMC reaches this.                                  |
+| `lcom4_warn`              | `2`     | Warn when LCOM4 reaches this.                                    |
+| `lcom4_deny`              | `3`     | Escalate when LCOM4 reaches this.                                |
+| `brain_method_deny_count` | `2`     | Escalate when this many brain methods exist.                     |
+| `brain_method_min_cc`     | `25`    | Cognitive complexity a brain method needs.                       |
+| `brain_method_min_lines`  | `80`    | Physical lines a brain method needs.                             |
+| `max_methods_for_advice`  | `128`   | Skip decomposition advice above this method count; `0` disables. |
+| `excluded_crates`         | `[]`    | Crate names whose types are never judged.                        |
+| `excluded_paths`          | `[]`    | Crate-anchored module paths that are never judged.               |
+
+The configuration rejects unknown keys: a misspelled threshold is reported in
+the lint's log output rather than silently taking its default. A table that
+does not parse falls back to the defaults and records the parse error in that
+same log, matching every other shipped Whitaker lint. Malformed
+`excluded_paths` entries are dropped and reported too.
+
+**What is counted:**
+
+- Every authored method of the type, across inherent impls, trait impls, and
+  impls on references to the type. A generic `impl<T> Foo<T>` contributes each
+  method once, and `impl Foo<u8>` and `impl Foo<String>` each contribute their
+  own.
+- Methods under `cfg(test)` are excluded, so the library build and a `--test`
+  build judge the same type.
+- Code that a macro expansion or compiler AST pass produced is never counted:
+  not its complexity, not its field accesses, not its foreign references.
+  Desugarings you wrote yourself — `for`, `while`, `?`, `if let`,
+  `let … else` — *are* counted, once each.
+
+**What is not counted:**
+
+- Methods from `#[derive(..)]` output and from impls a macro generated. You
+  cannot edit them, so reporting them would be noise.
+- Recursion, which would need a call graph to charge.
+- `.await` points, which cost nothing under the current model.
+
+**What is reported:**
+
+One warning at the type's declaration naming WMC, LCOM4, foreign reach, and
+each brain method with its complexity and line count; a note explaining what
+the metrics mean; a decomposition note naming method groups worth extracting;
+and help text. A denied finding adds a note naming each escalation condition
+that fired.
+
+**How to fix it:**
+
+- Extract the named method groups into their own types or modules.
+- If one method dominates the WMC, split it: it is the brain method.
+- If the type has many unrelated helpers, move each group next to the data it
+  actually uses; LCOM4 counts the groups, and moving one out usually brings the
+  rest together.
+
 ### `macro_aware_cognitive_complexity`
 
 This lint is experimental. It runs only when you list it under

@@ -1,0 +1,16 @@
+warning: `Spinner` has WMC=11, LCOM4=1, and a brain method `spin` (CC=11, LOC=22).
+  --> $DIR/fail_while_condition_charged_once.rs:9:12
+   |
+LL | pub struct Spinner {
+   |            ^^^^^^^
+   |
+note: WMC measures total cognitive complexity across all methods. Brain methods are methods with high complexity and size.
+  --> $DIR/fail_while_condition_charged_once.rs:9:12
+   |
+LL | pub struct Spinner {
+   |            ^^^^^^^
+   = help: Consider extracting or simplifying brain methods.
+   = note: `#[warn(brain_type)]` on by default
+
+warning: 1 warning emitted
+

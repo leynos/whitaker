@@ -183,6 +183,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "brain_type"
+version = "0.3.0"
+dependencies = [
+ "camino",
+ "dylint_linting",
+ "dylint_testing",
+ "googletest",
+ "log",
+ "pretty_assertions",
+ "proptest",
+ "rstest",
+ "rstest-bdd",
+ "rstest-bdd-macros",
+ "rustc_hir",
+ "rustc_lint",
+ "rustc_middle",
+ "rustc_span",
+ "serde",
+ "serial_test",
+ "tempfile",
+ "toml 1.2.2+spec-1.1.0",
+ "whitaker-common",
+ "whitaker_lint_core",
+ "whitaker_test_macros",
+]
+
+[[package]]
 name = "bstr"
 version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4043,6 +4070,7 @@ dependencies = [
 name = "whitaker_suite"
 version = "0.2.7"
 dependencies = [
+ "brain_type",
  "bumpy_road_function",
  "cargo_metadata",
  "conditional_max_n_branches",
