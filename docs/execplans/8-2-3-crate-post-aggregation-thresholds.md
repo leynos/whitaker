@@ -8,10 +8,11 @@ be kept up to date as work proceeds.
 Status: DRAFT
 
 Roadmap item: `docs/roadmap.md` §8.2, item 8.2.3. Requires 8.2.2 and 8.1.2
-(both marked complete). Implementation must not begin until this plan is
-explicitly approved. Several decisions below amend the governing design
-document; they are listed together under `Decisions requiring approval` so that
-approving the plan approves them explicitly.
+(both marked complete) and the three prerequisite repairs listed under
+`Prerequisites`. Implementation must not begin until this plan is explicitly
+approved and every prerequisite has merged. Decisions 1 to 4 under `Decisions`
+were accepted by the user on 2026-12-09; the plan as a whole still awaits
+approval.
 
 ## Purpose / big picture
 
@@ -69,48 +70,79 @@ compiled without `--test` is reported as unfulfilled in that build. Counts are
 per compilation unit: a helper in `tests/common/mod.rs` is evaluated separately
 in each integration-test binary that includes it.
 
-The plan also repairs two defects in the 8.2.2 evidence that this item depends
-on (see `Surprises & discoveries`): plain `#[rstest]` tests are currently not
-collected at all, and `#[case]` and other provider parameters are classified as
-fixtures after macro expansion. Without those repairs, diagnostics would miss
-the most common test shape and would recommend fixtures for helpers that
-receive per-case data.
+Planning found two defects in the 8.2.2 evidence that this item depends on (see
+`Surprises & discoveries`): plain `#[rstest]` tests are not collected at all,
+and `#[case]` and other provider parameters are classified as fixtures after
+macro expansion. It also found that the lint crate's own unit tests never run.
+Without those repairs, diagnostics would miss the most common test shape and
+would recommend fixtures for helpers that receive per-case data. The repairs
+are delivered as separate prerequisite pull requests, stacked beneath this
+plan's pull request (see `Prerequisites`).
 
-## Decisions requiring approval
+## Decisions
 
-Approving this plan approves the following, each detailed in `Decision log` and
-recorded in ADR `0014` and the design document during EP-M6:
+Decisions 1 to 4 were accepted by the user on 2026-12-09. Each is detailed in
+`Decision log` and is recorded in ADR `0030` (serial to be re-confirmed) and
+the design document during EP-M6.
 
-1. Precision rules beyond the design document's trigger list (design
+1. Accepted. Precision rules beyond the design document's trigger list (design
    amendment `LA-TRIG+`): a helper qualifies only if it is defined in test-only
    code, is not generic, `async`, or `unsafe`, does not return `()` or `!`, is
    not a trait or trait-impl method, and is not an rstest fixture or a
    fixture's generated item; and every call is in setup position (the
    initializer of a `let` binding) and is not a method call whose receiver is a
    fixture local. Every rule can only suppress diagnostics.
-2. Fixture-local classification by rstest binding provenance (design
+2. Accepted. Fixture-local classification by rstest binding provenance (design
    amendment `LA-FIX+`): a test parameter is a fixture local only if no visible
    provider attribute marks it *and* every rstest-generated caller binds it with
    `<fixture>::default()`. Parameters bound any other way (case data,
    `#[with(...)]` arguments via `get`/`partial_N`, unknown shapes) lower to
    `Unsupported`. `provider_param_attributes` continues to apply to attributes
-   that are visible in HIR.
-3. Emission anchoring at the helper definition, with the narrowed `#[expect]`
-   contract described above.
-4. All-or-nothing qualification per helper, with finer rejection reasons for
-   measurement in 8.2.4.
-5. Delivery: the evidence repair (EP-M3) is developed in this plan and may be
-   raised as its own pull request stacked beneath the 8.2.3 implementation pull
-   request; in either case EP-M4 must not merge before EP-M3. The user may
-   instead direct that EP-M3 becomes a separate roadmap item.
+   that are visible in HIR. Delivered by prerequisite #726.
+3. Accepted. Emission anchoring at the helper definition, with the narrowed
+   `#[expect]` contract described above.
+4. Accepted. All-or-nothing qualification per helper, with finer rejection
+   reasons for measurement in 8.2.4.
+5. Superseded. The draft offered to carry the evidence repair inside this plan
+   as milestone EP-M3. The user instead directed that the repairs, together
+   with the dead lint-crate unit tests, become three GitHub issues delivered as
+   individual stacked pull requests beneath this plan's pull request, and that
+   all three are prerequisites for implementation (see `Prerequisites`).
+
+## Prerequisites
+
+Each prerequisite has its own issue and pull request. The pull requests form
+one GitHub stack on `main`, in this order from the bottom, with this plan's
+pull request (#606) on top:
+
+1. #724, "Run `rstest_helper_should_be_fixture` library unit tests under
+   `make test`". Removes `test = false` from the lint crate's library target
+   and repairs any test that rotted while dead, so the evidence repairs below
+   are covered by unit tests that run. Branch
+   `issue-724-run-rstest-helper-lib-tests`.
+2. #725, "Collect helper calls from plain `#[rstest]` tests". Adds rstest
+   inner-body roots (the nested same-named function inside rstest's outer
+   harness function), requiring rstest provenance and walking closures and
+   `.await` so `#[timeout]`, `RSTEST_TIMEOUT`, and `async` shapes are covered.
+   Branch `issue-725-collect-plain-rstest-tests`.
+3. #726, "Classify `#[case]` and provider parameters by rstest binding
+   provenance". Implements `LA-FIX+` (decision 2). Branch
+   `issue-726-classify-rstest-provider-params`.
+
+Implementation of this plan starts only once all three have merged and this
+branch has been restacked onto `main`. The facts they establish (`EVID-PLAIN`,
+`EVID-PROVIDER`, and the expansion shapes in `A-EXPAND`) become axioms of this
+plan, and EP-M0 re-checks them against the merged code.
 
 ## Constraints
 
 These are hard invariants. Violating one requires escalation, not a workaround.
 
-- The lint remains experimental, behind the
-  `experimental-rstest-helper-should-be-fixture` suite feature and the
-  installer's `--experimental` flag. Promotion is out of scope.
+- The lint remains experimental. Since ADR `0014`, the suite compiles it in
+  and registers its pass only for repositories that list
+  `rstest_helper_should_be_fixture` under `[whitaker] experimental`; the
+  `experimental-rstest-helper-should-be-fixture` feature is a deprecated alias.
+  Promotion is out of scope.
 - Do not add the upstream `clippy_utils` crate. The workspace `clippy_utils`
   is an unpublished local stub (`crates/clippy_utils/src/lib.rs`) that mirrors
   a subset of Clippy's modules; `span_lint_hir_and_then` is added to that stub
@@ -120,12 +152,12 @@ These are hard invariants. Violating one requires escalation, not a workaround.
   `rstest-bdd`, `rstest-bdd-macros`) may be added where missing; the user has
   authorized these. The published crate `whitaker-common` must not gain a
   runtime dependency.
-- No source file may exceed 400 lines (`AGENTS.md`). Already near the cap:
-  `crates/rstest_helper_should_be_fixture/src/driver.rs` (395 lines),
-  `crates/rstest_helper_should_be_fixture/src/collector.rs` (383),
-  `crates/whitaker_lint_core/src/hir/mod.rs` (374). New logic goes in new
-  modules; a behaviour-preserving extraction from `driver.rs` precedes any
-  growth there.
+- No source file may exceed 400 lines (`AGENTS.md`). At the rebased base
+  `e6eca8a3`, `crates/rstest_helper_should_be_fixture/src/collector.rs` has 383
+  lines and `src/driver.rs` 364 (the summary writer moved to
+  `whitaker_lint_core::testing::summary`); `crates/whitaker_lint_core/src/hir/`
+  is split into `mod.rs` (200) and `rstest_companion.rs` (293). New logic goes
+  in new modules. Re-measure after the prerequisites merge.
 - Production code must not call `.expect()`, `.unwrap()`, or panic. Anything
   the lint cannot establish degrades to "no diagnostic" with a `debug!` record
   naming the reason.
@@ -135,14 +167,16 @@ These are hard invariants. Violating one requires escalation, not a workaround.
   identical across runs and independent of HIR traversal or hash iteration
   order.
 - `ArgAtom` and `ArgFingerprint` in `whitaker_common::rstest` keep their public
-  shape. Changes to how arguments lower to atoms are limited to the EP-M3
-  repairs recorded in `Decision log`.
+  shape. Changes to how arguments lower to atoms are limited to the
+  prerequisite #726 and the `static mut` rule in EP-M3, each recorded in
+  `Decision log`.
 - Source-span deduplication from 8.2.2 is preserved. "Call" in every threshold
   and message means a distinct source call site, not a runtime invocation per
   generated case.
 - `collect_rstest_companion_test_functions` keeps its semantics; it is also
   used by `no_expect_outside_tests` and `no_unwrap_or_else_panic`.
-- EP-M4 (diagnostics) must not merge before EP-M3 (evidence repair) is green.
+- Implementation must not start before prerequisites #724, #725, and #726
+  have merged.
 - Fluent `.ftl` resources for this lint belong to roadmap item 8.5.2. This plan
   fixes the message key, attribute names, argument names, and selector values,
   resolves through `safe_resolve_message_set`, and supplies English fallback
@@ -163,12 +197,9 @@ ExecPlan files are excluded from every size count. Count only non-ExecPlan
 files towards file-count limits; count code and other documentation (including
 Verus sidecars and `.stderr` fixtures) towards line limits.
 
-- Scope: more than 45 non-ExecPlan files or more than 3,500 net added lines
-  for the whole plan triggers escalation. EP-M3 alone above 1,000 net lines
-  triggers escalation with the options "split EP-M3 into its own roadmap item"
-  or "fall back to the P0 rule" (only plain-test parameters bound by
-  `<fixture>::default()` count as fixture locals; everything else is
-  `Unsupported`).
+- Scope: more than 40 non-ExecPlan files or more than 3,000 net added lines
+  for the whole plan (excluding the prerequisite pull requests) triggers
+  escalation.
 - Interface: any change to the signature or semantics of an existing public
   item in `whitaker_common`, `whitaker_lint_core`, `clippy_utils`, or
   `whitaker_suite` (as opposed to new items) triggers escalation.
@@ -185,9 +216,9 @@ Verus sidecars and `.stderr` fixtures) towards line limits.
   precision rules cannot exclude without a new rule, stop and escalate with the
   triage table.
 - Time: a milestone taking more than two working days triggers escalation.
-- Ambiguity: if EP-M0 shows rstest expansion shapes differing from `A-EXPAND`
-  in a way that the provenance rule cannot classify fail-closed, stop and
-  present options before EP-M3.
+- Ambiguity: if EP-M0 shows that the merged prerequisites leave an rstest
+  expansion shape unclassified or misclassified, stop and raise a follow-up
+  issue before EP-M4 rather than repairing evidence inside this plan.
 
 ## Risks
 
@@ -201,15 +232,15 @@ Verus sidecars and `.stderr` fixtures) towards line limits.
   `--test`, and helpers shared across integration-test binaries warn once per
   binary. Severity: medium. Likelihood: high. Mitigation: the narrowed contract
   in `Purpose / big picture`; a UI case compiling the same example without
-  `--test`; documentation in the users' guide and ADR `0014`.
+  `--test`; documentation in the users' guide and ADR `0030`.
 - Risk: rstest expansion differs across versions or settings (`#[timeout]`,
   the `RSTEST_TIMEOUT` environment variable read at expansion time, `async`
   tests, compact `#[rstest(arg, case(...))]` syntax). Severity: medium.
-  Likelihood: medium. Mitigation: EP-M0 characterizes rstest 0.25 to 0.28 (the
-  versions available offline in the Cargo registry); inner-body discovery walks
-  nested bodies and closures; provenance classification fails closed on any
-  unknown binding shape; the exact-summary harness test acts as a canary for
-  the workspace's rstest version.
+  Likelihood: medium. Mitigation: owned by prerequisites #725 and #726, which
+  characterize rstest 0.25 to 0.28 (the versions available offline in the Cargo
+  registry), walk nested bodies and closures, fail closed on any unknown
+  binding shape, and pin the shapes with an exact-summary harness test that
+  acts as a canary for the workspace's rstest version. EP-M0 re-checks them.
 - Risk: the new UI test misses the nextest override that grants the
   long timeout and the `serial-dylint-ui` group, then times out or races the
   example harness lock. Severity: medium. Likelihood: high if forgotten.
@@ -221,11 +252,12 @@ Verus sidecars and `.stderr` fixtures) towards line limits.
   (as `verus/clone_detector_ast_features.rs` does with `fold_count_from`);
   three-session budget; pre-approved fallback in `Tolerances`.
 - Risk: lint-crate unit tests under `src/*_tests.rs` do not run because the
-  library target has `test = false`. Severity: medium. Likelihood: confirmed by
-  metadata; EP-M0 confirms with `cargo nextest list`. Mitigation: keep all pure
-  logic in `whitaker_common` or in non-driver modules of `whitaker_lint_core`,
-  whose tests run; verify rustc-dependent code through `tests/ui.rs`. Report
-  the pre-existing gap; do not repair unrelated crates.
+  library target has `test = false`. Severity: medium. Likelihood: confirmed.
+  Mitigation: prerequisite #724 enables and repairs them, so lint-crate logic
+  added here can carry ordinary unit tests; pure policy still lives in
+  `whitaker_common` for the proof path filter. The same flag on
+  `module_max_lines`, `bumpy_road_function`, and `conditional_max_n_branches`
+  is out of scope.
 - Risk: `dylint-driver` code in `whitaker_lint_core` and `clippy_utils` has no
   unit tests under `make test`. Severity: low. Likelihood: certain. Mitigation:
   keep those adapters thin and cover them through UI fixtures.
@@ -233,10 +265,12 @@ Verus sidecars and `.stderr` fixtures) towards line limits.
   Severity: low. Likelihood: high. Mitigation: start gates once; check
   `build-limits-status` before blaming the candidate; EP-M0 measures the added
   harness time.
-- Risk: ADR serial collision (`0012` exists twice across branches; `0013` is
-  taken on `6-1-3-adr-formalizing-the-brain-trust-lint-driver-interfaces`).
+- Risk: ADR serial collision. The serial `0014` chosen in the first draft was
+  taken on `main` by "per-lint experimental opt-in" before this plan was
+  approved; on 2026-12-09 the highest serial on any remote branch is `0029`.
   Severity: low. Likelihood: medium. Mitigation: re-fetch every remote branch
-  and re-scan `docs/adrs/` before allocating; `0014` is currently free.
+  and re-scan `docs/adrs/` immediately before writing the ADR in EP-M6; `0030`
+  is the current next serial.
 
 ## Progress
 
@@ -253,11 +287,18 @@ Verus sidecars and `.stderr` fixtures) towards line limits.
 - [x] (2026-11-11) Community-of-experts review (structure and contracts,
   failure modes and pre-mortem, alternatives and cost, verification and
   viability); plan revised (see `Revision note`).
+- [x] (2026-12-09) User accepted decisions 1 to 4 and superseded decision 5
+  with three prerequisite issues and stacked pull requests.
+- [x] (2026-12-09) Rebased the plan branch onto `origin/main` at `e6eca8a3`
+  (69 commits ahead of the draft's base `d9eb8a09`; no conflicts, the branch
+  only adds this file) and refreshed every reference that `main` had moved.
+- [x] (2026-12-09) Raised prerequisite issues #724, #725, and #726.
+- [ ] Prerequisite pull requests for #724, #725, and #726 merged.
 - [ ] Plan approval by the user.
-- [ ] EP-M0: baseline and expansion-shape characterization.
+- [ ] EP-M0: baseline and prerequisite re-check.
 - [ ] EP-M1: pure helper-group qualification kernel.
 - [ ] EP-M2: Verus proof of the qualification model.
-- [ ] EP-M3: repair `rstest` expansion evidence.
+- [ ] EP-M3: argument lowering and call-shape facts.
 - [ ] EP-M4: emission helper and crate-post diagnostics.
 - [ ] EP-M5: dogfood precision gate.
 - [ ] EP-M6: documentation, ADR, and roadmap closure.
@@ -272,7 +313,7 @@ Verus sidecars and `.stderr` fixtures) towards line limits.
   `let fixture = fixture::default();`, and calls the nested function. Neither
   function is a collection root, and the harness summary agrees
   (`callee=helper;records=2`, both from the case-driven test). Impact: lint A
-  would be silent for the most common shape. Repaired in EP-M3.
+  would be silent for the most common shape. Repaired by prerequisite #725.
 - Observation: provider parameters are classified as fixture locals. Evidence:
   the case-driven original
   `fn case_generated_collection_stays_silent(input: &str, fixture: &str)` has
@@ -283,7 +324,7 @@ Verus sidecars and `.stderr` fixtures) towards line limits.
   `fixture::default()`. The compact `#[rstest(input, case(...))]` syntax, still
   supported by rstest 0.28, never puts an attribute on the parameter at all.
   Impact: false positives for case-fed helpers; source-text attribute recovery
-  alone cannot fix it. Repaired in EP-M3 by binding provenance.
+  alone cannot fix it. Repaired by prerequisite #726 through binding provenance.
 - Observation: `span_lint_hir_and_then` is not available. Evidence: the
   `clippy_utils` stub exposes only `macros::is_panic`; every lint emits through
   `cx.emit_span_lint(LINT, span, DiagDecorator(...))`, which attributes the
@@ -301,22 +342,38 @@ Verus sidecars and `.stderr` fixtures) towards line limits.
   items, so `is_local_function` already drops them; only local traits reach the
   trait-method exclusion. Impact: the trait-exclusion UI row must use a local
   trait.
-- Observation: the lint crate's own unit tests are probably dead. Evidence:
+- Observation: the lint crate's own unit tests are dead. Evidence:
   `cargo metadata` reports the library target with `test = false`; the only
-  `test = true` target is `tests/ui.rs`. Impact: the 8.2.2 proptests in
-  `src/collector_tests.rs` and `src/driver_tests.rs` do not run under
-  `make test`. EP-M0 confirms; reported to the user as a follow-up.
+  `test = true` target is `tests/ui.rs`. On `main` at `e6eca8a3`, only four
+  crates still carry the flag (`rstest_helper_should_be_fixture`,
+  `module_max_lines`, `bumpy_road_function`, `conditional_max_n_branches`);
+  newer lint crates such as `single_binding_paragraph` run their library tests
+  under `make test`'s `-C prefer-dynamic -Z force-unstable-if-unmarked` flags.
+  Impact: the 8.2.2 proptests in `src/collector_tests.rs` and
+  `src/driver_tests.rs` never ran. Repaired for this crate by prerequisite #724.
 - Observation: `.config/nextest.toml` grants this package's UI tests their
-  timeout and serial group by exact test name (lines 137 and 292), pinned by
-  `tests/workflow_contracts/nextest_overrides.py` (lines 127 to 161). Impact:
-  any new UI test must be added to both.
-- Observation: `collect_companion_in_group` in
-  `crates/whitaker_lint_core/src/hir/mod.rs` compares every function with every
-  sibling item, which is quadratic per module. Impact: the new root discovery
-  must be linear; refactoring the existing scan is a follow-up, not part of
-  this item.
-- Observation: ADR `0013` is already used on an unmerged branch. Impact: the
-  ADR for this item takes `0014` unless a re-scan finds otherwise.
+  timeout and serial group by exact test name (lines 195 and 440 at
+  `e6eca8a3`), pinned by `tests/workflow_contracts/nextest_overrides.py` (lines
+  122 to 169). Impact: any new UI test must be added to both.
+- Observation: `collect_companion_in_group` compares every function with every
+  sibling item. Since #700 (issue #225) it lives in
+  `crates/whitaker_lint_core/src/hir/rstest_companion.rs`, with its cost and
+  the invariants a future lookup index must preserve documented there. Impact:
+  new root discovery (#725) must be linear; refactoring the existing scan is
+  not part of this item.
+- Observation: `main` advanced 69 commits between the draft and the rebase
+  (`d9eb8a09` to `e6eca8a3`). Relevant changes: ADR `0014` (per-lint
+  experimental opt-in through `[whitaker] experimental`); ADR `0013`, a
+  node-origin provenance classifier (policy in `whitaker-common`, rustc adapter
+  in `whitaker_lint_core`), which #725 can reuse to prove rstest provenance; ADR
+  `0024`, a pre-expansion pass adopted because rstest consumes the authored
+  item; ADR `0023` and roadmap 8.3.1 (`single_binding_paragraph`, with
+  `whitaker_common::paragraph`); the collection-summary writer moved to
+  `whitaker_lint_core::testing::summary::append_summary_if_requested`; and UI
+  tests inject environment variables through
+  `whitaker_common::test_support::run_in_child` because process-wide
+  environment mutation is now forbidden. Impact: references refreshed; EP-M4 no
+  longer needs a summary extraction; ADR serial moves to `0030`.
 
 ## Decision log
 
@@ -374,7 +431,20 @@ Verus sidecars and `.stderr` fixtures) towards line limits.
   misses compact syntax, would add a 2019 lexer to a published crate, and fails
   open on unknown attributes; a pre-expansion lint pass was rejected as softly
   deprecated in rustc. Date/Author: 2026-11-11, from the alternatives and
-  failure-modes reviews.
+  failure-modes reviews. Update on 2026-12-09: ADR `0024` shows that a
+  pre-expansion pass is now an accepted pattern in this repository, so that
+  alternative is no longer rejected on deprecation grounds alone. Provenance
+  remains the chosen rule (accepted as decision 2) because a pre-expansion pass
+  would have to share a span-keyed table with the late pass across pass
+  boundaries, and because provenance also identifies existing fixtures. The
+  rule is delivered by prerequisite #726.
+- Decision: deliver the evidence repairs and the dead-test repair as three
+  prerequisite issues (#724, #725, #726) with individual stacked pull requests
+  beneath #606, rather than as milestone EP-M3 of this plan. Rationale:
+  directed by the user on 2026-12-09; each repair fixes a defect in delivered
+  work (8.2.2) and is reviewable on its own. Consequence: EP-M3 is reduced to
+  argument lowering and call-shape facts, and the evidence obligations become
+  axioms re-checked in EP-M0. Date/Author: 2026-12-09, user direction.
 - Decision: `#[with(...)]`-bound fixtures are `Unsupported` in this version.
   Rationale: two tests passing `#[with(1)] db` and `#[with(2)] db` share a
   parameter name but not a value; treating them as the same fixture would give
@@ -383,7 +453,7 @@ Verus sidecars and `.stderr` fixtures) towards line limits.
   specifies ("Every argument list satisfies one of …"). Rejection reasons are
   split finely (`MixedKinds`, `DifferingConstants`, `DifferingFixtureNames`)
   and counted in the test-only collection summary so 8.2.4 can measure recall
-  loss. Deferred alternatives, recorded in ADR `0014`: qualify the largest
+  loss. Deferred alternatives, recorded in ADR `0030`: qualify the largest
   consistent class above a ratio; treat differing constants as a parameterized
   fixture (`#[default]` plus `#[with]`). Rejected: one diagnostic per
   fingerprint class (several diagnostics per helper and ambiguous `#[expect]`).
@@ -394,10 +464,11 @@ Verus sidecars and `.stderr` fixtures) towards line limits.
   8.2.3; a mutable static is shared mutable state, not a fixture value.
   Date/Author: 2026-11-11.
 - Decision: the qualification kernel is pure and lives in
-  `whitaker_common::rstest::helper_group`. Rationale: testability (the lint
-  crate's library tests do not run), the existing placement of pure `rstest`
-  policy (8.1.1 to 8.1.3), and the proofs workflow path filter on `common/**`.
-  Reuse by lint C is not claimed; 8.4.3 decides. Date/Author: 2026-11-11.
+  `whitaker_common::rstest::helper_group`. Rationale: testability (when
+  drafted, the lint crate's library tests did not run; #724 repairs that), the
+  existing placement of pure `rstest` policy (8.1.1 to 8.1.3), and the proofs
+  workflow path filter on `common/**`. Reuse by lint C is not claimed; 8.4.3
+  decides. Date/Author: 2026-11-11.
 - Decision: test identity in the kernel is bounded `T: Eq + Hash`, and the
   adapter passes `DefId` directly. Rationale: only the cardinality of the
   identity set is observed, and `DefId` is `!Ord`. Date/Author: 2026-11-11.
@@ -426,10 +497,11 @@ Verus sidecars and `.stderr` fixtures) towards line limits.
   byte-exact `.stderr` is the snapshot of rendered output, and the
   shape-to-selector mapping is a table-tested pure function in `common`.
   Date/Author: 2026-11-11.
-- Decision: ADR `0014` (serial confirmed by re-scan) records anchoring, the
-  expectation contract, `LA-TRIG+`, `LA-FIX+`, and all-or-nothing
-  qualification, because users will write attributes against them. Date/Author:
-  2026-11-11.
+- Decision: ADR `0030` (serial re-confirmed by a scan of every remote branch
+  immediately before writing) records anchoring, the expectation contract,
+  `LA-TRIG+`, `LA-FIX+`, and all-or-nothing qualification, because users will
+  write attributes against them. The draft's `0014` was taken on `main` before
+  approval. Date/Author: 2026-11-11, revised 2026-12-09.
 
 ## Outcomes & retrospective
 
@@ -461,7 +533,7 @@ the same name. Parameters marked `#[case]`, `#[values]`, `#[files]`,
 
 Lint A's design is `docs/lints-for-rstest-fixtures-and-test-hygiene.md` §Lint
 A: call-site fixture extraction (lines 40 to 130), with implementation
-decisions for 8.1.1 to 8.2.2 at lines 383 to 467.
+decisions for 8.1.1 to 8.2.2 at lines 399 to 485 (line numbers at `e6eca8a3`).
 
 The lint crate is `crates/rstest_helper_should_be_fixture/`:
 
@@ -472,8 +544,9 @@ The lint crate is `crates/rstest_helper_should_be_fixture/`:
   `use_source_callee_fallback`; the first two normalized to at least 2), the
   pass struct `RstestHelperShouldBeFixture`, and the hooks `check_crate`,
   `check_fn`, and `check_crate_post`. Today `check_crate_post` only finalizes
-  the collector, logs, and writes an environment-gated summary
-  (`WHITAKER_RSTEST_HELPER_COLLECTION_SUMMARY`) for the UI harness.
+  the collector, logs, and appends an environment-gated summary
+  (`WHITAKER_RSTEST_HELPER_COLLECTION_SUMMARY`) for the UI harness through
+  `whitaker_lint_core::testing::summary::append_summary_if_requested`.
 - `src/collector.rs` holds `CallSiteRecord` (fields `callee_def_id`,
   `fingerprint`, `test_source_def_id`, `span`, and `hir_local_id`), the
   deduplication key `CallSiteLocation`, `CallSiteCollector` (a
@@ -482,7 +555,9 @@ The lint crate is `crates/rstest_helper_should_be_fixture/`:
 - `src/visitor.rs` holds `CallSiteVisitor` and fixture-local classification.
 - `tests/ui.rs` compiles `examples/*.rs` through
   `dylint_testing::ui::Test::example` with `--test`, under a cross-process
-  lock, and compares diagnostics with an adjacent `.stderr` file.
+  lock, and compares diagnostics with an adjacent `.stderr` file. Tests that
+  need an environment variable in the driver re-run themselves in a child
+  process with `whitaker_common::test_support::run_in_child`.
 
 Shared crates:
 
@@ -491,9 +566,10 @@ Shared crates:
   (`get_localizer_for_lint`, `safe_resolve_message_set`, `DiagnosticMessageSet`,
   `Arguments`).
 - `crates/whitaker_lint_core/` (unpublished) owns rustc-aware helpers behind
-  the `dylint-driver` feature, including `hir::recover_user_editable_hir_span`
-  and `hir::collect_rstest_companion_test_functions`. `make test` runs its
-  tests with `--no-default-features`.
+  the `dylint-driver` feature, including `hir::recover_user_editable_hir_span`,
+  `hir::collect_rstest_companion_test_functions` (in
+  `hir/rstest_companion.rs`), and the node-origin adapter of ADR `0013`.
+  `make test` runs its tests with `--no-default-features`.
 - `crates/clippy_utils/` is an unpublished stub mirroring part of Clippy.
 - `suite/src/driver.rs` combines every lint with
   `late_lint_methods!(declare_combined_late_lint_pass, ...)`, which forwards
@@ -503,15 +579,16 @@ Verification tooling: Verus sidecars in `verus/*.rs` run through
 `scripts/run-verus.sh` (groups selected by name) and `make verus*`;
 `.github/workflows/proofs.yml` runs them on pull requests touching `verus/**`,
 `common/**`, the scripts, or the `Makefile`. See `docs/developers-guide.md`
-§Proof workflows (line 2336) and §Verus scope and trust boundary (line 2592).
+§Proof workflows (line 2722) and §Verus scope and trust boundary (line 3113).
 
 ## Conformance basis
 
-Upstream artefacts at the plan's base commit `d9eb8a09`:
+Upstream artefacts at the plan's rebased base commit `e6eca8a3` (the draft was
+written against `d9eb8a09`):
 
 - Terms of Reference: none exists for this lint family; the roadmap entry is
   the governing commitment.
-- Roadmap: `docs/roadmap.md` §8.2, item 8.2.3 (lines 634 to 637); neighbours
+- Roadmap: `docs/roadmap.md` §8.2, item 8.2.3 (lines 703 to 706); neighbours
   8.2.4 (UI matrix), 8.5.2 (Fluent), 8.5.3 (user documentation).
 - Technical design: `docs/lints-for-rstest-fixtures-and-test-hygiene.md`.
   Traced elements:
@@ -526,11 +603,14 @@ Upstream artefacts at the plan's base commit `d9eb8a09`:
   - `INT-SPAN`: user-editable spans, no diagnostics on macro-only glue (line
     36). `INT-EXP`: experimental rollout (line 37).
 - Suite design: `docs/whitaker-dylint-suite-design.md` §Localization
-  infrastructure (lines 171 to 254) as `SUITE-L10N`.
-- ADRs: none govern this lint; EP-M6 adds ADR `0014`.
+  infrastructure (line 179) as `SUITE-L10N`.
+- ADRs: ADR `0014` (per-lint experimental opt-in) governs how the lint is
+  enabled; ADR `0013` (node-origin provenance) is reused by #725; EP-M6 adds ADR
+  `0030`.
+- Prerequisite issues: #724, #725, #726 (see `Prerequisites`).
 - Standards: `AGENTS.md`; `docs/documentation-style-guide.md`;
   `docs/developers-guide.md` §Shared diagnostic localization (lines 143 to
-  152), §Proof workflows, §Assertions in fallible tests (line 290).
+  152), §Proof workflows, §Assertions in fallible tests (line 297).
 
 Trace links:
 
@@ -538,14 +618,15 @@ Trace links:
 LA-TRIG   -> EP-M1 evaluate_helper_group          -> helper_group unit table, oracle proptest, BDD feature
 LA-TRIG   -> EP-M2 verus/rstest_helper_group.rs   -> make verus-rstest-helper
 LA-TRIG+  -> EP-M4 aggregate.rs precision rules   -> aggregation_diagnostics.rs rows + .stderr; EP-M5 triage table
-LA-DET    -> EP-M3 inner-body roots               -> exact collection summary (plain-test records)
-LA-FIX+   -> EP-M3 binding provenance             -> exact collection summary (case input unsupported); compact-syntax row
+LA-DET    -> prerequisite #725 inner-body roots   -> its exact collection summary; re-checked in EP-M0
+LA-FIX+   -> prerequisite #726 binding provenance -> its exact collection summary; re-checked in EP-M0
 LA-FP     -> EP-M3 static mut lowering            -> exact collection summary
+ADAPT-SAFE -> EP-M3 adapter rows                  -> exact collection summary (case, matrix, same-name tests)
 LA-DIAG   -> EP-M4 span_lint_hir_and_then + messages -> .stderr fixture; allow/expect and non --test cases
 LA-CFG    -> EP-M1 HelperThresholds               -> threshold rows in the unit table; config variants deferred to 8.2.4
 SUITE-L10N -> EP-M4 key, arguments, fallback      -> .stderr fixture; selector table test
 INT-SPAN  -> EP-M4 macro-only helper exclusion    -> macro-generated helper row
-INT-EXP   -> unchanged feature gating             -> existing suite registration tests
+INT-EXP   -> unchanged ADR 0014 opt-in            -> existing suite registration tests
 ```
 
 ## Verification plan
@@ -646,13 +727,14 @@ identities map injectively to naturals.
   tests in different modules (two tests), and the absence of any record from
   rstest's outer harness (`fixture::default()` calls). Rationale: integration
   behaviour of rustc and rstest; the real driver is the only faithful boundary.
-- Obligation `EVID-PLAIN` and `EVID-PROVIDER` (EP-M3): plain `#[rstest]`
-  bodies are collected once per call site; every non-fixture-provenance
-  parameter lowers to `Unsupported`. Method: exact collection-summary
-  comparison (not substring checks) for the existing example plus new rows
-  (compact syntax, `#[with]`, `#[from]`, `#[timeout]`, `async`, handwritten
-  nested same-name function as a negative). Non-vacuity: the red step shows the
-  current wrong summary.
+- Obligation `EVID-PLAIN` and `EVID-PROVIDER`: plain `#[rstest]` bodies are
+  collected once per call site; every non-fixture-provenance parameter lowers to
+  `Unsupported`. Discharged by prerequisites #725 and #726 respectively, each
+  with an exact collection-summary comparison (not substring checks) over rows
+  for compact syntax, `#[with]`, `#[from]`, `#[timeout]`, `async`, and a
+  handwritten nested same-name function as a negative, and a red step showing
+  the wrong pre-fix summary. In this plan they are axioms, re-checked by EP-M0
+  against the merged code.
 - Obligation `EMIT-ATTR` (lint-level attribution): a diagnostic for helper `h`
   follows lint attributes on `h` and its ancestors; `#[expect]` inside
   `#[cfg(test)]` code is fulfilled. Method: UI fixture with byte-exact
@@ -704,7 +786,7 @@ The proof and the oracle are two hand translations of one contract. Each Verus
 lemma and each property carries its obligation identifier and the path of its
 counterpart in its doc comment, and `helper_group.rs` opens with a module
 comment stating that any change to the contract must update
-`verus/rstest_helper_group.rs`, the oracle, and ADR `0014`.
+`verus/rstest_helper_group.rs`, the oracle, and ADR `0030`.
 
 ### Axioms
 
@@ -722,7 +804,8 @@ comment stating that any change to the contract must update
   same-named function plus companion modules whose `case_N` functions bind case
   data by expressions other than `<fixture>::default()`; parameter attributes
   are stripped. `#[timeout]` and `RSTEST_TIMEOUT` wrap the inner call in a
-  closure; `async` tests call it with `.await`. Evidence: EP-M0 shape table.
+  closure; `async` tests call it with `.await`. Evidence: the shape tables
+  recorded by prerequisites #725 and #726; re-checked in EP-M0.
 - `A-SPAN`: `SourceMap::span_to_snippet` returns user-written text for a
   user-editable span. Evidence: existing `literal_atom` in `collector.rs`.
 - `A-INTERN`: the model's natural-number identities stand for strings and
@@ -740,41 +823,33 @@ measures precision on real code; EP-M6 closes documentation.
 
 ## Milestones and plateaus
 
-### EP-M0: baseline and characterization
+### EP-M0: baseline and prerequisite re-check
 
 - Outcome: recorded facts, no tracked source changes except this plan.
 - Work:
-  1. Run `make check-fmt`, `make lint`, `make test` on the untouched branch
-     and keep the logs.
-  2. Run `cargo nextest list -p rstest_helper_should_be_fixture
-     --all-features` and record whether `src/*_tests.rs` tests are listed.
-  3. Write a throwaway example (not committed) containing: plain `#[rstest]`;
-     `#[case]`; compact `#[rstest(input, case(1))]`; `#[values]` matrix;
-     `#[with(...)]` and `#[from(...)]` fixtures; `#[timeout(...)]`; an `async`
-     `#[rstest]`; a `#[rstest]` in a nested module sharing its name with
-     another test; a `#[fixture]` function called directly and through
-     `fixture::get()`; a handwritten `#[test] fn f() { fn f() {} f() }`; and a
-     plain `#[test]`. Dump HIR with `cargo rustc -p
-     rstest_helper_should_be_fixture --example <name> -- --test
-     -Zunpretty=hir`, once with `RSTEST_TIMEOUT` unset and once set. Repeat
-     against rstest 0.25, 0.26, and 0.27 from the offline registry in a
-     scratch copy of the example (not committed; use the workspace target
-     directory, not `/tmp`). Record per shape which functions hold the user
-     body, how parameters are bound, the binding expression per parameter,
-     and how rstest provenance can be established (span expansion data).
-  4. Decide the test-only scope detection: how a `cfg(test)` ancestor appears
-     in HIR on the pinned nightly (the dump shows `CfgTrace` attributes), how
-     an integration-test crate is recognized, and whether
-     `whitaker_common::context::in_test_like_context` can be reused.
+  1. Restack this branch onto `main` after #724, #725, and #726 have merged,
+     then run `make check-fmt`, `make lint`, and `make test` and keep the logs.
+  2. Confirm with `cargo nextest list -p rstest_helper_should_be_fixture
+     --all-features` that the library unit tests are listed (#724).
+  3. Re-run the HIR dump of the collection examples and confirm the exact
+     collection summaries from #725 and #726 hold: plain-test records present,
+     provider parameters `unsupported`, compact syntax and `#[with]` covered.
+     Record any gap as a follow-up issue rather than repairing it here.
+  4. Decide the test-only scope detection for `LA-TRIG+`: how a `cfg(test)`
+     ancestor appears in HIR on the pinned nightly (dumps show `CfgTrace`
+     attributes), how an integration-test crate is recognized, and whether
+     `whitaker_common::context::in_test_like_context` or the ADR `0013`
+     node-origin classifier can be reused.
   5. Measure the current wall time of the lint crate's UI tests and record the
      budget for one more Cargo-backed example.
-  6. Identify the dogfood command for EP-M5 (the experimental lint run over
-     `whitaker-common --all-targets` and the lint crates' tests).
-- Go/no-go: proceed to EP-M3 only if every shape can be classified
-  fail-closed by the provenance rule; otherwise escalate per `Tolerances`.
-  EP-M1 and EP-M2 may proceed regardless.
-- Acceptance evidence: the shape table, the scope decision, and the timings
-  recorded in `Artefacts and notes` and `Surprises & discoveries`.
+  6. Identify the dogfood command for EP-M5 (the lint enabled through
+     `[whitaker] experimental` over `whitaker-common --all-targets` and the
+     lint crates' tests).
+- Go/no-go: proceed only if every prerequisite fact holds; otherwise escalate
+  per `Tolerances`. EP-M1 and EP-M2 depend on nothing in the prerequisites and
+  may start once the plan is approved.
+- Acceptance evidence: the re-check results, the scope decision, and the
+  timings recorded in `Artefacts and notes` and `Surprises & discoveries`.
 - Conformance check: evidence only; `A-EXPAND` confirmed or escalated; no
   interface, dependency, or format change; trace links unchanged.
 - Recovery: re-run; nothing to revert.
@@ -855,70 +930,42 @@ measures precision on real code; EP-M6 closes documentation.
   pre-approved fallback in `Tolerances` and record the residual gap.
 - Compatibility decision: none.
 
-### EP-M3: repair `rstest` expansion evidence
+### EP-M3: argument lowering and call-shape facts
 
-- Outcome: the collector sees plain, case, matrix, `#[timeout]`, and `async`
-  rstest bodies once each; fixture locals are recognized only by binding
-  provenance; `static mut` paths lower to `Unsupported`; call-shape facts
-  needed by EP-M4 are recorded. The lint is still diagnostic-silent.
+- Outcome: `static mut` paths lower to `Unsupported`; each call records the
+  call-shape facts that EP-M4's precision rules need; the adapter rows for
+  `ADAPT-SAFE` are pinned. The lint is still diagnostic-silent. Collection
+  roots and fixture provenance come from prerequisites #725 and #726 and are
+  not changed here.
 - Work:
-  1. Red. Replace the substring assertions in
-     `example_harness_collects_call_site_evidence` with an exact comparison of
-     the whole summary (`pretty_assertions::assert_eq` against a literal), and
-     update the expected text to the repaired evidence: the plain test's
-     `helper` and `Builder::build` records appear; the `#[case] input`
-     position becomes `unsupported`, so both existing `Builder::build`
-     fingerprints become `unsupported,unsupported`; and the standalone
-     `fingerprint=unsupported,fixture-local` line disappears. Add an
+  1. Red. Extend the exact collection-summary test with an
      `unsafe { helper(fixture, "literal", MUTABLE_PREFIX, SUFFIX) }` call (the
      `unsafe` block around the whole call, so the argument itself is a path)
-     and expect `unsupported` at that position. Add the new rows listed under
-     `EVID-PLAIN` and `ADAPT-SAFE` to a second example,
-     `examples/collection_expansion_shapes.rs`, with its own exact summary.
-     Run and observe the expected failure.
-  2. Green, roots. Add `crates/whitaker_lint_core/src/hir/rstest_roots.rs`
-     with `collect_rstest_inner_test_bodies(cx)`: for each function, inspect
-     only its own statement items, and accept a same-named nested function
-     item only with rstest provenance evidence fixed in EP-M0 (for example
-     the outer function's generated statements carry an expansion of the
-     `rstest` attribute macro) and a call to it anywhere in the outer body,
-     including inside closures and `.await`. Resolve paths with `path.res`
-     only; never read ambient typeck results from `check_crate`. The scan is
-     linear in the number of items. Union with the existing roots in
-     `check_crate`.
-  3. Green, provenance. Add
-     `crates/whitaker_lint_core/src/hir/rstest_bindings.rs` with
-     `rstest_fixture_items(cx)` (fixture function and generated-struct pairs,
-     shared with EP-M4's exclusion) and
-     `fixture_bound_parameters(cx, root) -> Option<FixtureBindings>`, which
-     returns, per parameter index, whether every generated caller binds it
-     with `<fixture>::default()`. `None` (no generated caller found, or an
-     unknown shape) means "no parameter is a fixture local". Replace the
-     classification in `visitor.rs::fixture_local_ids` with the conjunction of
-     visible-attribute classification and provenance. Pure decision rules
-     (for example "all callers agree") live in `common/src/rstest/` so their
-     tests run.
-  4. Green, lowering and facts. In `collector.rs::lower_path_arg`, lower
-     `DefKind::Static { mutability: Mut, .. }` to `Unsupported`. Extend
-     `CallSiteRecord` with `call_shape: CallShape { is_setup_position: bool,
-     has_fixture_receiver: bool }` computed in the visitor from the parent
-     HIR node (a `let` initializer, optionally through `?`) and the lowered
-     receiver atom. This adds facts; it does not change fingerprints or
-     deduplication. Keep `collector.rs` under 400 lines by placing the shape
-     computation in `visitor.rs` or a new `call_shape.rs`.
-  5. Add `test(example_harness_collects_expansion_shapes)` (or the chosen
-     name) to the `.config/nextest.toml` overrides in both profiles and to
+     expecting `unsupported` at that position, and with the `ADAPT-SAFE` rows:
+     a multi-`#[case]` test calling the helper once (one test, one call), a
+     `#[values]` matrix (one test), and two same-named tests in different
+     modules (two tests). Add a unit test (runnable since #724) for the
+     call-shape computation. Run and observe the expected failures.
+  2. Green, lowering. In `collector.rs::lower_path_arg`, lower
+     `DefKind::Static { mutability: Mut, .. }` to `Unsupported`.
+  3. Green, facts. Extend `CallSiteRecord` with
+     `call_shape: CallShape { is_setup_position: bool, has_fixture_receiver:
+     bool }`, computed from the parent HIR node (a `let` initializer,
+     optionally through `?`) and the lowered receiver atom. This adds facts; it
+     does not change fingerprints or deduplication. Keep `collector.rs` under
+     400 lines by placing the computation in a new `call_shape.rs`.
+  4. Add any renamed or new harness test to the `.config/nextest.toml`
+     overrides in both profiles and to
      `tests/workflow_contracts/nextest_overrides.py`.
-  6. Refactor and gate.
-- Requirements and gaps: `LA-DET`, `LA-FIX+`, `LA-FP`, `ADAPT-SAFE`.
-- Acceptance evidence: both exact-summary tests pass; three gates pass;
-  `make test-workflow-contracts` passes.
-- Conformance check: `LA-DET` and `LA-FIX+` satisfied for every EP-M0 shape;
-  `collect_rstest_companion_test_functions` unchanged; new public items only
-  (`collect_rstest_inner_test_bodies`, `rstest_fixture_items`,
-  `fixture_bound_parameters`); no persisted-format change.
-- Recovery: revert the milestone commits; the lint returns to 8.2.2
-  behaviour. If the tolerance is breached, offer the P0 fallback or a split.
+  5. Refactor and gate.
+- Requirements and gaps: `LA-FP`, `ADAPT-SAFE`, and the call-shape inputs of
+  `LA-TRIG+`.
+- Acceptance evidence: the exact-summary and call-shape tests pass; three
+  gates pass; `make test-workflow-contracts` passes.
+- Conformance check: fingerprint and deduplication semantics unchanged apart
+  from the recorded `static mut` rule; no public interface change.
+- Recovery: revert the milestone commits; the lint returns to its
+  post-prerequisite behaviour.
 - Compatibility decision: none (private and pre-1.0 surfaces).
 
 ### EP-M4: emission helper and crate-post diagnostics
@@ -926,8 +973,10 @@ measures precision on real code; EP-M6 closes documentation.
 - Outcome: the lint emits one localizable diagnostic per qualifying helper,
   attributed to the helper's `HirId`, honouring every precision rule.
 - Work:
-  1. Refactor first (separate commit): move the collection-summary support
-     from `src/driver.rs` into `src/summary.rs` with no behaviour change.
+  1. Check `src/driver.rs` size after the prerequisites; if growth would pass
+     400 lines, first extract a module in a separate behaviour-preserving
+     commit. (The draft's summary extraction is no longer needed: `main` moved
+     the summary writer into `whitaker_lint_core::testing::summary`.)
   2. Red. Add `examples/aggregation_diagnostics.rs` and its expected
      `examples/aggregation_diagnostics.stderr`. Contents: a no-argument helper
      (`none`); a fixtures-only helper with four call sites (`fixtures`, note
@@ -975,8 +1024,8 @@ measures precision on real code; EP-M6 closes documentation.
 - Conformance check: `LA-DIAG` satisfied with `span_lint_hir_and_then` at the
   helper `HirId`; `A-LEVEL` and `A-COMBINED` confirmed; new public item
   `clippy_utils::diagnostics::span_lint_hir_and_then` only.
-- Recovery: revert the milestone commits; the summary extraction commit can
-  stay.
+- Recovery: revert the milestone commits; any preparatory extraction commit
+  can stay.
 - Remaining gaps: full UI matrix and configuration variants (8.2.4), Fluent
   files (8.5.2), remediation guide (8.5.3).
 - Compatibility decision: none.
@@ -1007,11 +1056,12 @@ measures precision on real code; EP-M6 closes documentation.
      with `LA-TRIG+` and `LA-FIX+`, and reference the ADR from §Diagnostic
      strategy. State that lint A has a single anchor and no
      `emit_once_per_group` option, unlike lint C.
-  2. `docs/adrs/adr-0014-rstest-helper-aggregation-and-emission-anchoring.md`
-     (serial re-confirmed) following `docs/documentation-style-guide.md`
-     (lines 524 to 648), including the deferred alternatives; add it to
-     `docs/contents.md`.
-  3. `docs/users-guide.md` §`rstest_helper_should_be_fixture` (line 943):
+  2. `docs/adrs/adr-0030-rstest-helper-aggregation-and-emission-anchoring.md`
+     (serial re-confirmed by scanning every remote branch) following the ADR
+     section of `docs/documentation-style-guide.md`, including the deferred
+     alternatives; add it to `docs/contents.md`.
+  3. `docs/users-guide.md` §`rstest_helper_should_be_fixture` (line 1651 at
+     `e6eca8a3`):
      replace the "Bootstraps" and "diagnostic-silent" text with the trigger
      contract, the meaning of "call" and "test", per-compilation-unit counts,
      the diagnostic shape, suppression (`#[allow]`, and
@@ -1024,10 +1074,10 @@ measures precision on real code; EP-M6 closes documentation.
      permitted callers: any Dylint lint crate; composition: wrap it with
      lint-specific message resolution, do not re-implement it), the
      `helper_group` kernel (scope, the rule that contract changes update the
-     Verus sidecar and oracle), `collect_rstest_inner_test_bodies`,
-     `rstest_fixture_items`, and `fixture_bound_parameters` (reuse by lint C
-     permitted; semantics fail closed). Update §Standard vs Experimental Lints
-     (line 5056). Record the dead lint-crate unit tests as a known gap.
+     Verus sidecar and oracle), and the call-shape facts. The prerequisite
+     helpers (`collect_rstest_inner_test_bodies`, `rstest_fixture_items`,
+     `fixture_bound_parameters`) are documented by #725 and #726. Update
+     §Standard vs Experimental Lints (line 6742 at `e6eca8a3`).
   5. `docs/roadmap.md`: mark 8.2.3 `[x]` with a status paragraph in the style
      of 8.2.2.
   6. Run `make fmt`, `make markdownlint`, and `make nixie`.
@@ -1304,16 +1354,16 @@ In `crates/whitaker_lint_core/src/hir/` (new modules; existing functions
 unchanged):
 
 ```rust
-// rstest_roots.rs
+// rstest_roots.rs (delivered by prerequisite #725; expected shape)
 pub fn collect_rstest_inner_test_bodies(cx: &LateContext<'_>) -> HashSet<hir::HirId>;
-// rstest_bindings.rs
+// rstest_bindings.rs (delivered by prerequisite #726; expected shape)
 pub fn rstest_fixture_items(cx: &LateContext<'_>) -> RstestFixtureItems;
 pub fn fixture_bound_parameters(cx: &LateContext<'_>, root: LocalDefId, fixtures: &RstestFixtureItems)
     -> Option<FixtureBindings>;
 ```
 
-In the lint crate, new private modules `src/summary.rs` (extracted),
-`src/aggregate.rs`, `src/diagnostic.rs`, and possibly `src/call_shape.rs`.
+In the lint crate, new private modules `src/aggregate.rs`, `src/diagnostic.rs`,
+and `src/call_shape.rs`.
 
 Message contract for 8.5.2: key `rstest_helper_should_be_fixture`, attributes
 `.note`, `.more_calls`, and `.help`; arguments `helper` (string), `calls`,
@@ -1376,3 +1426,16 @@ and `docs/rstest-bdd-users-guide.md` (step definitions). Skills: `execplans`,
   so the pure kernel and proof precede the evidence repair, with a hard
   constraint that diagnostics follow the repair. Effect on remaining work:
   EP-M3 and EP-M4 are larger; EP-M5 is new; the ADR covers more decisions.
+- 2026-12-09, rebased onto `origin/main` at `e6eca8a3` and revised on the
+  user's direction. Changes: decisions 1 to 4 accepted; decision 5 superseded
+  by a new `Prerequisites` section naming issues #724 (dead lint-crate unit
+  tests), #725 (plain `#[rstest]` collection), and #726 (provider-parameter
+  provenance), delivered as stacked pull requests beneath #606; EP-M3 reduced to
+  `static mut` lowering, call-shape facts, and `ADAPT-SAFE` rows; EP-M0
+  becomes a re-check of the merged prerequisites; references refreshed for
+  `main`'s changes (ADR `0014` opt-in replacing feature gating, ADR `0013`
+  node-origin classifier, ADR `0024` pre-expansion precedent, the moved summary
+  writer and companion module, nextest override lines, guide and roadmap line
+  numbers); ADR serial moved from `0014` to `0030`. Effect on remaining work:
+  implementation waits for the three prerequisites; the plan's own scope
+  shrinks.
