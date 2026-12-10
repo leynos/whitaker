@@ -124,7 +124,9 @@ pull request (#606) on top:
    inner-body roots (the nested same-named function inside rstest's outer
    harness function), requiring rstest provenance and walking closures and
    `.await` so `#[timeout]`, `RSTEST_TIMEOUT`, and `async` shapes are covered.
-   Branch `issue-725-collect-plain-rstest-tests`.
+   Provenance is the harness body's generated block, because the generated call
+   re-uses the user's identifier spans. Branch
+   `issue-725-collect-plain-rstest-tests`.
 3. #726, "Classify `#[case]` and provider parameters by rstest binding
    provenance". Implements `LA-FIX+` (decision 2). Branch
    `issue-726-classify-rstest-provider-params`.
@@ -293,6 +295,12 @@ Verus sidecars and `.stderr` fixtures) towards line limits.
   (69 commits ahead of the draft's base `d9eb8a09`; no conflicts, the branch
   only adds this file) and refreshed every reference that `main` had moved.
 - [x] (2026-12-09) Raised prerequisite issues #724, #725, and #726.
+- [x] (2026-12-10) #724: removed `test = false`; all 25 library unit tests
+  build and pass unchanged under `make test`'s flags. Added failure messages to
+  every assertion, a manifest guard (`tests/lib_test_target.rs`), and a
+  developers' guide note. Gates pending under heavy admission load.
+- [x] (2026-12-10) Characterized rstest 0.29.1 expansion shapes and hygiene
+  for #725 and #726 (see `Surprises & discoveries`); drafted both modules.
 - [ ] Prerequisite pull requests for #724, #725, and #726 merged.
 - [ ] Plan approval by the user.
 - [ ] EP-M0: baseline and prerequisite re-check.
@@ -374,6 +382,22 @@ Verus sidecars and `.stderr` fixtures) towards line limits.
   `whitaker_common::test_support::run_in_child` because process-wide
   environment mutation is now forbidden. Impact: references refreshed; EP-M4 no
   longer needs a summary extraction; ADR serial moves to `0030`.
+
+- Observation: the 25 library unit tests of the lint crate compiled and passed
+  as soon as `test = false` was removed (2026-12-10); nothing had rotted, but
+  most assertions lacked the failure messages `AGENTS.md` requires. Impact:
+  #724 is a configuration fix plus assertion messages and a manifest guard.
+- Observation: in rstest 0.29.1 the generated call from a plain test's outer
+  harness to its nested user function re-uses the user's identifier spans
+  (`plain /* #0 */(base /* #0 */)` under `-Zunpretty=expanded,hygiene`), so the
+  call span is not provenance evidence. The harness body's braces and the
+  `default` segment of `fixture::default()` do carry rstest's expansion mark.
+  `#[timeout]` moves the call into a closure passed to
+  `execute_with_timeout_sync`; `#[with(5)]` binds through
+  `fixture::partial_1(5)`; `#[from(base)]` binds through `base::default()`;
+  case and matrix inputs bind through plain `let input = 1;`. Impact: #725 keys
+  root discovery on a generated harness block, and #726 keys fixture
+  classification on a generated `default` segment of a local struct.
 
 ## Decision log
 
@@ -502,6 +526,13 @@ Verus sidecars and `.stderr` fixtures) towards line limits.
   `LA-TRIG+`, `LA-FIX+`, and all-or-nothing qualification, because users will
   write attributes against them. The draft's `0014` was taken on `main` before
   approval. Date/Author: 2026-11-11, revised 2026-12-09.
+- Decision: #725's root discovery and #726's binding classification live in
+  the lint crate (`src/roots.rs` and `src/bindings.rs`), not in a new
+  `whitaker_lint_core::hir` module as first proposed. Rationale: the
+  developers' guide keeps compiler-aware rstest HIR logic in this crate until a
+  second consumer exists, and test-context lints already treat a nested
+  function inside a test as test code, so no other lint needs either helper.
+  Date/Author: 2026-12-10.
 
 ## Outcomes & retrospective
 
@@ -1075,8 +1106,8 @@ measures precision on real code; EP-M6 closes documentation.
      lint-specific message resolution, do not re-implement it), the
      `helper_group` kernel (scope, the rule that contract changes update the
      Verus sidecar and oracle), and the call-shape facts. The prerequisite
-     helpers (`collect_rstest_inner_test_bodies`, `rstest_fixture_items`,
-     `fixture_bound_parameters`) are documented by #725 and #726. Update
+     helpers (`collect_plain_rstest_bodies` and
+     `collect_generated_caller_facts`) are documented by #725 and #726. Update
      §Standard vs Experimental Lints (line 6742 at `e6eca8a3`).
   5. `docs/roadmap.md`: mark 8.2.3 `[x]` with a status paragraph in the style
      of 8.2.2.
@@ -1350,16 +1381,17 @@ Rejection precedence (best effort, pinned by tests only): `Empty`,
 inconsistent position reported as `MixedKinds`, `DifferingConstants`, or
 `DifferingFixtureNames`, then `BelowMinCalls`, then `BelowMinDistinctTests`.
 
-In `crates/whitaker_lint_core/src/hir/` (new modules; existing functions
-unchanged):
+In the lint crate (private modules delivered by the prerequisites; see the
+decision log entry of 2026-12-10 for why they are not in `whitaker_lint_core`):
 
 ```rust
-// rstest_roots.rs (delivered by prerequisite #725; expected shape)
-pub fn collect_rstest_inner_test_bodies(cx: &LateContext<'_>) -> HashSet<hir::HirId>;
-// rstest_bindings.rs (delivered by prerequisite #726; expected shape)
-pub fn rstest_fixture_items(cx: &LateContext<'_>) -> RstestFixtureItems;
-pub fn fixture_bound_parameters(cx: &LateContext<'_>, root: LocalDefId, fixtures: &RstestFixtureItems)
-    -> Option<FixtureBindings>;
+// src/roots.rs (prerequisite #725; expected shape)
+pub(crate) fn collect_plain_rstest_bodies(cx: &LateContext<'_>) -> HashSet<hir::HirId>;
+// src/bindings.rs (prerequisite #726; expected shape)
+pub(crate) enum ArgProvenance { FixtureDefault, Other }
+pub(crate) fn fixture_positions(arity: usize, calls: &[Vec<ArgProvenance>]) -> Vec<bool>;
+pub(crate) fn collect_generated_caller_facts(cx: &LateContext<'_>, roots: &HashSet<LocalDefId>)
+    -> GeneratedCallerFacts;
 ```
 
 In the lint crate, new private modules `src/aggregate.rs`, `src/diagnostic.rs`,
