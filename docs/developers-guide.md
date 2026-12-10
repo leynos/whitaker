@@ -6834,6 +6834,18 @@ crate consumes the same HIR lowering policy. Until then, keep compiler-aware
 HIR logic in the lint crate and keep the pure `ArgAtom`/`ArgFingerprint` model
 in `whitaker_common::rstest`.
 
+The collector and driver helpers are crate-private, so their `rstest` tables and
+`proptest` properties run as library unit tests (`src/collector_tests.rs` and
+`src/driver_tests.rs`). Keep the crate's `[lib]` test target enabled:
+`make test` builds a `rustc_private` lint crate's library test binary under its
+`-C prefer-dynamic -Z force-unstable-if-unmarked` flags, as
+`single_binding_paragraph` and `no_expect_outside_tests` also do. A
+`test = false` entry would drop these tests from every run without failing a
+build, which is how they went unexercised until issue #724;
+`tests/lib_test_target.rs` now fails if the entry returns. `module_max_lines`,
+`bumpy_road_function` and `conditional_max_n_branches` still set `test = false`
+and are outside that guard.
+
 ### Numeric and span bounds in complexity diagnostics
 
 The Bumpy Road and conditional-branch lints convert counts at the boundary

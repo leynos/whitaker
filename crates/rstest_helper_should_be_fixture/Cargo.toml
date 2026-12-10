@@ -11,7 +11,12 @@ documentation.workspace = true
 
 [lib]
 crate-type = ["cdylib", "rlib"]
-test = false
+# The lib test target stays enabled: the collector, driver configuration, and
+# visitor helpers are crate-private, so their `rstest` tables and `proptest`
+# properties have to run as library unit tests. `make test`'s
+# `-C prefer-dynamic -Z force-unstable-if-unmarked` flags let a `rustc_private`
+# lint crate's lib test binary build, as `single_binding_paragraph` and
+# `no_expect_outside_tests` already show (issue #724).
 
 [features]
 default = []
