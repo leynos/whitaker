@@ -28,6 +28,7 @@ dylint-driver = [
     "dep:rstest_helper_should_be_fixture",
     "dep:string_continuation_style",
     "dep:missing_docs_in_test_functions",
+    "dep:rustc_attr_ir",
     "dep:rustc_hir",
     "dep:rustc_lint",
     "dep:rustc_session",
@@ -48,6 +49,7 @@ serde = { workspace = true }
 thiserror = { workspace = true }
 whitaker-common = { workspace = true }
 dylint_linting = { workspace = true, optional = true }
+rustc_attr_ir = { workspace = true, optional = true }
 rustc_lint = { workspace = true, optional = true }
 rustc_session = { workspace = true, optional = true }
 rustc_hir = { workspace = true, optional = true }

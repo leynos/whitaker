@@ -19,15 +19,17 @@ use rustc_ast::ast::{MetaItem, MetaItemInner};
 #[cfg(feature = "dylint-driver")]
 use rustc_ast::{AttrStyle, Path as AstPath};
 #[cfg(feature = "dylint-driver")]
+use rustc_attr_ir::{Attribute as HirAttribute, AttributeKind as HirAttributeKind};
+#[cfg(feature = "dylint-driver")]
 use rustc_hir as hir;
 #[cfg(feature = "dylint-driver")]
 use rustc_hir::Node;
 #[cfg(feature = "dylint-driver")]
-use rustc_hir::attrs::AttributeKind as HirAttributeKind;
-#[cfg(feature = "dylint-driver")]
 use rustc_lint::LateContext;
 #[cfg(feature = "dylint-driver")]
 use rustc_span::sym;
+#[cfg(feature = "dylint-driver")]
+use whitaker_lint_core::hir::{attribute_doc_str, attribute_meta_items, attribute_path_symbols};
 
 /// Derive test status and `main` membership from a HIR node's ancestry.
 ///
@@ -60,7 +62,7 @@ pub(crate) fn summarize_context(cx: &LateContext<'_>, hir_id: hir::HirId) -> Con
 
 #[cfg(feature = "dylint-driver")]
 /// Convert a HIR node with its attributes into a context stack entry.
-fn context_entry_for(node: Node<'_>, attrs: &[hir::Attribute]) -> Option<ContextEntry> {
+fn context_entry_for(node: Node<'_>, attrs: &[HirAttribute]) -> Option<ContextEntry> {
     match node {
         Node::Item(item) => item_context_entry(item, attrs),
         Node::ImplItem(item) => matches!(item.kind, hir::ImplItemKind::Fn(..)).then(|| {
@@ -80,7 +82,7 @@ fn context_entry_for(node: Node<'_>, attrs: &[hir::Attribute]) -> Option<Context
 
 /// Convert a HIR item (function, module, or impl) into a context stack entry.
 #[cfg(feature = "dylint-driver")]
-fn item_context_entry(item: &hir::Item<'_>, attrs: &[hir::Attribute]) -> Option<ContextEntry> {
+fn item_context_entry(item: &hir::Item<'_>, attrs: &[HirAttribute]) -> Option<ContextEntry> {
     match &item.kind {
         hir::ItemKind::Fn { .. } => {
             item_name(item).map(|name| ContextEntry::function(name, convert_attributes(attrs)))
@@ -97,26 +99,35 @@ fn item_context_entry(item: &hir::Item<'_>, attrs: &[hir::Attribute]) -> Option<
 }
 
 #[cfg(feature = "dylint-driver")]
-fn convert_attributes(attrs: &[hir::Attribute]) -> Vec<Attribute> {
-    attrs.iter().map(convert_attribute).collect()
+fn convert_attributes(attrs: &[HirAttribute]) -> Vec<Attribute> {
+    attrs
+        .iter()
+        .flat_map(|attr| match attr {
+            // rustc folds lint-level attributes into one parsed attribute.
+            HirAttribute::Parsed(HirAttributeKind::LintCheck(_)) => {
+                whitaker_lint_core::hir::attributes_from_hir(attr)
+            }
+            _ => vec![convert_attribute(attr)],
+        })
+        .collect()
 }
 
 #[cfg(feature = "dylint-driver")]
 /// Convert a rustc attribute into the shared attribute representation.
-fn convert_attribute(attr: &hir::Attribute) -> Attribute {
+fn convert_attribute(attr: &HirAttribute) -> Attribute {
     let kind = match attribute_style(attr) {
         AttrStyle::Inner => AttributeKind::Inner,
         AttrStyle::Outer => AttributeKind::Outer,
     };
-    let path = if attr.doc_str().is_some() {
+    let path = if attribute_doc_str(attr).is_some() {
         AttributePath::from("doc")
     } else {
         // Parsed attributes (like #[must_use]) don't have an accessible path;
         // calling path() on them would panic.
-        let hir::Attribute::Unparsed(_) = attr else {
+        let Some(segments) = attribute_path_symbols(attr) else {
             return Attribute::new(AttributePath::from(PARSED_ATTRIBUTE_PLACEHOLDER), kind);
         };
-        let mut names = attr.path().into_iter().map(|symbol| symbol.to_string());
+        let mut names = segments.iter().map(ToString::to_string);
         names.next().map_or_else(
             || AttributePath::from("unknown"),
             |first| AttributePath::new(std::iter::once(first).chain(names)),
@@ -128,11 +139,11 @@ fn convert_attribute(attr: &hir::Attribute) -> Attribute {
 
 #[cfg(feature = "dylint-driver")]
 /// Return the shared outer or inner style of a rustc attribute.
-fn attribute_style(attr: &hir::Attribute) -> AttrStyle {
+fn attribute_style(attr: &HirAttribute) -> AttrStyle {
     match attr {
-        hir::Attribute::Unparsed(item) => item.style,
-        hir::Attribute::Parsed(HirAttributeKind::DocComment { style, .. }) => *style,
-        hir::Attribute::Parsed(_) => AttrStyle::Outer,
+        HirAttribute::Tool { item, .. } | HirAttribute::DeriveHelper(item) => item.style,
+        HirAttribute::Parsed(HirAttributeKind::DocComment { style, .. }) => *style,
+        HirAttribute::Parsed(_) => AttrStyle::Outer,
     }
 }
 
@@ -144,29 +155,23 @@ fn item_name(item: &hir::Item<'_>) -> Option<String> {
 #[cfg(feature = "dylint-driver")]
 /// Returns `true` when the attribute is `#[cfg(test)]` or a `cfg_attr(test, cfg(test))`
 /// wrapper, ensuring test-only scopes are treated as exempt.
-fn is_cfg_test_attribute(attr: &hir::Attribute) -> bool {
+fn is_cfg_test_attribute(attr: &HirAttribute) -> bool {
     // Parsed attributes (like #[must_use]) are not cfg-related; skip them to
     // avoid panics when calling path() on arbitrary parsed attributes.
-    let hir::Attribute::Unparsed(_) = attr else {
-        return false;
-    };
-
-    let path = attr.path();
-    let [name] = path.as_slice() else {
+    let Some([name]) = attribute_path_symbols(attr) else {
         return false;
     };
 
     if *name == sym::cfg {
-        return attr
-            .meta_item_list()
-            .is_some_and(|items| items.iter().cloned().any(meta_item_inner_contains_test));
+        return attribute_meta_items(attr)
+            .is_some_and(|items| items.into_iter().any(meta_item_inner_contains_test));
     }
 
     if *name != sym::cfg_attr {
         return false;
     }
 
-    attr.meta_item_list().is_some_and(check_cfg_attr_for_test)
+    attribute_meta_items(attr).is_some_and(check_cfg_attr_for_test)
 }
 
 #[cfg(feature = "dylint-driver")]

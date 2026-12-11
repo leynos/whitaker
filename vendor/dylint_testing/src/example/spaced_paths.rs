@@ -59,6 +59,10 @@ fn compiles_example_from_spaced_dependency_paths() -> Result<()> {
     // The nested `cargo rustc` run inherits this, so every dependency path in
     // the recovered compiler arguments contains a space.
     let _target_dir = VarGuard::set("CARGO_TARGET_DIR", &target_dir);
+    // A caller that splits Cargo's build directory from its target directory
+    // would send the intermediate artefacts, and with them the dependency
+    // paths, somewhere without a space.
+    let _build_dir = VarGuard::set("CARGO_BUILD_BUILD_DIR", &target_dir);
     // `make test` builds this crate with `-Z force-unstable-if-unmarked`, and
     // the nested build inherits it. The fixture's dependencies would then be
     // marked unstable, and the example, compiled by `compiletest` as a
@@ -251,12 +255,30 @@ fn write_fixture_file(root: &Path, relative: &str, contents: &str) -> Result<()>
 }
 
 /// Assert that a dependency artefact with `prefix` exists in the target dir.
+///
+/// Cargo keeps dependency artefacts in `debug/deps`, or, from its build-dir
+/// layout, in `debug/build/<package>/<hash>/out`; either counts.
 fn expect_dependency_artefact(target_dir: &Path, prefix: &str) -> Result<()> {
-    let deps = target_dir.join("debug").join("deps");
-    let found = fs::read_dir(&deps)
-        .with_context(|| format!("Could not read `{}`", deps.display()))?
-        .filter_map(Result::ok)
-        .any(|entry| entry.file_name().to_string_lossy().starts_with(prefix));
-    ensure!(found, "Expected `{prefix}*` under `{}`", deps.display());
+    let debug = target_dir.join("debug");
+    let mut directories = vec![debug.join("deps")];
+    if let Ok(packages) = fs::read_dir(debug.join("build")) {
+        for package in packages.filter_map(Result::ok) {
+            if let Ok(hashes) = fs::read_dir(package.path()) {
+                directories.extend(
+                    hashes
+                        .filter_map(Result::ok)
+                        .map(|hash| hash.path().join("out")),
+                );
+            }
+        }
+    }
+    let found = directories.iter().any(|directory| {
+        fs::read_dir(directory).is_ok_and(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .any(|entry| entry.file_name().to_string_lossy().starts_with(prefix))
+        })
+    });
+    ensure!(found, "Expected `{prefix}*` under `{}`", debug.display());
     Ok(())
 }

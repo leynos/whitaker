@@ -73,15 +73,41 @@ fn prepared_dylint_libs_given(
         return dylint_libs(name, toolchain);
     }
     let metadata = dylint_internal::cargo::metadata(current_dir()?)?;
-    let debug_directory = metadata
-        .build_directory
-        .as_ref()
-        .unwrap_or(&metadata.target_directory)
-        .join("debug");
-    let library: PathBuf = debug_directory
-        .join(library_filename_with_toolchain(name, toolchain))
-        .into_std_path_buf();
+    let file_name = library_filename_with_toolchain(name, toolchain);
+    let library = prepared_library_location(
+        metadata
+            .build_directory
+            .as_ref()
+            .map(|dir| dir.as_std_path()),
+        metadata.target_directory.as_std_path(),
+        &file_name,
+        Path::is_file,
+    );
     serde_json::to_string(&[library]).map_err(Into::into)
+}
+
+/// Where the prepared, toolchain-qualified library sits.
+///
+/// `dylint-link` copies the plain library beside the file the linker wrote.
+/// Cargo writes a `cdylib` under the build directory, or straight into the
+/// target directory when the two are split, depending on its version, so the
+/// copy can be in either `debug` directory. The build directory wins when both
+/// hold it; when neither does, it is still the answer Dylint itself gives.
+fn prepared_library_location(
+    build_directory: Option<&Path>,
+    target_directory: &Path,
+    file_name: &str,
+    exists: impl Fn(&Path) -> bool,
+) -> PathBuf {
+    let build = build_directory
+        .unwrap_or(target_directory)
+        .join("debug")
+        .join(file_name);
+    if exists(&build) {
+        return build;
+    }
+    let target = target_directory.join("debug").join(file_name);
+    if exists(&target) { target } else { build }
 }
 
 #[cfg(test)]
@@ -89,6 +115,42 @@ mod tests {
     //! Unit tests for the build environment helpers.
 
     use super::*;
+
+    #[test]
+    fn a_library_in_the_target_directory_is_found_when_the_build_directory_is_split() {
+        let found = |path: &Path| path == Path::new("/target/debug/libx@tc.so");
+
+        let location = prepared_library_location(
+            Some(Path::new("/build")),
+            Path::new("/target"),
+            "libx@tc.so",
+            found,
+        );
+
+        assert_eq!(location, Path::new("/target/debug/libx@tc.so"));
+    }
+
+    #[test]
+    fn the_build_directory_answers_when_both_hold_the_library_or_neither_does() {
+        let both = prepared_library_location(
+            Some(Path::new("/build")),
+            Path::new("/target"),
+            "libx@tc.so",
+            |_| true,
+        );
+        let neither = prepared_library_location(
+            Some(Path::new("/build")),
+            Path::new("/target"),
+            "libx@tc.so",
+            |_| false,
+        );
+        let unsplit =
+            prepared_library_location(None, Path::new("/target"), "libx@tc.so", |_| false);
+
+        assert_eq!(both, Path::new("/build/debug/libx@tc.so"));
+        assert_eq!(neither, Path::new("/build/debug/libx@tc.so"));
+        assert_eq!(unsplit, Path::new("/target/debug/libx@tc.so"));
+    }
 
     #[test]
     fn an_absent_copy_flag_counts_as_prepared() {

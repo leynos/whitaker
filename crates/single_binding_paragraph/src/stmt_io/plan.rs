@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use rustc_hir::{
     self as hir,
     HirId,
-    intravisit::{self, Visitor, nested_filter},
+    intravisit::{self, IgnoreNested, Visitor},
 };
 use rustc_span::Span;
 use whitaker_common::rstest::{UserEditableSpan, recover_user_editable_span};
@@ -107,7 +107,7 @@ struct BlockCollector<'tcx> {
 }
 
 impl<'tcx> Visitor<'tcx> for BlockCollector<'tcx> {
-    type NestedFilter = nested_filter::None;
+    type NestedFilter = IgnoreNested;
 
     /// Records a block, then visits its statements and tail.
     fn visit_block(&mut self, block: &'tcx hir::Block<'tcx>) {

@@ -286,8 +286,7 @@ fn artefact_key(message: &Value) -> Result<String, String> {
     let mut features = message
         .get("features")
         .and_then(Value::as_array)
-        .map(|values| values.iter().filter_map(Value::as_str).collect::<Vec<_>>())
-        .unwrap_or_default();
+        .map_or_default(|values| values.iter().filter_map(Value::as_str).collect::<Vec<_>>());
     features.sort_unstable();
     Ok(format!(
         "{package_id}\t{name}\t{kinds}\ttest={is_test}\tfeatures={}",

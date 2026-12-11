@@ -2501,6 +2501,34 @@ is on the container (`body_fn#5`). `DEC-002`'s wrapper-depth gate is mandatory
 and `EP-M2` proceeds as written. No observation falsifies an axiom, so RFC 0002
 needs no further amendment for this milestone.
 
+### `EV-M0-transcript` re-recorded (2026-12-11, `nightly-2026-11-26`)
+
+The toolchain bump runbook re-runs the probe on every move of the pin. The
+probe crate is the one above, with an added `captured_into_format` macro, built
+with `cargo rustc -- -Zunpretty=expanded` under `nightly-2026-11-26` (rustc
+1.102.0-nightly `6c709eb42 2026-11-25`), outside the workspace.
+
+- Every built-in and both forwarding forms still reach the AST as
+  `format_args!` carrying the joined literal:
+  `format_args!("direct format join")`, `format_args!("direct println join\n")`,
+  `format_args!("direct write join")`, `format_args!("direct assert join")`,
+  `format_args!("forwarded println join\n")`,
+  `format_args!("forwarded format join")` and
+  `format_args!("local macro join")`. `log::info!` and `tracing::info!` still
+  surface `format_args!("log join")` and `format_args!("tracing join")`.
+- The `$l:literal` capture used plainly (`let _captured = $l;`) stays an
+  ordinary literal with the continuation intact.
+- A `$l:literal` captured into `format!("{}", $l)` expands to
+  `format_args!("{0}", "captured {} join \ ...")`: the literal is an argument,
+  not the format string, as before.
+- `-Zunpretty=expanded,hygiene`: `fn rootfn /* 3351#0 */` against
+  `fn body_fn /* 3350#5 */`. A call-site metavariable arrives at the root
+  context and a macro-body token is marked, as before.
+
+AXIOM-1, AXIOM-2, AXIOM-3 and AXIOM-7 still match, so `is_source_literal` has
+not changed meaning on this nightly, and `DEC-002`'s wrapper-depth gate remains
+mandatory.
+
 ### `EV-BASELINE`
 
 Measured 2026-10-18 on the pre-change tree (`HEAD` = `7ee807d9`), via

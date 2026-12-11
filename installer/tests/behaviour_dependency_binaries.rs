@@ -71,8 +71,8 @@ impl DependencyBinaryInstaller for StubRepositoryInstaller {
         match &self.behaviour {
             RepositoryInstallerBehaviour::Success
             | RepositoryInstallerBehaviour::SuccessWithFailedVerification => {
-                dirs.executables().map_or_else(
-                    || Err(DependencyBinaryInstallError::MissingBinDir),
+                dirs.executables().map_or(
+                    Err(DependencyBinaryInstallError::MissingBinDir),
                     |bin_dir| {
                         // Stage a runnable fake at the returned path: dylint-link
                         // verification probes the extracted binary directly. The

@@ -84,11 +84,9 @@ impl MacroAwareCognitiveComplexity {
     fn is_test_function(&self, cx: &LateContext<'_>, def_id: LocalDefId) -> bool {
         let hir_id = cx.tcx.local_def_id_to_hir_id(def_id);
         self.harness_test_functions.contains(&hir_id)
-            || cx
-                .tcx
-                .hir_attrs(hir_id)
-                .iter()
-                .any(|attribute| attribute.has_name(sym::test))
+            || cx.tcx.hir_attrs(hir_id).iter().any(|attribute| {
+                whitaker_lint_core::hir::attribute_path_symbols(attribute) == Some(&[sym::test])
+            })
     }
 }
 

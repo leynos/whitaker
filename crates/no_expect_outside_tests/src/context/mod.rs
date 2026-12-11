@@ -7,8 +7,9 @@ use rustc_ast::{
     ast::{MetaItem, MetaItemInner},
     attr::data_structures::CfgEntry,
 };
+use rustc_attr_ir::{Attribute as HirAttribute, AttributeKind as HirAttributeKind};
 use rustc_hir as hir;
-use rustc_hir::{Node, attrs::AttributeKind as HirAttributeKind};
+use rustc_hir::Node;
 use rustc_lint::LateContext;
 use rustc_span::sym;
 use whitaker_common::{
@@ -20,7 +21,12 @@ use whitaker_common::{
     PARSED_ATTRIBUTE_PLACEHOLDER,
     in_test_like_context_with,
 };
-use whitaker_lint_core::hir::has_test_like_hir_attributes;
+use whitaker_lint_core::hir::{
+    attribute_doc_str,
+    attribute_meta_items,
+    attribute_path_symbols,
+    has_test_like_hir_attributes,
+};
 
 #[derive(Default, Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ContextSummary {
@@ -84,7 +90,7 @@ pub(crate) fn collect_context(
 
 fn has_test_ancestry(
     has_test_context_ancestry: bool,
-    attrs: &[hir::Attribute],
+    attrs: &[HirAttribute],
     is_function_item: bool,
     additional_test_attributes: &[AttributePath],
 ) -> bool {
@@ -132,7 +138,7 @@ pub(crate) fn summarize_context(
 }
 
 /// Convert a HIR node with its attributes into a context stack entry.
-fn context_entry_for(node: Node<'_>, attrs: &[hir::Attribute]) -> Option<ContextEntry> {
+fn context_entry_for(node: Node<'_>, attrs: &[HirAttribute]) -> Option<ContextEntry> {
     match node {
         Node::Item(item) => item_context_entry(item, attrs),
         Node::ImplItem(item) => matches!(item.kind, hir::ImplItemKind::Fn(..)).then(|| {
@@ -151,7 +157,7 @@ fn context_entry_for(node: Node<'_>, attrs: &[hir::Attribute]) -> Option<Context
 }
 
 /// Convert a HIR item (function, module, or impl) into a context stack entry.
-fn item_context_entry(item: &hir::Item<'_>, attrs: &[hir::Attribute]) -> Option<ContextEntry> {
+fn item_context_entry(item: &hir::Item<'_>, attrs: &[HirAttribute]) -> Option<ContextEntry> {
     match &item.kind {
         hir::ItemKind::Fn { .. } => {
             item_name(item).map(|name| ContextEntry::function(name, convert_attributes(attrs)))
@@ -167,25 +173,34 @@ fn item_context_entry(item: &hir::Item<'_>, attrs: &[hir::Attribute]) -> Option<
     }
 }
 
-fn convert_attributes(attrs: &[hir::Attribute]) -> Vec<Attribute> {
-    attrs.iter().map(convert_attribute).collect()
+fn convert_attributes(attrs: &[HirAttribute]) -> Vec<Attribute> {
+    attrs
+        .iter()
+        .flat_map(|attr| match attr {
+            // rustc folds lint-level attributes into one parsed attribute.
+            HirAttribute::Parsed(HirAttributeKind::LintCheck(_)) => {
+                whitaker_lint_core::hir::attributes_from_hir(attr)
+            }
+            _ => vec![convert_attribute(attr)],
+        })
+        .collect()
 }
 
 /// Convert a rustc attribute into the shared attribute representation.
-fn convert_attribute(attr: &hir::Attribute) -> Attribute {
+fn convert_attribute(attr: &HirAttribute) -> Attribute {
     let kind = match attribute_style(attr) {
         AttrStyle::Inner => AttributeKind::Inner,
         AttrStyle::Outer => AttributeKind::Outer,
     };
-    let path = if attr.doc_str().is_some() {
+    let path = if attribute_doc_str(attr).is_some() {
         AttributePath::from("doc")
     } else {
         // Parsed attributes (like #[must_use]) don't have an accessible path;
         // calling path() on them would panic.
-        let hir::Attribute::Unparsed(_) = attr else {
+        let Some(segments) = attribute_path_symbols(attr) else {
             return Attribute::new(AttributePath::from(PARSED_ATTRIBUTE_PLACEHOLDER), kind);
         };
-        let mut names = attr.path().into_iter().map(|symbol| symbol.to_string());
+        let mut names = segments.iter().map(ToString::to_string);
         names.next().map_or_else(
             || AttributePath::from("unknown"),
             |first| AttributePath::new(std::iter::once(first).chain(names)),
@@ -236,11 +251,11 @@ where
 ///     // The enclosing item participates in test-only compilation.
 /// }
 /// ```
-pub(crate) fn is_cfg_test_attribute(attr: &hir::Attribute) -> bool {
+pub(crate) fn is_cfg_test_attribute(attr: &HirAttribute) -> bool {
     // rustc replaces an evaluated `#[cfg(..)]` with a parsed `cfg_trace` marker
     // that records the predicate that held, so an item that was compiled in
     // only because `cfg(test)` is active carries it rather than `cfg(test)`.
-    if let hir::Attribute::Parsed(HirAttributeKind::CfgTrace(entries)) = attr {
+    if let HirAttribute::Parsed(HirAttributeKind::CfgTrace(entries)) = attr {
         return entries
             .iter()
             .any(|(entry, _)| cfg_entry_requires_test(entry));
@@ -248,26 +263,20 @@ pub(crate) fn is_cfg_test_attribute(attr: &hir::Attribute) -> bool {
 
     // Other parsed attributes (like #[must_use]) are not cfg-related; skip them
     // to avoid panics when calling path() on arbitrary parsed attributes.
-    let hir::Attribute::Unparsed(_) = attr else {
-        return false;
-    };
-
-    let path = attr.path();
-    let [name] = path.as_slice() else {
+    let Some([name]) = attribute_path_symbols(attr) else {
         return false;
     };
 
     if *name == sym::cfg {
-        return attr
-            .meta_item_list()
-            .is_some_and(|items| items.iter().cloned().any(meta_item_inner_contains_test));
+        return attribute_meta_items(attr)
+            .is_some_and(|items| items.into_iter().any(meta_item_inner_contains_test));
     }
 
     if *name != sym::cfg_attr {
         return false;
     }
 
-    attr.meta_item_list().is_some_and(check_cfg_attr_for_test)
+    attribute_meta_items(attr).is_some_and(check_cfg_attr_for_test)
 }
 
 /// Report whether an evaluated `cfg` predicate can hold only under `cfg(test)`.
@@ -346,11 +355,11 @@ fn item_name(item: &hir::Item<'_>) -> Option<String> {
 }
 
 /// Return the shared outer or inner style of a rustc attribute.
-fn attribute_style(attr: &hir::Attribute) -> AttrStyle {
+fn attribute_style(attr: &HirAttribute) -> AttrStyle {
     match attr {
-        hir::Attribute::Unparsed(item) => item.style,
-        hir::Attribute::Parsed(HirAttributeKind::DocComment { style, .. }) => *style,
-        hir::Attribute::Parsed(_) => AttrStyle::Outer,
+        HirAttribute::Tool { item, .. } | HirAttribute::DeriveHelper(item) => item.style,
+        HirAttribute::Parsed(HirAttributeKind::DocComment { style, .. }) => *style,
+        HirAttribute::Parsed(_) => AttrStyle::Outer,
     }
 }
 

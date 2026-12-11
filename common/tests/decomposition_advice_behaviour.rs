@@ -113,7 +113,7 @@ fn csv_list_trims_values() {
 #[test]
 fn csv_list_handles_empty_and_extra_commas() {
     let empty: CsvList = "".parse().unwrap_or_else(|never| match never {});
-    assert!(empty.into_vec().is_empty());
+    assert_eq!(empty.into_vec(), [] as [String; 0]);
 
     let values: CsvList = ",a,,b,".parse().unwrap_or_else(|never| match never {});
     assert_eq!(values.into_vec(), ["a", "b"]);

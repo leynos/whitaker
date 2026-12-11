@@ -3,6 +3,7 @@
 //! The adapter inspects rustc's expanded syntax tree and delegates byte-level
 //! analysis to `whitaker_string_literals`.
 #![cfg_attr(feature = "dylint-driver", feature(rustc_private))]
+#![cfg_attr(feature = "dylint-driver", feature(default_field_values))]
 #![deny(clippy::arithmetic_side_effects)]
 
 #[cfg(feature = "dylint-driver")]

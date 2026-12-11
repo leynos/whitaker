@@ -124,7 +124,8 @@ fn unknown_fields(config_source: &RefCell<Option<String>>) {
 #[when("the shared configuration is loaded")]
 #[expect(
     clippy::expect_used,
-    reason = "`expect` keeps the panic message concise per review guidance"
+    reason = "a malformed fixture must panic inside the unwind guard, where the scenario records \
+              it"
 )]
 fn load_config(
     config_source: &RefCell<Option<String>>,

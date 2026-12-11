@@ -16,7 +16,7 @@ fn an_absent_table_selects_nothing() {
     let loaded = load::<Infallible>(Ok(None), &ExperimentalSelection::none())
         .expect("an absent table is valid");
     assert_eq!(loaded.selection, ExperimentalSelection::none());
-    assert!(loaded.redundant.is_empty());
+    assert_eq!(loaded.redundant, [] as [&str; 0]);
 }
 
 /// A listed lint is selected and its neighbours are not.

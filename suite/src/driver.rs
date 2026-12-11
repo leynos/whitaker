@@ -83,16 +83,53 @@ rustc_lint::late_lint_methods!(
 /// let mut store = LintStore::new();
 /// register_suite_lints(&mut store, &ExperimentalSelection::none());
 /// assert_eq!(store.get_lints().len(), 13);
-/// assert_eq!(store.late_passes.len(), 1);
-/// assert_eq!(store.pre_expansion_passes.len(), 0);
 /// ```
 pub fn register_suite_lints(store: &mut LintStore, selection: &ExperimentalSelection) {
-    store.register_lints(SUITE_LINT_DECLS);
-    store.register_late_pass(|_| Box::new(SuitePass::new()));
+    register_suite(store, selection);
+}
+
+/// Registers the suite into any [`SuiteRegistry`].
+///
+/// [`register_suite_lints`] calls this with a [`LintStore`]; the registration
+/// tests call it with a recording registry, because rustc keeps the store's
+/// pass lists private.
+pub fn register_suite<R>(registry: &mut R, selection: &ExperimentalSelection)
+where
+    R: SuiteRegistry + ?Sized,
+{
+    registry.declare_lints(SUITE_LINT_DECLS);
+    registry.register_fused_pass();
     experimental_passes()
         .iter()
         .filter(|pass| selection.contains(pass.name))
-        .for_each(|pass| (pass.register)(store));
+        .for_each(|pass| registry.register_experimental(pass));
+}
+
+/// Where the suite's declarations and passes go.
+///
+/// rustc's `LintStore` keeps its pass lists private from `nightly-2026-10-30`,
+/// so a test cannot count the passes registered into one. The suite therefore
+/// registers through this trait: [`LintStore`] forwards to rustc, and a test
+/// registry records each call.
+pub trait SuiteRegistry {
+    /// Declares every suite lint, selected or not.
+    fn declare_lints(&mut self, lints: &[&'static Lint]);
+
+    /// Registers the always-on combined late pass.
+    fn register_fused_pass(&mut self);
+
+    /// Registers the pass of one selected experimental lint.
+    fn register_experimental(&mut self, pass: &ExperimentalPass);
+}
+
+impl SuiteRegistry for LintStore {
+    fn declare_lints(&mut self, lints: &[&'static Lint]) { self.register_lints(lints); }
+
+    fn register_fused_pass(&mut self) {
+        self.register_late_lint_pass(Box::new(|_| Box::new(SuitePass::new())));
+    }
+
+    fn register_experimental(&mut self, pass: &ExperimentalPass) { (pass.register)(self); }
 }
 
 /// One experimental lint's pass wiring: the name that opts it in, the phase
@@ -179,7 +216,7 @@ fn register_late<P>(store: &mut LintStore)
 where
     P: for<'tcx> LateLintPass<'tcx> + Default + 'static,
 {
-    store.register_late_pass(|_| Box::new(P::default()));
+    store.register_late_lint_pass(Box::new(|_| Box::new(P::default())));
 }
 
 /// Registers an early pass of type `P`.
@@ -187,7 +224,7 @@ fn register_early<P>(store: &mut LintStore)
 where
     P: EarlyLintPass + Default + 'static,
 {
-    store.register_early_pass(|| Box::new(P::default()));
+    store.register_early_lint_pass(Box::new(|| Box::new(P::default())));
 }
 
 /// Registers a pre-expansion pass of type `P`.
@@ -195,7 +232,7 @@ fn register_pre_expansion<P>(store: &mut LintStore)
 where
     P: EarlyLintPass + Default + 'static,
 {
-    store.register_pre_expansion_pass(|| Box::new(P::default()));
+    store.register_pre_expansion_lint_pass(Box::new(|| Box::new(P::default())));
 }
 
 /// The lowercase names of the lints a default `P` declares.

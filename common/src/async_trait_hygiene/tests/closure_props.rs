@@ -25,8 +25,7 @@ fn draw_graph(
         .map(|node| {
             successors
                 .get(node)
-                .map(|drawn| drawn.iter().map(|raw| clamp(*raw)).collect())
-                .unwrap_or_default()
+                .map_or_default(|drawn| drawn.iter().map(|raw| clamp(*raw)).collect())
         })
         .collect();
     (

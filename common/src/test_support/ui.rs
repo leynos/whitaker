@@ -230,7 +230,7 @@ mod tests {
 
         let fixtures = discover_fixtures(&directory).expect("discover fixtures");
 
-        assert!(fixtures.is_empty());
+        assert_eq!(fixtures, [] as [std::path::PathBuf; 0]);
     }
 
     #[test]

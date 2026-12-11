@@ -34,7 +34,7 @@ fn attribute_with_str_arguments_handles_empty() {
     let attribute =
         Attribute::with_str_arguments(AttributePath::from("allow"), AttributeKind::Outer, &[]);
 
-    assert!(attribute.arguments().is_empty());
+    assert_eq!(attribute.arguments(), [] as [String; 0]);
 }
 
 #[rstest]

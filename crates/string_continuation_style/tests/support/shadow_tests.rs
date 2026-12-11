@@ -26,6 +26,7 @@ use rustc_ast::{
         PathSegment,
         Safety,
         UseTree,
+        UseTreeAndId,
         UseTreeKind,
         Visibility,
         VisibilityKind,
@@ -61,7 +62,6 @@ fn item(kind: ItemKind) -> ast::Item {
         vis: Visibility {
             kind: VisibilityKind::Inherited,
             span: DUMMY_SP,
-            tokens: None,
         },
         kind,
         tokens: None,
@@ -107,7 +107,6 @@ fn path(name: Name) -> Path {
     Path {
         span: DUMMY_SP,
         segments: segments.into(),
-        tokens: None,
     }
 }
 
@@ -162,7 +161,10 @@ fn simple(rename: Option<Name>) -> UseTreeKind { UseTreeKind::Simple(rename.map(
 fn nested(trees: Vec<UseTree>) -> UseTreeKind {
     let items = trees
         .into_iter()
-        .map(|tree| (tree, DUMMY_NODE_ID))
+        .map(|inner| UseTreeAndId {
+            inner,
+            id: DUMMY_NODE_ID,
+        })
         .collect::<Vec<_>>();
     UseTreeKind::Nested {
         items: items.into(),
@@ -177,7 +179,6 @@ fn extern_crate(name: Name, has_macro_use: bool) -> ast::Item {
         crate_item.attrs.push(attr::mk_attr_word(
             &generator,
             AttrStyle::Outer,
-            Safety::Default,
             sym::macro_use,
             DUMMY_SP,
         ));

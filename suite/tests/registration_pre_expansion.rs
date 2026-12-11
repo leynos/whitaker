@@ -8,14 +8,13 @@
 #![feature(rustc_private)]
 #![cfg(feature = "dylint-driver")]
 
-use rustc_lint::LintStore;
 use whitaker_common::experimental::{ExperimentalSelection, resolve};
-use whitaker_suite::{
-    PassKind,
-    experimental_passes,
-    register_suite_lints,
-    suite_lint_names_for_pass,
-};
+use whitaker_suite::{PassKind, experimental_passes, register_suite, suite_lint_names_for_pass};
+
+#[path = "support/recording.rs"]
+mod recording;
+
+use recording::RecordingRegistry;
 
 /// The lint this file exists to check.
 const NAME: &str = "missing_docs_in_test_functions";
@@ -27,8 +26,8 @@ const NAME: &str = "missing_docs_in_test_functions";
 /// inert rather than merely quiet.
 #[test]
 fn an_unselected_lint_is_declared_but_has_no_pass() {
-    let mut store = LintStore::new();
-    register_suite_lints(&mut store, &ExperimentalSelection::none());
+    let mut store = RecordingRegistry::new();
+    register_suite(&mut store, &ExperimentalSelection::none());
 
     let declared: Vec<String> = store
         .get_lints()
@@ -42,7 +41,7 @@ fn an_unselected_lint_is_declared_but_has_no_pass() {
         "the suite must declare the lint even when no repository opts in, got {declared:?}",
     );
     assert_eq!(
-        store.pre_expansion_passes.len(),
+        store.pass_count(PassKind::PreExpansion),
         0,
         "an unselected experimental lint must register no pre-expansion pass"
     );
@@ -52,21 +51,16 @@ fn an_unselected_lint_is_declared_but_has_no_pass() {
 /// exactly this lint.
 #[test]
 fn an_opted_in_lint_registers_exactly_one_matching_pass() {
-    let mut store = LintStore::new();
+    let mut store = RecordingRegistry::new();
     let selection = resolve(&[NAME]).expect("the lint is a known experimental lint");
-    register_suite_lints(&mut store, &selection);
+    register_suite(&mut store, &selection);
 
     assert_eq!(
-        store.pre_expansion_passes.len(),
+        store.pass_count(PassKind::PreExpansion),
         1,
         "the opt-in must register exactly one pre-expansion pass"
     );
-    let registered: Vec<String> = store
-        .pre_expansion_passes
-        .iter()
-        .flat_map(|factory| factory().get_lints())
-        .map(rustc_lint::Lint::name_lower)
-        .collect();
+    let registered = store.declared_by(PassKind::PreExpansion);
     assert_eq!(
         registered,
         [String::from(NAME)],

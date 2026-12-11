@@ -103,7 +103,7 @@ fn exit_code_for_run_result_returns_zero_on_success() {
     let mut stderr = Vec::new();
     let exit_code = exit_code_for_run_result(Ok(()), &mut stderr);
     assert_eq!(exit_code, 0);
-    assert!(stderr.is_empty());
+    assert_eq!(stderr, [] as [u8; 0]);
 }
 
 #[test]

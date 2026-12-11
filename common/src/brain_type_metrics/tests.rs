@@ -79,7 +79,7 @@ fn wmc_methods_with_zero_cc_contribute_nothing() {
 #[rstest]
 fn brain_methods_empty_slice_returns_empty() {
     let result = brain_methods(&[], 25, 80);
-    assert!(result.is_empty());
+    assert_eq!(result, [] as [&MethodMetrics; 0]);
 }
 
 /// Check that no methods qualify when all fall below the configured thresholds.
@@ -90,7 +90,7 @@ fn brain_methods_no_qualifying_methods() {
         MethodMetrics::new("medium", 15, 60),
     ];
     let result = brain_methods(&methods, 25, 80);
-    assert!(result.is_empty());
+    assert_eq!(result, [] as [&MethodMetrics; 0]);
 }
 
 /// Check that one qualifying method is returned by the brain-method filter.
@@ -131,7 +131,7 @@ fn brain_methods_single_threshold_match_excluded(
 ) {
     let methods = vec![MethodMetrics::new(method_name, cc, loc)];
     let result = brain_methods(&methods, 25, 80);
-    assert!(result.is_empty());
+    assert_eq!(result, [] as [&MethodMetrics; 0]);
 }
 
 // ---------------------------------------------------------------------------

@@ -23,7 +23,7 @@ For most situations, you can add the following to your library's `lib.rs` file:
 ```rust
 #[test]
 fn ui() {
-    dylint_testing::ui_test(env!("CARGO_PKG_NAME"), "ui");
+    dylint_testing::ui_test(env!("CARGO_CRATE_NAME"), "ui");
 }
 ```
 
@@ -127,7 +127,7 @@ Additional documentation on `compiletest_rs` can be found in [its repository].
 
 ## Whitaker patch
 
-This source is based on `dylint_testing` 6.3.0. Whitaker's local patch makes
+This source is based on `dylint_testing` 6.5.0. Whitaker's local patch makes
 example-target discovery accept Cargo commands that place a compiler wrapper
 before `rustc`. The test runner can then keep configured compiler wrappers
 active while recovering the example's linking flags. It also groups the five
@@ -148,7 +148,9 @@ The `build_env` module answers the questions Whitaker's UI tests used to settle
 by setting `DYLINT_LINK_ENABLE_COPY_LIBRARY` and `VCPKG_ROOT` on the test
 process. `initialize` treats the toolchain-qualified library as prepared unless
 the caller set the flag to `0`, and computes its location directly instead of
-asking `dylint_libs`, which reads the flag from the process; on Windows it
+asking `dylint_libs`, which reads the flag from the process. It looks in the
+build directory's `debug` directory first and then the target directory's,
+because Cargo writes a `cdylib` to either when the two are split; on Windows it
 passes `VCPKG_ROOT` to the library build's own command when that variable is
 absent. Whitaker's UI tests therefore do not set either around a run.
 `compiletest` has no way to pass other variables, such as `DYLINT_LOCALE`, to

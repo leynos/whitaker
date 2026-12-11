@@ -89,7 +89,7 @@ fn safe_resolves_bumpy_label_with_its_fluent_arguments() {
     );
 
     assert_eq!(label, "Complexity bump 2 spans 6 lines.");
-    assert!(report.recorded_messages().is_empty());
+    assert_eq!(report.recorded_messages(), [] as [std::string::String; 0]);
 }
 
 #[test]

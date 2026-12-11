@@ -86,7 +86,7 @@ impl RollingWindow {
         clippy::indexing_slicing,
         reason = "bounds pre-validated by the caller's loop range"
     )]
-    fn slide(&self, rolling: u64, codes: &[u64], start: usize) -> u64 {
+    const fn slide(&self, rolling: u64, codes: &[u64], start: usize) -> u64 {
         let outgoing = codes[start - 1];
         let incoming = codes[start + self.width - 1];
         rolling
@@ -100,7 +100,12 @@ impl RollingWindow {
         clippy::indexing_slicing,
         reason = "bounds pre-validated by the caller's length check and loop range"
     )]
-    fn fingerprint(&self, tokens: &[NormalizedToken], start: usize, hash: u64) -> Fingerprint {
+    const fn fingerprint(
+        &self,
+        tokens: &[NormalizedToken],
+        start: usize,
+        hash: u64,
+    ) -> Fingerprint {
         Fingerprint::new(
             hash,
             tokens[start].range.start..tokens[start + self.width - 1].range.end,

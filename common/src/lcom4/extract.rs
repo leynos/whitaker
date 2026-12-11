@@ -137,6 +137,10 @@ impl MethodInfoBuilder {
     /// builder.record_field_access("x", false);
     /// assert!(!builder.is_empty());
     /// ```
+    #[expect(
+        clippy::missing_const_for_fn,
+        reason = "BTreeSet::is_empty is not yet stable as a const fn"
+    )]
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.accessed_fields.is_empty() && self.called_methods.is_empty()
@@ -357,7 +361,7 @@ mod tests {
     #[rstest]
     fn collect_empty_iterator() {
         let infos = collect_method_infos(Vec::new());
-        assert!(infos.is_empty());
+        assert_eq!(infos, [] as [MethodInfo; 0]);
     }
 
     /// Check that collected method information preserves source order.

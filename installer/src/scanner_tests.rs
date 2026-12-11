@@ -129,7 +129,7 @@ fn lints_for_bumpy_road_crate_returns_single_lint() {
 #[test]
 fn lints_for_unknown_crate_returns_empty() {
     let lints = lints_for_library(&CrateName::from("unknown_crate"));
-    assert!(lints.is_empty());
+    assert_eq!(lints, [] as [&str; 0]);
 }
 
 #[test]

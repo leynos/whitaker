@@ -1,5 +1,10 @@
 //! Recovery tests for the example-harness lock protocol.
 
+#[expect(
+    deprecated,
+    reason = "std::fs::set_times bypasses the capability-based filesystem policy and cap-std has \
+              no equivalent"
+)]
 use filetime::{FileTime, set_file_mtime};
 
 use super::super::*;
@@ -86,6 +91,11 @@ fn lock_cleanup_does_not_remove_a_different_owner() {
 }
 
 /// Age a lock directory for stale-recovery tests.
+#[expect(
+    deprecated,
+    reason = "std::fs::set_times bypasses the capability-based filesystem policy and cap-std has \
+              no equivalent"
+)]
 fn make_example_harness_lock_stale(path: &Path) {
     let Some(stale_modified) =
         SystemTime::now().checked_sub(EXAMPLE_HARNESS_LOCK_STALE_AFTER + Duration::from_secs(1))

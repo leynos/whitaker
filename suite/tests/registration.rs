@@ -9,7 +9,6 @@ use std::{
 
 use rstest::fixture;
 use rstest_bdd_macros::{given, scenario, then, when};
-use rustc_lint::LintStore;
 use whitaker_common::experimental::{
     EXPERIMENTAL_LINTS as EXPERIMENTAL,
     ExperimentalSelection,
@@ -17,15 +16,21 @@ use whitaker_common::experimental::{
 };
 use whitaker_suite::{
     PassKind,
+    SuiteRegistry,
     experimental_passes,
-    register_suite_lints,
+    register_suite,
     suite_lint_decls,
     suite_lint_names,
     suite_lint_names_for_pass,
 };
 
+#[path = "support/recording.rs"]
+mod recording;
+
+use recording::RecordingRegistry;
+
 struct RegistrationWorld {
-    store: RefCell<LintStore>,
+    store: RefCell<RecordingRegistry>,
     result: RefCell<Result<(), String>>,
     selection: RefCell<ExperimentalSelection>,
 }
@@ -33,14 +38,14 @@ struct RegistrationWorld {
 impl RegistrationWorld {
     fn new() -> Self {
         Self {
-            store: RefCell::new(LintStore::new()),
+            store: RefCell::new(RecordingRegistry::new()),
             result: RefCell::new(Ok(())),
             selection: RefCell::new(ExperimentalSelection::none()),
         }
     }
 
     fn reset(&self) {
-        *self.store.borrow_mut() = LintStore::new();
+        *self.store.borrow_mut() = RecordingRegistry::new();
         *self.result.borrow_mut() = Ok(());
         *self.selection.borrow_mut() = ExperimentalSelection::none();
     }
@@ -56,7 +61,7 @@ fn given_empty_store(world: &RegistrationWorld) { world.reset(); }
 #[given("the suite lints are already registered")]
 fn given_already_registered(world: &RegistrationWorld) {
     given_empty_store(world);
-    register_suite_lints(&mut world.store.borrow_mut(), &world.selection.borrow());
+    register_suite(&mut *world.store.borrow_mut(), &world.selection.borrow());
 }
 
 /// Add the named experimental lint to the repository's opt-in.
@@ -79,7 +84,7 @@ fn given_all_enabled(world: &RegistrationWorld) {
 #[when("I register the suite lints")]
 fn when_register_suite(world: &RegistrationWorld) {
     let registration = catch_unwind(AssertUnwindSafe(|| {
-        register_suite_lints(&mut world.store.borrow_mut(), &world.selection.borrow());
+        register_suite(&mut *world.store.borrow_mut(), &world.selection.borrow());
     }))
     .map_err(|panic| {
         panic.downcast_ref::<&str>().map_or_else(
@@ -104,12 +109,12 @@ fn then_registered_suite_lints(world: &RegistrationWorld) {
 
 #[then("the late pass count is {count}")]
 fn then_late_pass_count(world: &RegistrationWorld, count: usize) {
-    assert_eq!(world.store.borrow().late_passes.len(), count);
+    assert_eq!(world.store.borrow().pass_count(PassKind::Late), count);
 }
 
 #[then("the early pass count is {count}")]
 fn then_early_pass_count(world: &RegistrationWorld, count: usize) {
-    assert_eq!(world.store.borrow().early_passes.len(), count);
+    assert_eq!(world.store.borrow().pass_count(PassKind::Early), count);
 }
 
 /// Asserts the registered early pass reports the string-continuation lint.
@@ -120,13 +125,7 @@ fn then_early_pass_count(world: &RegistrationWorld, count: usize) {
 /// not a compile error.
 #[then("the early pass is the string continuation style pass")]
 fn then_early_pass_is_string_continuation(world: &RegistrationWorld) {
-    let store = world.store.borrow();
-    let registered: Vec<String> = store
-        .early_passes
-        .iter()
-        .flat_map(|factory| factory().get_lints())
-        .map(rustc_lint::Lint::name_lower)
-        .collect();
+    let registered = world.store.borrow().declared_by(PassKind::Early);
 
     assert_eq!(
         registered,
@@ -143,13 +142,7 @@ fn then_early_pass_is_string_continuation(world: &RegistrationWorld) {
 /// declaring a lint that never runs. Unselected early lints must have no pass.
 #[then("every selected early lint descriptor has a registered early pass")]
 fn then_every_early_descriptor_is_registered(world: &RegistrationWorld) {
-    let store = world.store.borrow();
-    let registered: Vec<String> = store
-        .early_passes
-        .iter()
-        .flat_map(|factory| factory().get_lints())
-        .map(rustc_lint::Lint::name_lower)
-        .collect();
+    let registered = world.store.borrow().declared_by(PassKind::Early);
 
     let selection = world.selection.borrow();
     let expected: Vec<String> = suite_lint_names_for_pass(PassKind::Early)
@@ -315,13 +308,13 @@ fn experimental_pass_entries_declare_the_lint_they_are_named_for() {
 #[test]
 fn experimental_pass_entries_register_one_pass_in_their_descriptor_phase() {
     for pass in experimental_passes() {
-        let mut store = LintStore::new();
-        (pass.register)(&mut store);
+        let mut registry = RecordingRegistry::new();
+        registry.register_experimental(&pass);
 
         let (late, early, pre_expansion) = (
-            store.late_passes.len(),
-            store.early_passes.len(),
-            store.pre_expansion_passes.len(),
+            registry.pass_count(PassKind::Late),
+            registry.pass_count(PassKind::Early),
+            registry.pass_count(PassKind::PreExpansion),
         );
         let (expected_late, expected_early, expected_pre_expansion) = match pass.kind {
             PassKind::Late => (1, 0, 0),
@@ -348,23 +341,23 @@ fn experimental_pass_entries_register_one_pass_in_their_descriptor_phase() {
 /// pass per experimental lint, none twice.
 #[test]
 fn enabling_every_experimental_lint_registers_each_pass_once() {
-    let mut store = LintStore::new();
+    let mut store = RecordingRegistry::new();
     let selection = ExperimentalSelection::all();
-    register_suite_lints(&mut store, &selection);
+    register_suite(&mut store, &selection);
     let passes = experimental_passes();
     let count_of = |kind| passes.iter().filter(|pass| pass.kind == kind).count();
     assert_eq!(
-        store.late_passes.len(),
+        store.pass_count(PassKind::Late),
         1 + count_of(PassKind::Late),
         "the fused pass plus one per experimental late lint"
     );
     assert_eq!(
-        store.early_passes.len(),
+        store.pass_count(PassKind::Early),
         count_of(PassKind::Early),
         "one early pass per experimental early lint"
     );
     assert_eq!(
-        store.pre_expansion_passes.len(),
+        store.pass_count(PassKind::PreExpansion),
         count_of(PassKind::PreExpansion),
         "one pre-expansion pass per experimental pre-expansion lint"
     );

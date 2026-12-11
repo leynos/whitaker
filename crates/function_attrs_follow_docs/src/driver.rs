@@ -6,9 +6,12 @@
 //! by implementation details such as `#[inline]` or `#[allow]` attributes.
 #[path = "driver_attr_info.rs"]
 mod attr_info;
+#[path = "driver_hidden_attrs.rs"]
+mod hidden_attrs;
 
 use std::borrow::Cow;
 
+use rustc_attr_ir::Attribute as HirAttribute;
 use rustc_hir as hir;
 use rustc_lint::{DiagDecorator, LateContext, LateLintPass, LintContext};
 use rustc_span::Span;
@@ -154,7 +157,7 @@ impl FunctionKind {
 /// Context for checking function attributes.
 struct FunctionAttributeCheck<'tcx, 'a> {
     cx: &'a LateContext<'tcx>,
-    attrs: &'a [hir::Attribute],
+    attrs: &'a [HirAttribute],
     item_span: Span,
     kind: FunctionKind,
     localizer: &'a Localizer,
@@ -166,7 +169,7 @@ fn check_function_attributes(check: &FunctionAttributeCheck<'_, '_>) {
     let mut infos: Vec<AttrInfo> = check
         .attrs
         .iter()
-        .filter_map(AttrInfo::try_from_hir)
+        .flat_map(AttrInfo::all_from_hir)
         .collect();
     infos.retain(|info| {
         attribute_within_item(
@@ -175,6 +178,10 @@ fn check_function_attributes(check: &FunctionAttributeCheck<'_, '_>) {
             check.item_span,
         )
     });
+    // Attribute-macro attributes are consumed before HIR, so recover those that
+    // sit above a doc comment from the source text.
+    let hidden = hidden_attrs::recover_hidden_attributes(check.cx, &infos);
+    infos.extend(hidden);
     // Attribute macros can reorder attributes in HIR; rely on source order instead.
     infos.sort_by_key(AttrInfo::source_order_key);
 

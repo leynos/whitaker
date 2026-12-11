@@ -75,7 +75,7 @@ impl Iterator for MarkCursor {
 fn expansion_mark(expn: ExpnId) -> Option<ExpansionMark> {
     match expn.expn_data().kind {
         ExpnKind::Root => None,
-        ExpnKind::Desugaring(_) => Some(ExpansionMark::Desugaring),
+        ExpnKind::Desugaring(..) => Some(ExpansionMark::Desugaring),
         ExpnKind::Macro(..) => Some(ExpansionMark::Macro),
         ExpnKind::AstPass(_) => Some(ExpansionMark::AstPass),
     }

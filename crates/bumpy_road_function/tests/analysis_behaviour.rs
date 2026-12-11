@@ -89,7 +89,10 @@ fn detect_bumps_ignores_short_spikes() {
     let smoothed = vec![0.0, 4.0, 0.0];
     let bumps = detect_bumps(&smoothed, 3.0, 2);
 
-    assert!(bumps.is_empty());
+    assert_eq!(
+        bumps,
+        [] as [bumpy_road_function::analysis::BumpInterval; 0]
+    );
 }
 
 #[rstest]

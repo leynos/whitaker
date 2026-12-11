@@ -211,11 +211,13 @@ fn module_qualifies_as_rstest_companion_module<'tcx>(
 /// const that rstest emits (and manual fixtures replicate) as synthesis
 /// evidence.
 fn is_harness_descriptor_const(item: &hir::Item<'_>) -> bool {
-    matches!(item.kind, hir::ItemKind::Const(..))
-        && item
-            .kind
-            .ident()
-            .is_some_and(|ident| ident.name == *HARNESS_DESCRIPTOR_SYMBOL)
+    matches!(
+        item.kind,
+        hir::ItemKind::Const(..) | hir::ItemKind::Static(..)
+    ) && item
+        .kind
+        .ident()
+        .is_some_and(|ident| ident.name == *HARNESS_DESCRIPTOR_SYMBOL)
 }
 
 /// Returns whether `items` contains a `fn` with a matching sibling `const`,
@@ -242,6 +244,17 @@ fn is_harness_descriptor_const(item: &hir::Item<'_>) -> bool {
 fn module_has_inner_harness_descriptor_pairs<'tcx>(items: &[&'tcx hir::Item<'tcx>]) -> bool {
     let imports_test_crate = module_imports_test_crate(items);
 
+    // From nightly-2026-10-30 the harness nests the test function inside a
+    // `static` descriptor, so the function is no longer a module item. A
+    // `static` beside `extern crate test` is the harness's descriptor.
+    if imports_test_crate
+        && items
+            .iter()
+            .any(|item| matches!(item.kind, hir::ItemKind::Static(..)))
+    {
+        return true;
+    }
+
     items
         .iter()
         .enumerate()
@@ -257,7 +270,7 @@ fn module_has_inner_harness_descriptor_pairs<'tcx>(items: &[&'tcx hir::Item<'tcx
                     |(s_id, s_name, s_span)| {
                         s_id != fn_id
                             && s_name == fn_name
-                            && (s_span.source_equal(fn_span)
+                            && (s_span.lo_hi() == fn_span.lo_hi()
                                 || (imports_test_crate && fn_index.abs_diff(const_index) == 1))
                     },
                 )

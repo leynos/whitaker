@@ -78,7 +78,7 @@ fn cli_rejects_missing_library_files_and_release_dir() {
 fn cli_parses_release_dir_flag() {
     let cli = PackageCli::parse_from(cli_args(&["--release-dir", "/tmp/target/release"]));
     assert_eq!(cli.release_dir, Some(PathBuf::from("/tmp/target/release")));
-    assert!(cli.library_files.is_empty());
+    assert_eq!(cli.library_files, [] as [PathBuf; 0]);
 }
 
 #[test]
