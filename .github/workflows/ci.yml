@@ -607,6 +607,8 @@ jobs:
         run: make lint
 
       - name: Workflow contract tests
+        env:
+          PYTEST_XDIST_WORKERS: ${{ env.LINUX_RUNNER_VCPUS }}
         run: make test-workflow-contracts
 
       - name: Package the root CLI

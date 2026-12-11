@@ -592,11 +592,19 @@ workflow-test: workflow-test-deps ## Run opt-in GitHub workflow smoke tests with
 	}
 	@ACT_WORKFLOW_TESTS=1 $(WORKFLOW_TEST_VENV)/bin/python -m pytest tests/workflows
 
+# Worker count for the contract suite's pytest-xdist `-n`. CI passes the
+# runner's vCPU budget (`LINUX_RUNNER_VCPUS`) so `auto` cannot oversubscribe it.
+PYTEST_XDIST_WORKERS ?= auto
+
 test-workflow-contracts: ## Validate the CV-005 CodeScene contracts and the workflow caller contracts
 	@export PATH="$$PATH:$(TOOL_PATH_SUFFIX)"; command -v $(UV) >/dev/null || { echo "uv is required for workflow contract tests"; exit 1; }
 	@export PATH="$$PATH:$(TOOL_PATH_SUFFIX)"; $(CV005_CONTRACTS) check --repository .
-	@export PATH="$$PATH:$(TOOL_PATH_SUFFIX)"; $(UV) run --with 'pytest>=8' --with 'pyyaml>=6' --with 'ruamel.yaml>=0.19.1,<0.20' --with 'hypothesis>=6' --with 'pytest-xdist>=3' pytest tests/workflow_contracts --doctest-modules -q -n auto --dist loadfile
+	@export PATH="$$PATH:$(TOOL_PATH_SUFFIX)"; $(UV) run --with 'pytest>=8' --with 'pyyaml>=6' --with 'ruamel.yaml>=0.19.1,<0.20' --with 'hypothesis>=6' --with 'pytest-xdist==3.8.0' pytest tests/workflow_contracts --doctest-modules -q -n $(PYTEST_XDIST_WORKERS) --dist loadfile
 
+# The checker suites below (markdown format, glibc baseline, prune safety,
+# sccache health, clippy nightly gap, skill metadata) run serial: each target is
+# 5 to 38 tests and takes 0 to 16 s in CI (jobs API, 2026-12-07 and
+# 2026-12-11), so xdist's worker start-up would cost more than it saves.
 test-markdown-format: ## Validate the Markdown formatter checker
 	@PYTHONPATH=scripts $(UV_ENV) $(UV) run --no-project --python 3.14 \
 		--with pytest==9.0.2 --with hypothesis==6.151.9 \
