@@ -120,6 +120,15 @@ const INTEGRATION_UI: TestIdentity<'static> = TestIdentity {
     name: TestName("ui"),
 };
 
+/// The `ui` harness in `brain_type`, whose two lanes run inside one top-level
+/// `fn ui()` (D-15). It reaches the broad clause by the same exact-name term
+/// as any other integration binary, so the crate needs no override of its own.
+const BRAIN_TYPE_UI: TestIdentity<'static> = TestIdentity {
+    package: PackageName("brain_type"),
+    binary: BinaryName("ui"),
+    name: TestName("ui"),
+};
+
 /// A localized harness in `macro_aware_cognitive_complexity`, which the
 /// broad clause's exact-name term `test(=ui)` misses.
 ///
@@ -177,6 +186,17 @@ fn serial_dylint_ui_filter_captures_integration_ui_binaries(
             .unwrap_or_else(|error| panic!("profile.{}: {error}", profile.0)),
         "profile.{}: the {SERIAL_UI_GROUP} filter must select an integration binary named `ui` \
          whose top-level test is also named `ui`; found filter: {}",
+        profile.0,
+        filter.0
+    );
+    // `brain_type`'s single `ui` harness (D-15) is the same shape and must be
+    // captured by the same clause, so its nested builds inherit the allowance.
+    assert!(
+        filter
+            .selects(BRAIN_TYPE_UI)
+            .unwrap_or_else(|error| panic!("profile.{}: {error}", profile.0)),
+        "profile.{}: the {SERIAL_UI_GROUP} filter must select brain_type's `ui` harness; found \
+         filter: {}",
         profile.0,
         filter.0
     );

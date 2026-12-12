@@ -791,6 +791,16 @@ jobs:
           DYLINT_DRIVER_HIT: ${{ steps.dylint-driver.outputs.cache-hit }}
         run: bash scripts/record-cache-observations.sh
 
+      - name: Ensure unzip is available
+        # The setup action unpacks its helper binaries with `unzip`, which the
+        # current Windows runner image no longer ships; provision it before
+        # setup so the lane does not fail at installation time.
+        run: |
+          set -euo pipefail
+          if ! command -v unzip >/dev/null 2>&1; then
+            choco install unzip -y --no-progress
+          fi
+
       - name: Setup Rust
         id: setup-rust
         # `cache-provider: external` stops the shared action archiving

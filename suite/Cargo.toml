@@ -24,6 +24,7 @@ dylint-driver = [
     # Every experimental lint is compiled in so the prebuilt suite carries
     # them all. None runs until a repository opts in through
     # `[whitaker] experimental` in `dylint.toml` (ADR 0014).
+    "dep:brain_type",
     "dep:macro_aware_cognitive_complexity",
     "dep:rstest_helper_should_be_fixture",
     "dep:string_continuation_style",
@@ -60,6 +61,7 @@ conditional_max_n_branches = { path = "../crates/conditional_max_n_branches", op
 module_max_lines = { path = "../crates/module_max_lines", optional = true, features = ["dylint-driver", "constituent"] }
 no_unwrap_or_else_panic = { path = "../crates/no_unwrap_or_else_panic", optional = true, features = ["dylint-driver", "constituent"] }
 no_std_fs_operations = { path = "../crates/no_std_fs_operations", optional = true, features = ["dylint-driver", "constituent"] }
+brain_type = { path = "../crates/brain_type", optional = true, features = ["dylint-driver", "constituent"] }
 bumpy_road_function = { path = "../crates/bumpy_road_function", optional = true, features = ["dylint-driver", "constituent"] }
 string_continuation_style = { path = "../crates/string_continuation_style", optional = true, features = ["dylint-driver", "constituent"] }
 missing_docs_in_test_functions = { path = "../crates/missing_docs_in_test_functions", optional = true, features = ["dylint-driver", "constituent"] }

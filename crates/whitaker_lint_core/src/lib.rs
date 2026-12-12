@@ -8,13 +8,19 @@
 extern crate rustc_data_structures;
 #[cfg(all(feature = "dylint-driver", not(test)))]
 extern crate rustc_driver;
+// `thin_vec` backs the `cfg_trace` test fixtures; rustc's own tests use the
+// same shape. It is a sysroot crate available through `rustc_private`.
+#[cfg(all(feature = "dylint-driver", test))]
+extern crate thin_vec;
 
 #[cfg(feature = "dylint-driver")]
 pub mod async_trait_hygiene;
+pub mod brain_trust;
 pub mod config;
 #[cfg(feature = "dylint-driver")]
 pub mod hir;
 pub mod lints;
+pub mod path_exclusion;
 pub mod testing;
 
 #[cfg(feature = "dylint-driver")]

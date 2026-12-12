@@ -1,0 +1,5 @@
+[brain_type]
+brain_method_min_lines = 80
+brain_method_min_cc = 25
+wmc_warn = 10
+wmc_deny = 40

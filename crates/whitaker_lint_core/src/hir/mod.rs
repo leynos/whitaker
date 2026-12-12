@@ -9,10 +9,23 @@ use rustc_lint::LateContext;
 use rustc_span::Span;
 use whitaker_common::{Attribute, AttributeKind, AttributePath, SpanRecoveryFrame};
 
+pub mod async_body;
+
+pub mod cfg_test;
+
+pub mod item_path;
+
 pub mod node_origin;
+
 mod rstest_companion;
 
+pub mod sonar;
+
+pub use async_body::async_fn_body;
+pub use cfg_test::is_cfg_test_attribute;
+pub use item_path::crate_anchored_path;
 pub use rstest_companion::collect_rstest_companion_test_functions;
+pub use sonar::classify_expr;
 
 /// Returns the body span for an inline or file-backed module.
 ///

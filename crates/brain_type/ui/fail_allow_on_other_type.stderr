@@ -1,0 +1,16 @@
+warning: `Reported` has WMC=13, LCOM4=1, foreign reach=5, and a brain method `run` (CC=13, LOC=31).
+  --> $DIR/fail_allow_on_other_type.rs:58:12
+   |
+LL | pub struct Reported {
+   |            ^^^^^^^^
+   |
+note: WMC measures total cognitive complexity across all methods. Brain methods are methods with high complexity and size. Foreign reach of 5 indicates coupling to external modules.
+  --> $DIR/fail_allow_on_other_type.rs:58:12
+   |
+LL | pub struct Reported {
+   |            ^^^^^^^^
+   = help: Consider extracting or simplifying brain methods, reducing coupling to external modules.
+   = note: `#[warn(brain_type)]` on by default
+
+warning: 1 warning emitted
+

@@ -8,8 +8,7 @@ use std::{cell::RefCell, collections::HashSet};
 use rstest::fixture;
 use rstest_bdd_macros::{given, scenario, then, when};
 use whitaker_common::SimplePath;
-
-use crate::exclusion::PathExclusions;
+use whitaker_lint_core::path_exclusion::PathExclusions;
 
 #[derive(Default)]
 struct ExclusionWorld {
@@ -21,7 +20,7 @@ impl ExclusionWorld {
     fn exclude_path(&mut self, path: &str) { self.excluded_paths.insert(path.to_owned()); }
 
     fn evaluate(&mut self, item_path: &str) {
-        let exclusions = PathExclusions::new(&self.excluded_paths);
+        let exclusions = PathExclusions::build(&self.excluded_paths).exclusions;
         self.suppressed = Some(exclusions.excludes(&SimplePath::parse(item_path)));
     }
 

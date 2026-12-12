@@ -1,0 +1,21 @@
+warning: `Pipeline` has WMC=108 and LCOM4=1.
+  --> $DIR/fail_brain_type_escalates.rs:8:12
+   |
+LL | pub struct Pipeline {
+   |            ^^^^^^^^
+   |
+note: WMC measures total cognitive complexity across all methods.
+  --> $DIR/fail_brain_type_escalates.rs:8:12
+   |
+LL | pub struct Pipeline {
+   |            ^^^^^^^^
+note: This type also exceeds the escalation thresholds: WMC >= 100 (measured 108).
+  --> $DIR/fail_brain_type_escalates.rs:8:12
+   |
+LL | pub struct Pipeline {
+   |            ^^^^^^^^
+   = help: Consider extracting related methods into separate types or modules to reduce complexity and improve cohesion.
+   = note: `#[warn(brain_type)]` on by default
+
+warning: 1 warning emitted
+

@@ -1,4 +1,4 @@
-.PHONY: help all clean fetch test warm-test-builds trybuild-contracts test-doc mutation-baseline mutation-baseline-build coverage build release lint fmt check-fmt markdownlint nixie publish-check typecheck install-smoke installer-msrv-check release-installer-dry-run package-root-cli package-lints workflow-test workflow-test-deps test-workflow-contracts test-markdown-format test-glibc-baseline test-prune-safety test-sccache-health test-clippy-nightly-gap verus kani install-verus install-kani verus-clone-detector kani-clone-detector verus-string-literals verus-paragraph verus-async-trait kani-string-literals verus-node-origin spelling skill-frontmatter-lint skill-manifest-validate skill-metadata-check skill-manifest-check test-skill-metadata-check clippy-snapshot clippy-snapshot-bundle dylint-env dylint-smoke dylint-tools interrogate test-root-lib test-nextest-filter test-nextest-slow-scope test-lint-core-gated lint-python lint-clippy lint-whitaker
+.PHONY: help all clean fetch test warm-test-builds trybuild-contracts test-doc mutation-baseline mutation-baseline-build coverage build release lint fmt check-fmt markdownlint nixie publish-check typecheck install-smoke installer-msrv-check release-installer-dry-run package-root-cli package-lints workflow-test workflow-test-deps test-workflow-contracts test-markdown-format test-glibc-baseline test-prune-safety test-sccache-health test-clippy-nightly-gap verus kani install-verus install-kani verus-clone-detector kani-clone-detector verus-string-literals verus-paragraph verus-async-trait kani-string-literals verus-node-origin verus-brain-type spelling skill-frontmatter-lint skill-manifest-validate skill-metadata-check skill-manifest-check test-skill-metadata-check clippy-snapshot clippy-snapshot-bundle dylint-env dylint-smoke dylint-tools interrogate test-root-lib test-nextest-filter test-nextest-slow-scope test-lint-core-gated lint-python lint-clippy lint-whitaker
 
 # Make chooses the recipe shell itself, so the `shell: bash` default in the
 # workflows does not reach recipes; the `/bin/sh` it would otherwise use
@@ -11,6 +11,10 @@ SHELL := bash
 TOOL_PATH_SUFFIX = $$HOME/.cargo/bin:$$HOME/.bun/bin:$$HOME/.local/bin
 
 APP ?= whitaker-installer
+# The brain_type gate proof's pinned obligation count. The runner fails when
+# the verifier's summary names a different number, so adding or deleting a
+# lemma must update this pin in the same change.
+BRAIN_TYPE_VERIFIED_COUNT ?= 27
 PATH := $(HOME)/.cargo/bin:$(HOME)/.bun/bin:$(PATH)
 CARGO ?= $(or $(shell command -v cargo 2>/dev/null),$(shell [ -x "$(HOME)/.cargo/bin/cargo" ] && echo "$(HOME)/.cargo/bin/cargo"))
 CARGO_LOCKED ?= --locked
@@ -58,7 +62,7 @@ CORE_TEST_CARGO_FLAGS ?= -p whitaker_lint_core --no-default-features
 # default-feature step of `test-doc` instead.
 DOCTEST_EXCLUDES ?= --exclude clippy_utils \
 	--exclude conditional_max_n_branches --exclude function_attrs_follow_docs \
-	--exclude macro_aware_cognitive_complexity \
+	--exclude brain_type --exclude macro_aware_cognitive_complexity \
 	--exclude module_max_lines --exclude module_must_have_inner_docs \
 	--exclude no_expect_outside_tests --exclude no_std_fs_operations \
 	--exclude no_unwrap_or_else_panic --exclude rstest_helper_should_be_fixture \
@@ -580,6 +584,9 @@ test-doc: ## Run the workspace doctests, which no other lane executes
 	@# compiler-free, so run them with the default feature set, where they
 	@# compile and pass.
 	RUSTFLAGS="$(RUST_FLAGS) $(DEV_STANDARD_FLAGS)" $(CARGO) test --doc $(CARGO_LOCKED) -p macro_aware_cognitive_complexity $(BUILD_JOBS)
+	@# `brain_type` is excluded from the all-features lane for the same reason;
+	@# its policy examples are compiler-free and run with the default features.
+	RUSTFLAGS="$(RUST_FLAGS) $(DEV_STANDARD_FLAGS)" $(CARGO) test --doc $(CARGO_LOCKED) -p brain_type $(BUILD_JOBS)
 
 workflow-test: workflow-test-deps ## Run opt-in GitHub workflow smoke tests with act + pytest
 	@export PATH="$$PATH:$(TOOL_PATH_SUFFIX)"; command -v act >/dev/null || { echo "Install act to run workflow tests"; exit 1; }
@@ -816,6 +823,9 @@ test-lint-core-gated: ## Run the `dylint-driver`-gated whitaker_lint_core tests
 
 verus: ## Run the pinned Verus proof sidecar
 	./scripts/run-verus.sh
+	# The combined run above cannot attribute a summary to one proof file, so
+	# repeat the small brain_type group alone to enforce its pinned count.
+	VERUS_EXPECTED_VERIFIED=$(BRAIN_TYPE_VERIFIED_COUNT) ./scripts/run-verus.sh brain-type
 
 verus-clone-detector: ## Run clone-detector Verus proofs
 	./scripts/run-verus.sh clone-detector
@@ -826,6 +836,9 @@ verus-string-literals: ## Run pure string-literal Verus proof
 verus-async-trait: ## Run async-trait family Verus proofs and the mirror tripwire
 	./scripts/check-verus-async-trait-mirror.sh
 	./scripts/run-verus.sh async-trait
+
+verus-brain-type: ## Run the brain_type gate Verus proof against its pinned count
+	VERUS_EXPECTED_VERIFIED=$(BRAIN_TYPE_VERIFIED_COUNT) ./scripts/run-verus.sh brain-type
 
 verus-node-origin: ## Run the node-origin provenance Verus proof
 	./scripts/run-verus.sh verus/node_origin.rs

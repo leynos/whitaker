@@ -243,8 +243,12 @@ This will allow reuse in future cohesion-aware lints.
 - **`CognitiveComplexityBuilder` in `common`**: the builder lives at
   `common/src/brain_type_metrics/cognitive_complexity.rs` with no
   `rustc_private` dependency. The HIR walker (in the future lint driver) maps
-  each HIR expression to the appropriate builder call, passing
-  `span.from_expansion()` as the `is_from_expansion` parameter.
+  each HIR expression to the appropriate builder call. *(Amended by 6.2.4.)*
+  The boolean the walker passes is `whitaker_lint_core::is_generated(span)`, not
+  `span.from_expansion()`. `from_expansion()` is true for compiler
+  desugarings, so it would drop every authored `for` loop, `while` loop, and
+  `?`; ADR 0013 (accepted later) forbids re-deriving provenance with it, and
+  RFC 0010 §9 planned the switch.
 - **Internal nesting depth tracking**: the builder maintains a stack
   recording whether each nesting level originates from a macro expansion.
   Effective depth (used for nesting increments) counts only non-expansion
@@ -257,6 +261,123 @@ This will allow reuse in future cohesion-aware lints.
 - **Consuming `build()` with balance assertion**: `build()` panics if
   the nesting stack is not empty, catching mismatched `push_nesting` /
   `pop_nesting` calls at the point of use.
+
+### Implementation decisions (6.2.4)
+
+Roadmap item 6.2.4 added the Dylint lint crate at `crates/brain_type/`. These
+are the decisions it settled, each recorded with the alternative it rejected.
+
+- **One lint, `Warn`-level, with an escalation note.** `evaluate_brain_type`
+  returns `Pass`, `Warn`, or `Deny`, but a Dylint lint has one level, which the
+  user controls, and `TyCtxt::emit_node_span_lint` cannot override it per
+  finding. A second lint name would double the opt-in and configuration
+  surface. A `Deny` finding therefore adds one note naming each escalation
+  condition that fired with its configured value, and keeps its disposition as
+  a value so roadmap item 6.5.1 can map it to SARIF `error`. A user who wants
+  escalation to fail the build sets the lint to `deny` in the normal way.
+- **`?` is a branch.** Sonar charges nothing for early exits; the maintainer
+  ruled on 15 November 2026 that `?` is a branch, and ADR 0016 applies that to
+  `bumpy_road_function`. This lint charges `?` as the early-return `if` it
+  abbreviates: one structural increment plus the current nesting increment,
+  without raising the nesting level. The charge sits behind
+  `whitaker_lint_core::brain_trust::QUESTION_MARK_CHARGE`, so roadmap items
+  15.6.1 and 15.6.2 can revisit it in one place.
+- **Low cohesion alone does not create a finding.** `LCOM4 >= lcom4_deny`
+  alone is common in ordinary code: a handful of small, unrelated helpers on a
+  data type. The lint reports a subject when the warn rule holds, or when
+  `WMC >= wmc_deny`, or when `brain methods >= brain_method_deny_count`;
+  `LCOM4 >= lcom4_deny` only escalates a subject that is already reportable.
+  This is applied in the lint's policy layer; `evaluate_brain_type` in the
+  published `whitaker-common` is unchanged.
+- **`[brain_type]` is read from `dylint.toml`.** Every shipped Whitaker lint
+  reads its table through `dylint_linting::config`, and roadmap item 6.6.1 maps
+  a `whitaker.toml` section onto this same table rather than inventing a second
+  schema.
+- **Provenance is `is_generated`, never `from_expansion`.** ADR 0015 capture
+  rule 6 says the driver passes `span.from_expansion()` to the builders. ADR
+  0013 (accepted later) forbids that in any lint, because `from_expansion()` is
+  true for desugarings and would drop every `for` loop and `?`. Because
+  `brain_type` has never shipped, it adopted `is_generated` from the start; ADR
+  0015 carries a dated amendment.
+- **Four helpers are shared, not copied.** `PathExclusions`, the crate-anchored
+  def path, `is_cfg_test_attribute`, and `async_fn_body` moved into
+  `whitaker_lint_core`, and their former private copies were deleted.
+- **The capture core is compiler-free and lives in
+  `whitaker_lint_core::brain_trust`.** ADR 0015 capture rule 4 asks for one
+  dispatch type owning all four builders. `brain_trait` (roadmap 6.3.3) and the
+  Sonar model (15.6.1) are concrete second and third consumers, and item 16.4.1
+  requires a brain method's complexity to equal the function-level score, which
+  one shared mapping guarantees and two would not. The HIR-to-event classifier
+  is `whitaker_lint_core::hir::sonar`, behind `dylint-driver`.
+- **The gate is a pure function of configuration and the method count.** See
+  the gate theorem below.
+- **Line count is measured once, in phase one.** It is the number of physical
+  lines from the method's `fn` keyword through its closing brace, computed from
+  `SourceMap::lookup_char_pos` on the span's ends. Phase two reuses it, so the
+  gate's input and the evaluation's cannot drift.
+- **Generated methods are not members of a subject.** Phase one skips an impl
+  whose item span is generated, an impl carrying `#[automatically_derived]`,
+  and an associated function whose identifier span is generated. Checking the
+  identifier rather than the whole item keeps methods re-emitted by attribute
+  macros such as `#[async_trait]`, whose identifiers stay authored. Inside an
+  authored method, generated nodes are descended into but charge nothing, raise
+  no nesting, and record no field access, call, foreign reference, or local
+  type.
+- **Foreign reach and external domains share one definition.** A reference is
+  foreign when a resolved path's `DefId` is not local. Its key is the
+  crate-anchored def path of the item for types and traits, and of its parent
+  module otherwise. The external domain is the key's first two segments, or its
+  single segment when it has one.
+- **Signature and local types are lowered to a compiler-free `TypeShape`.**
+  The adapter lowers a written `hir::Ty` into `TypeShape` and the pure
+  `flatten` records the last segment of every named node.
+  `FnRetTy::DefaultReturn` records nothing. Local types use written annotations
+  only, so the profile never depends on typeck results.
+- **Associated functions without a receiver are not LCOM4 nodes.** They
+  contribute to WMC but not to the cohesion graph, which is the usual treatment
+  of static methods in LCOM. Any other use of `self` — passing it, matching on
+  it, dereferencing it — is recorded as an access to the synthetic field
+  `self`, so methods that inspect the whole value cohere with each other.
+- **`cfg(test)` methods are excluded.** An impl or associated function carrying
+  a `cfg(test)` trace is skipped in phase one, so library and `--test` builds
+  measure the same subject.
+- **`max_methods_for_advice` bounds clustering.** Advice is computed only for a
+  reportable subject, and only while its method count stays at or below the
+  configured cap; zero disables advice. Clustering is quadratic in edges and
+  runs label propagation for up to `2n` passes, so an unbounded type would
+  otherwise dominate a run.
+- **The gate is proved, not merely tested.** `verus/brain_type_gate/mod.rs`
+  proves soundness (an excluded subject is never reportable) and leastness (no
+  sound gate over phase-one scalars excludes more). Leastness is the formal
+  form of ADR 0015's claim that no phase-one scalar bounds WMC: per-method
+  complexity is unbounded, so a subject with one method can always turn out to
+  be reportable.
+- **The work is delivered as two stacked pull requests.** The first holds the
+  compiler-free helpers, policy, proof, and capture core; the second the
+  compiler adapter, fixtures, registration, and documentation. The roadmap item
+  is not split.
+
+The Sonar mapping the HIR classifier implements:
+
+| HIR construct (authored)                          | Event                                               |
+| ------------------------------------------------- | --------------------------------------------------- |
+| `ExprKind::If` outside scaffolding (`if let` too) | `StructuralNested` (+1 + depth), branches nest      |
+| `else if` branch                                  | `Hybrid` (+1), nests                                |
+| `else` branch                                     | `Hybrid` (+1), nests                                |
+| `ExprKind::Match`, `MatchSource::Normal`          | `StructuralNested`, arms nest                       |
+| `ExprKind::Loop`, `LoopSource::ForLoop`/`While`   | `StructuralNested`, body nests; scaffolding skipped |
+| `ExprKind::Loop`, `LoopSource::Loop`, no desugar  | `StructuralNested`, body nests                      |
+| `.await` (`DesugaringKind::Await` scaffolding)    | transparent, no charge                              |
+| `?` (`MatchSource::TryDesugar`)                   | `QUESTION_MARK_CHARGE`, no nesting                  |
+| `let … else`                                      | `StructuralNested`, else block nests                |
+| sequence of like `&&` or `\|\|` operators         | `Fundamental` (+1 per sequence)                     |
+| labelled `break` or `continue`                    | `Fundamental` (+1)                                  |
+| authored closure or `async` block                 | `NestingOnly`                                       |
+| `async fn` body wrapper (`async_fn_body`)         | transparent                                         |
+| generated node (any)                              | no charge, no depth; children visited               |
+| recursion, early `return`                         | no charge                                           |
+
+*Table 1: Mapping of HIR constructs to Sonar increments.*
 
 ### Implementation decisions (6.3.1)
 
@@ -754,13 +875,27 @@ that established this.
 
 Example configuration:
 
+*(Amended by 6.2.4.)* The `[brain_type]` table is read from `dylint.toml` by
+the lint crate itself; roadmap item 6.6.1 maps a `whitaker.toml` section onto
+the same schema rather than inventing a second one. The `foreign_types_warn`
+key is removed: foreign reach has no threshold in `evaluate_brain_type`, so a
+key promising one could not take effect. The full accepted schema is `wmc_warn`,
+`wmc_deny`, `lcom4_warn`, `lcom4_deny`, `brain_method_deny_count`,
+`brain_method_min_cc`, `brain_method_min_lines`, `max_methods_for_advice`,
+`excluded_crates`, and `excluded_paths`.
+
 ```toml
 [brain_type]
 wmc_warn = 60
+wmc_deny = 100
+lcom4_warn = 2
+lcom4_deny = 3
+brain_method_deny_count = 2
 brain_method_min_cc = 25
 brain_method_min_lines = 80
-lcom4_warn = 2
-foreign_types_warn = 10
+max_methods_for_advice = 128
+excluded_crates = []
+excluded_paths = []
 
 [brain_trait]
 methods_warn = 20

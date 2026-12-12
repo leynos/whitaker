@@ -1,0 +1,111 @@
+//! Written-type lowering and foreign-key rendering.
+//!
+//! D-6 lowers a written `hir::Ty` into the compiler-free [`TypeShape`] and
+//! flattens it, so the policy owns which names matter. D-5 renders a foreign
+//! reference's key from the def path plus crate name, never from
+//! `def_path_str` (see [`crate_anchored_path`]).
+
+use rustc_hir as hir;
+use rustc_hir::def_id::DefId;
+use rustc_lint::LateContext;
+use whitaker_common::SimplePath;
+use whitaker_lint_core::hir::crate_anchored_path;
+
+use crate::policy::{TypeShape, flatten};
+
+/// Lower a written `hir::Ty` into the compiler-free shape.
+///
+/// Only written annotations are lowered: an inferred type would need typeck
+/// results, which ADR 0015 capture rule 4 keeps out of the profile.
+#[must_use]
+pub(super) fn lower_ty(ty: &hir::Ty<'_>) -> TypeShape {
+    match &ty.kind {
+        hir::TyKind::Path(qpath) => lower_qpath(qpath),
+        hir::TyKind::Ref(_, mut_ty) => TypeShape::Reference(Box::new(lower_ty(mut_ty.ty))),
+        hir::TyKind::Slice(inner) => TypeShape::Slice(Box::new(lower_ty(inner))),
+        hir::TyKind::Array(inner, _) => TypeShape::Array(Box::new(lower_ty(inner))),
+        hir::TyKind::Tup(items) => TypeShape::Tuple(items.iter().map(lower_ty).collect()),
+        hir::TyKind::Never => TypeShape::Named {
+            segment: String::from("!"),
+            args: Vec::new(),
+        },
+        _ => TypeShape::Other,
+    }
+}
+
+fn lower_qpath(qpath: &hir::QPath<'_>) -> TypeShape {
+    match qpath {
+        hir::QPath::Resolved(_, path) => lower_resolved(path),
+        hir::QPath::TypeRelative(_, segment) => TypeShape::Named {
+            segment: segment.ident.name.to_string(),
+            args: lower_args(segment.args),
+        },
+    }
+}
+
+fn lower_resolved(path: &hir::Path<'_>) -> TypeShape {
+    match path.res {
+        hir::def::Res::SelfTyParam { .. } | hir::def::Res::SelfTyAlias { .. } => {
+            TypeShape::SelfType
+        }
+        hir::def::Res::Def(hir::def::DefKind::TyParam, _) => TypeShape::Param,
+        hir::def::Res::PrimTy(_) => TypeShape::Primitive,
+        _ => {
+            let Some(segment) = path.segments.last() else {
+                return TypeShape::Other;
+            };
+            TypeShape::Named {
+                segment: segment.ident.name.to_string(),
+                args: lower_args(segment.args),
+            }
+        }
+    }
+}
+
+fn lower_args(written: Option<&hir::GenericArgs<'_>>) -> Vec<TypeShape> {
+    let Some(args) = written else {
+        return Vec::new();
+    };
+    args.args
+        .iter()
+        .filter_map(|arg| match arg {
+            // A generic argument is written in an ambiguous position, so its
+            // `Ty` carries the `AmbigArg` parameter. rustc's own accessor
+            // converts it, which is what `lower_ty` needs.
+            hir::GenericArg::Type(ty) => Some(lower_ty(ty.as_unambig_ty())),
+            hir::GenericArg::Lifetime(_)
+            | hir::GenericArg::Const(_)
+            | hir::GenericArg::Infer(_) => None,
+        })
+        .collect()
+}
+
+/// Flatten a written type into the names the profile records.
+#[must_use]
+pub(super) fn flatten_written_type(ty: &hir::Ty<'_>) -> Vec<String> {
+    let mut names = Vec::new();
+    flatten(&lower_ty(ty), &mut names);
+    names
+}
+
+/// Collect the flattened parameter and written return types of a declaration.
+///
+/// `FnRetTy::DefaultReturn` is `()`, which names nothing, so it records nothing.
+#[must_use]
+pub(super) fn signature_type_names(decl: &hir::FnDecl<'_>) -> Vec<String> {
+    let mut names = Vec::new();
+    for input in decl.inputs {
+        flatten(&lower_ty(input), &mut names);
+    }
+    if let hir::FnRetTy::Return(return_ty) = decl.output {
+        flatten(&lower_ty(return_ty), &mut names);
+    }
+    names
+}
+
+/// Render a def id's crate-anchored key for foreign-reach accounting.
+#[must_use]
+pub(super) fn anchored_key(cx: &LateContext<'_>, def_id: DefId) -> String {
+    let path: SimplePath = crate_anchored_path(cx, def_id);
+    path.segments().join("::")
+}

@@ -439,7 +439,7 @@ published-GPUI workspace invocation.
 - [x] 6.2.3. Ensure macro-expanded spans are excluded or capped during CC
   calculation. See [brain trust lints design](brain-trust-lints-design.md)
   §Metric collection. Requires 6.2.1.
-- [ ] 6.2.4. Create the `brain_type` Dylint lint crate under
+- [x] 6.2.4. Create the `brain_type` Dylint lint crate under
   `crates/brain_type/`, walking HIR to populate `TypeMetricsBuilder`, applying
   the shipped threshold evaluation, and emitting diagnostics carrying measured
   values, notes, and decomposition advice. See
@@ -501,7 +501,7 @@ published-GPUI workspace invocation.
 - [ ] 6.5.1. Collect brain trust diagnostics into a SARIF 2.1.0 emitter that is
   opt-in and English-only for tool ingestion. See
   [brain trust lints design](brain-trust-lints-design.md) §SARIF output.
-  Requires 6.1.3, 6.2.2, and 6.3.2.
+  Requires 6.1.3, 6.2.2, 6.2.4, and 6.3.2.
 
 ### 6.6. Configuration, localization, and tests
 
@@ -1483,6 +1483,9 @@ outcome selects the shared measure that phase 16 adopts. See
 - [ ] 15.6.1. Add `model = "sonar"` to the lint, backed by
   `CognitiveComplexityBuilder`.
   - Requires 15.3.2.
+  - Consume `whitaker_lint_core::hir::sonar` and
+    `whitaker_lint_core::brain_trust`, which 6.2.4 introduced, rather than
+    writing a second HIR-to-Sonar mapping.
   - Map HIR onto Sonar increments: `if` with `else if` and `else` as hybrid
     increments, `match` as a switch, loops recognized through `LoopSource`,
     labelled `break` and `continue`, boolean operator sequences, and closures
@@ -1519,10 +1522,11 @@ and macro arguments. If corpus results show that the lints lose detection
 quality when moved onto the shared measure, the idea is falsified.
 
 These lints currently disagree with each other: `bumpy_road_function`
-over-excludes, `conditional_max_n_branches` under-excludes, and the brain trust
-design plans to pass `from_expansion()` to its builder. This phase moves them
-all onto the shared measure and ships the result as one breaking change with a
-migration guide, rather than as a series of silent behaviour changes. See
+over-excludes and `conditional_max_n_branches` under-excludes. The brain trust
+lints no longer do, since 6.2.4 fed their builder from `is_generated`. This
+phase moves the remainder all onto the shared measure and ships the result as
+one breaking change with a migration guide, rather than as a series of silent
+behaviour changes. See
 [RFC 0010](rfcs/rfc-0010-macro-aware-cognitive-complexity.md) §3.3, §9 and §10.
 
 ### 16.1. Ratify the harmonized complexity contract
@@ -1604,11 +1608,14 @@ measure, so that a brain method and a complex function mean the same thing. See
 [brain trust lints design](brain-trust-lints-design.md)
 §Implementation decisions (6.2.3) and (6.3.1).
 
-- [ ] 16.4.1. Feed `CognitiveComplexityBuilder` from the classifier, and align
-  brain trust thresholds with the shared measure's scale.
+- [ ] 16.4.1. Re-derive the brain trust threshold on the shared measure's
+  scale, and rename the builder's expansion parameters as the ADR specifies.
   - Requires 16.1.1.
-  - Derive the builder's expansion flags from `is_generated`, not
-    `from_expansion()`, and rename the parameters as the ADR specifies.
+  - The provenance half is already done: 6.2.4 feeds the builder from
+    `is_generated` and never from `from_expansion()`, and the
+    `is_from_expansion` parameters the shared builder still carries are
+    semantics-preserving aliases for the classifier's answer. What remains is
+    the rename and the threshold re-derivation.
   - Re-derive the brain-method complexity threshold on the shared scale, and
     amend the brain trust design sections cited above.
   - See [RFC 0010](rfcs/rfc-0010-macro-aware-cognitive-complexity.md) §3.3 and

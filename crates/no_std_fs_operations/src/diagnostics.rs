@@ -16,11 +16,11 @@ use whitaker_common::i18n::{
 };
 #[cfg(test)]
 use whitaker_common::i18n::{BundleLookup, I18nError, resolve_message_set};
+use whitaker_lint_core::path_exclusion::bounded_entry;
 
 use crate::{
     NO_STD_FS_OPERATIONS,
     config::{ConfigIssue, LINT_NAME, PACKAGE_VERSION, suite_revision},
-    exclusion::bounded_entry,
     usage::StdFsUsage,
 };
 
