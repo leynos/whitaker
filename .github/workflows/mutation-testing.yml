@@ -26,7 +26,7 @@ jobs:
     permissions:
       contents: read
       id-token: write # OIDC workflow-source resolution
-    uses: leynos/shared-actions/.github/workflows/mutation-cargo.yml@ff1dd759dfffc0db3459e30e833f52437ee62b57
+    uses: leynos/shared-actions/.github/workflows/mutation-cargo.yml@c325c8135eea3c3386b869c062cc8fb91381b4ef
     with:
       # Workspace members live under cli/, common/, crates/, installer/,
       # and suite/ alongside the root crate's src/; there are no
