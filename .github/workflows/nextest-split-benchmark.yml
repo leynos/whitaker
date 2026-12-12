@@ -124,6 +124,8 @@ jobs:
           fallback: none
 
       - name: Test the measurement helpers
+        # Serial: one small helper suite, so xdist's worker start-up would cost
+        # more than it saves.
         run: |
           python3 -m pytest scripts/tests/test_nextest_split_benchmark.py -q \
             -p no:cacheprovider
