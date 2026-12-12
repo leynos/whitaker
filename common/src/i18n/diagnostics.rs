@@ -61,7 +61,8 @@ pub trait BundleLookup {
     /// # Errors
     ///
     /// Returns [`I18nError::MissingMessage`] when `key` is not defined for the
-    /// resolved locale.
+    /// resolved locale, or [`I18nError::Format`] when it exists but Fluent
+    /// cannot format it.
     fn message(&self, key: MessageKey<'_>, args: &Arguments<'_>) -> Result<String, I18nError>;
 
     /// Resolve an attribute message for `key.attribute` using `args`.
@@ -69,7 +70,8 @@ pub trait BundleLookup {
     /// # Errors
     ///
     /// Returns [`I18nError::MissingMessage`] when `key.attribute` is not
-    /// defined for the resolved locale.
+    /// defined for the resolved locale, or [`I18nError::Format`] when it
+    /// exists but Fluent cannot format it.
     fn attribute(
         &self,
         key: MessageKey<'_>,
@@ -211,7 +213,8 @@ const HELP_ATTR: AttrKey<'static> = AttrKey::new("help");
 /// # Errors
 ///
 /// Returns [`I18nError::MissingMessage`] when the primary message, its `note`
-/// attribute, or its `help` attribute is not defined for the resolved locale.
+/// attribute, or its `help` attribute is not defined for the resolved locale,
+/// or [`I18nError::Format`] when one exists but Fluent cannot format it.
 #[must_use = "Use the resolved localization messages when emitting diagnostics"]
 pub fn resolve_message_set(
     lookup: &impl BundleLookup,

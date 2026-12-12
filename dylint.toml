@@ -75,7 +75,15 @@ experimental = ["string_continuation_style"]
 # process that reopens them, so a `Dir` capability cannot anchor the tree.
 # Crates behind `#![cfg(windows)]` need no entry: the lint walks post-expansion
 # HIR, so on this Linux gate their items are already gone.
+#
+# Cargo compiles every build script as the synthetic `build_script_build` crate
+# and hands it ambient paths: `CARGO_MANIFEST_DIR` for inputs and `OUT_DIR` for
+# generated output. A build script cannot re-root those paths behind a
+# capability without first opening the ambient directory it was given, so the
+# policy cannot apply to the synthetic target. This exemption covers build
+# scripts only; no shipped lint library takes this crate name.
 excluded_crates = [
+    "build_script_build",
     "whitaker_installer",
     "whitaker_common",
     "whitaker_lint_core",

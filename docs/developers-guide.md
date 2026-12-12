@@ -151,6 +151,33 @@ Fluent's U+2068 and U+2069 isolation marks while preserving U+FFFD, which
 signals an unresolved placeable. Add lint-specific fallback text at the call
 site, and extend the common helpers only for policy reused across lint crates.
 
+`I18nError` distinguishes an absent key (`MissingMessage`) from a message whose
+arguments do not fit it (`Format { key, locale, errors }`). `Format` names the
+offending variable through Fluent's error text. Exhaustive matches on
+`I18nError` must handle both variants; a match that only handles
+`MissingMessage` stops compiling, which is the intended migration signal. The
+next published `whitaker-common` release records the added variant as a
+breaking change in [the publishing guide](publishing.md).
+
+A formatting failure in the requested locale is reported to the lookup observer
+even when the `en-GB` fallback renders usable text. Production emits one
+`log::warn!` event; the safe helpers also forward a bounded report to
+`report_bug`. [ADR 0015](adrs/adr-0015-brain-trust-lint-driver-interfaces.md)
+records that `log` is inert inside a Dylint cdylib, so tests that need a
+deterministic signal should observe the collector or the reporter rather than
+install a logger.
+
+The embedded registry parses every resource on first use and panics, naming the
+locale and file, when a resource is malformed or defines a duplicate identifier.
+`common/build.rs` rejects root-level `.ftl` files and nested directories that
+contain `.ftl` files, so the generated manifest models the shipped layout
+exactly.
+
+Catalogue tests can call
+`whitaker_common::i18n::testing::render_without_fallback` to render a key or
+`key.attribute` in the localizer's own locale. The helper never falls back, so
+it reports a missing or unformattable pattern directly.
+
 ## Running Tests
 
 Run the test suite from the workspace root:
