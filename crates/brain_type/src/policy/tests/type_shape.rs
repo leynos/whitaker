@@ -5,6 +5,7 @@ use rstest::rstest;
 
 use super::{TypeShape, flatten};
 
+/// Build a named type with no generic arguments.
 fn named(segment: &str) -> TypeShape {
     TypeShape::Named {
         segment: segment.to_owned(),
@@ -12,14 +13,23 @@ fn named(segment: &str) -> TypeShape {
     }
 }
 
+/// Flatten `shape` into the names it records.
 fn flatten_names(shape: &TypeShape) -> Vec<String> {
     let mut names = Vec::new();
     flatten(shape, &mut names);
     names
 }
 
+/// Check `flatten` records named segments and ignores the rest.
 #[rstest]
 #[case::named(named("TokenStream"), vec!["TokenStream"])]
+#[case::empty_segment_with_child(
+    TypeShape::Named {
+        segment: String::new(),
+        args: vec![named("Token")],
+    },
+    vec!["Token"],
+)]
 #[case::primitive(TypeShape::Primitive, vec![])]
 #[case::self_type(TypeShape::SelfType, vec![])]
 #[case::param(TypeShape::Param, vec![])]
@@ -56,6 +66,7 @@ fn flatten_records_named_segments_only(#[case] shape: TypeShape, #[case] expecte
     );
 }
 
+/// Check an empty segment is not recorded.
 #[test]
 fn an_empty_segment_is_not_recorded() {
     assert!(
@@ -64,6 +75,7 @@ fn an_empty_segment_is_not_recorded() {
     );
 }
 
+/// Generate an arbitrary type shape.
 fn arb_shape() -> impl Strategy<Value = TypeShape> {
     let leaf = prop_oneof![
         Just(TypeShape::Primitive),
@@ -115,9 +127,10 @@ proptest! {
         );
     }
 
-    /// Every recorded name appears in the shape's own segment list.
+    /// Check every recorded name appears in the shape's own segment list.
     #[test]
     fn recorded_names_come_from_the_shape(shape in arb_shape()) {
+        /// Collect every segment of `shape` into `out`.
         fn segments(shape: &TypeShape, out: &mut Vec<String>) {
             match shape {
                 TypeShape::Named { segment, args } => {
@@ -144,6 +157,10 @@ proptest! {
         let mut expected = Vec::new();
         segments(&shape, &mut expected);
         let filtered: Vec<String> = expected.into_iter().filter(|s| !s.is_empty()).collect();
-        prop_assert_eq!(flatten_names(&shape), filtered);
+        prop_assert_eq!(
+            flatten_names(&shape),
+            filtered,
+            "flattening must match the filtered segment list",
+        );
     }
 }

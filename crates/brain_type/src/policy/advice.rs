@@ -23,10 +23,15 @@ use whitaker_common::decomposition_advice::{
 /// ```
 /// use brain_type::policy::Advice;
 ///
-/// assert_eq!(Advice::Disabled, Advice::Disabled);
+/// assert_eq!(
+///     Advice::Disabled,
+///     Advice::Disabled,
+///     "a disabled advice value equals itself"
+/// );
 /// assert_ne!(
 ///     Advice::Disabled,
-///     Advice::OmittedTooManyMethods { methods: 4, cap: 3 }
+///     Advice::OmittedTooManyMethods { methods: 4, cap: 3 },
+///     "disabling advice differs from omitting it over the cap"
 /// );
 /// ```
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -76,7 +81,10 @@ pub enum Advice {
 /// }
 ///
 /// let mut cluster = Failing;
-/// assert!(cluster.cluster("Parser", &[]).is_err());
+/// assert!(
+///     cluster.cluster("Parser", &[]).is_err(),
+///     "the failing clusterer reports an error"
+/// );
 /// ```
 pub trait Cluster {
     /// Cluster `methods` of `subject` into decomposition suggestions.
@@ -96,6 +104,7 @@ pub trait Cluster {
 pub struct ShippedCluster;
 
 impl Cluster for ShippedCluster {
+    /// Delegate clustering to the shipped decomposition analysis.
     fn cluster(
         &mut self,
         subject: &str,
@@ -139,7 +148,8 @@ impl Cluster for ShippedCluster {
 /// let methods = vec![MethodProfileBuilder::new("run").build()];
 /// assert_eq!(
 ///     advice_for("Wide", &methods, 0, &mut cluster),
-///     Advice::Disabled
+///     Advice::Disabled,
+///     "a zero cap disables advice"
 /// );
 /// assert_eq!(cluster.0, 0, "a zero cap never clusters");
 /// ```

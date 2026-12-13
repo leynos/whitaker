@@ -6,8 +6,10 @@ use rstest::rstest;
 use super::{BrainTypeConfig, DEFAULT_MAX_METHODS_FOR_ADVICE};
 use crate::policy::BrainTypeSettings;
 
+/// Parse a `[brain_type]` table from TOML text.
 fn parse(text: &str) -> Result<BrainTypeConfig, toml::de::Error> { toml::from_str(text) }
 
+/// Check the defaults match the shipped thresholds.
 #[test]
 fn defaults_match_the_shipped_thresholds() {
     let config = BrainTypeConfig::default();
@@ -26,6 +28,7 @@ fn defaults_match_the_shipped_thresholds() {
     assert_eq!(config, expected, "the defaults are the shipped ones");
 }
 
+/// Check the default advice cap is 128.
 #[test]
 fn default_advice_cap_is_128() {
     assert_eq!(
@@ -35,6 +38,7 @@ fn default_advice_cap_is_128() {
     );
 }
 
+/// Check each known key sets its field.
 #[rstest]
 #[case::wmc_warn("wmc_warn = 50", |c: &BrainTypeConfig| c.wmc_warn == 50)]
 #[case::wmc_deny("wmc_deny = 50", |c: &BrainTypeConfig| c.wmc_deny == 50)]
@@ -63,6 +67,7 @@ fn each_key_parses(#[case] text: &str, #[case] holds: fn(&BrainTypeConfig) -> bo
     assert!(holds(&config), "`{text}` should set its field");
 }
 
+/// Check degenerate thresholds are accepted unvalidated.
 #[rstest]
 #[case::zero_wmc("wmc_warn = 0")]
 #[case::warn_above_deny("wmc_warn = 200\nwmc_deny = 1")]
@@ -73,6 +78,7 @@ fn degenerate_thresholds_are_accepted(#[case] text: &str) {
     );
 }
 
+/// Check unknown keys are rejected with a diagnostic naming the field.
 #[rstest]
 #[case::unknown_key("mystery = 1")]
 #[case::foreign_types_warn("foreign_types_warn = 3")]
@@ -85,6 +91,7 @@ fn unknown_keys_are_rejected(#[case] text: &str) {
     );
 }
 
+/// Check settings carry the thresholds and brain-method bounds.
 #[test]
 fn settings_carry_the_thresholds_and_brain_method_bounds() {
     let settings = BrainTypeConfig::default().into_settings();
@@ -107,6 +114,7 @@ fn settings_carry_the_thresholds_and_brain_method_bounds() {
     assert_eq!(settings.brain_method_min_lines, 80, "brain LOC threshold");
 }
 
+/// Check malformed path exclusions are reported rather than swallowed.
 #[test]
 fn malformed_excluded_paths_are_reported_not_swallowed() {
     let config = BrainTypeConfig {
@@ -125,6 +133,7 @@ fn malformed_excluded_paths_are_reported_not_swallowed() {
     );
 }
 
+/// Check excluded crate names match exactly.
 #[test]
 fn excluded_crates_match_exactly() {
     let config = BrainTypeConfig {

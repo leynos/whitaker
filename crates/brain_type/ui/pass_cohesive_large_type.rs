@@ -1,7 +1,8 @@
-//! A large but cohesive type with one brain method stays below the deny rule.
+//! A large but cohesive type with two brain methods stays below the warn rule.
 //!
-//! WMC 19 is above the fixture's warn threshold, but every method touches the
-//! same field, so LCOM4 is one and the warn rule never holds.
+//! WMC 9 is above the fixture's warn threshold of 8, and both methods are brain
+//! methods, but every method touches the same field, so LCOM4 is one and the
+//! warn rule never holds.
 
 /// Accumulates a running total.
 pub struct Counter {
@@ -9,7 +10,7 @@ pub struct Counter {
 }
 
 impl Counter {
-    /// Adds with a little branching.
+    /// Add with a little branching.
     pub fn add(&mut self, value: usize) -> usize {
         if value > 0 {
             self.total += value;
@@ -29,7 +30,7 @@ impl Counter {
         self.total
     }
 
-    /// Adds again, on the same field.
+    /// Add again, on the same field.
     pub fn add_more(&mut self, value: usize) -> usize {
         if value > 0 {
             self.total += value;
@@ -47,4 +48,5 @@ impl Counter {
     }
 }
 
+/// Provide the entry point the fixture builds as a binary.
 fn main() {}

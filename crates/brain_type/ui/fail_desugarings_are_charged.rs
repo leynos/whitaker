@@ -4,6 +4,7 @@
 //! authored. Their compiler scaffolding is not charged a second time, so the
 //! exact `(CC, LOC)` in the golden pins the mapping.
 
+/// Parse one value, failing on zero.
 fn fallible(value: usize) -> Result<usize, ()> {
     if value == 0 {
         Err(())
@@ -19,7 +20,7 @@ pub struct Desugared {
 }
 
 impl Desugared {
-    /// Walks every desugaring the mapping table names.
+    /// Walk every desugaring the mapping table names.
     pub fn run(&mut self) -> Result<usize, ()> {
         let mut total = 0;
         for item in &self.items {
@@ -32,7 +33,13 @@ impl Desugared {
         if let Some(first) = self.items.first() {
             total += *first;
         }
-        let Some(second) = self.items.get(1) else {
+        // The initializer branches before the pattern can fail; those charges
+        // belong to the enclosing depth, not to the else block's nesting.
+        let Some(second) = (if total > 20 {
+            self.items.get(1)
+        } else {
+            self.items.get(0)
+        }) else {
             return Ok(total);
         };
         total += *second;
@@ -47,7 +54,7 @@ impl Desugared {
         Ok(total)
     }
 
-    /// Reads the disjoint `source` field, giving LCOM4 a second component.
+    /// Read the disjoint `source` field, giving LCOM4 a second component.
     pub fn reload(&mut self) -> usize {
         let mut total = 0;
         for entry in &self.source {
@@ -57,4 +64,5 @@ impl Desugared {
     }
 }
 
+/// Provide the entry point the fixture builds as a binary.
 fn main() {}

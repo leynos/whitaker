@@ -13,14 +13,15 @@ pub struct Registry {
 }
 
 impl Registry {
-    /// Looks an entry up.
+    /// Look an entry up.
     pub fn get(&self, key: &str) -> Option<&usize> { self.entries.get(key) }
 
-    /// Inserts an entry.
+    /// Insert an entry.
     pub fn insert(&mut self, key: String, value: usize) { self.entries.insert(key, value); }
 
-    /// Renders a debug view into a string.
+    /// Render a debug view into a string.
     pub fn describe<T: Debug>(value: &T) -> String { format!("{value:?}") }
 }
 
+/// Provide the entry point the fixture builds as a binary.
 fn main() {}

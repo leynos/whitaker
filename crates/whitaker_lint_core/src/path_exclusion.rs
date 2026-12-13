@@ -36,12 +36,14 @@ const MAX_LOGGED_ENTRY_LEN: usize = 64;
 /// assert!(
 ///     build
 ///         .exclusions
-///         .excludes(&SimplePath::parse("my_app::legacy_io::reader"))
+///         .excludes(&SimplePath::parse("my_app::legacy_io::reader")),
+///     "a nested item is excluded"
 /// );
 /// assert!(
 ///     !build
 ///         .exclusions
-///         .excludes(&SimplePath::parse("my_app::legacy_io_utils"))
+///         .excludes(&SimplePath::parse("my_app::legacy_io_utils")),
+///     "a sibling with a shared text prefix is not excluded"
 /// );
 /// ```
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -69,7 +71,11 @@ impl PathExclusions {
     /// use whitaker_lint_core::path_exclusion::PathExclusions;
     ///
     /// let build = PathExclusions::build(["my_app::legacy_io", "my_app::"]);
-    /// assert_eq!(build.rejected, vec![String::from("my_app::")]);
+    /// assert_eq!(
+    ///     build.rejected,
+    ///     vec![String::from("my_app::")],
+    ///     "the malformed entry is reported"
+    /// );
     /// ```
     pub fn build(paths: impl IntoIterator<Item: AsRef<str>>) -> PathExclusionsBuild {
         let mut prefixes: Vec<SimplePath> = Vec::new();
@@ -92,7 +98,7 @@ impl PathExclusions {
         }
     }
 
-    /// Returns `true` when no path exclusions are configured.
+    /// Return `true` when no path exclusions are configured.
     ///
     /// A driver consults this before resolving an item's path so the common
     /// case pays no lookup cost.
@@ -102,12 +108,15 @@ impl PathExclusions {
     /// ```
     /// use whitaker_lint_core::path_exclusion::PathExclusions;
     ///
-    /// assert!(PathExclusions::default().is_empty());
+    /// assert!(
+    ///     PathExclusions::default().is_empty(),
+    ///     "the default set configures no exclusions"
+    /// );
     /// ```
     #[must_use]
     pub const fn is_empty(&self) -> bool { self.prefixes.is_empty() }
 
-    /// Returns `true` when `item_path` falls within a configured exclusion.
+    /// Return `true` when `item_path` falls within a configured exclusion.
     ///
     /// `item_path` is the fully qualified path of the item under consideration.
     ///
@@ -121,7 +130,8 @@ impl PathExclusions {
     /// assert!(
     ///     build
     ///         .exclusions
-    ///         .excludes(&SimplePath::parse("my_app::network::client"))
+    ///         .excludes(&SimplePath::parse("my_app::network::client")),
+    ///     "a crate-root prefix excludes every nested item"
     /// );
     /// ```
     #[must_use]
@@ -144,8 +154,11 @@ impl PathExclusions {
 /// use whitaker_lint_core::path_exclusion::PathExclusions;
 ///
 /// let build = PathExclusions::build(["my_app::legacy_io"]);
-/// assert!(build.rejected.is_empty());
-/// assert!(!build.exclusions.is_empty());
+/// assert!(build.rejected.is_empty(), "a well-formed entry is kept");
+/// assert!(
+///     !build.exclusions.is_empty(),
+///     "the kept entry populates the exclusion set"
+/// );
 /// ```
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 #[must_use]
@@ -156,7 +169,7 @@ pub struct PathExclusionsBuild {
     pub rejected: Vec<String>,
 }
 
-/// Returns `true` when `path` is a syntactically complete `::`-delimited path.
+/// Return `true` when `path` is a syntactically complete `::`-delimited path.
 ///
 /// A well-formed entry has one or more non-empty segments and no leading,
 /// trailing, or repeated separators. A bare crate name (a single segment) is
@@ -174,7 +187,11 @@ fn is_well_formed_path(path: &str) -> bool {
 /// ```
 /// use whitaker_lint_core::path_exclusion::bounded_entry;
 ///
-/// assert_eq!(bounded_entry("my_app::"), "\"my_app::\"");
+/// assert_eq!(
+///     bounded_entry("my_app::"),
+///     "\"my_app::\"",
+///     "a short entry is quoted verbatim"
+/// );
 /// ```
 #[must_use]
 pub fn bounded_entry(entry: &str) -> String {
@@ -287,6 +304,7 @@ mod tests {
         );
     }
 
+    /// Check malformed entries are reported to the caller in sorted order.
     #[test]
     fn malformed_entries_are_reported_to_the_caller() {
         let build = PathExclusions::build(["my_app::legacy_io", "my_app::", ""]);

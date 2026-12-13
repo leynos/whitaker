@@ -44,7 +44,10 @@ impl LintDescriptor {
     ///     .iter()
     ///     .filter(|lint| lint.is_experimental())
     ///     .count();
-    /// assert_eq!(experimental, 5);
+    /// assert_eq!(
+    ///     experimental, 5,
+    ///     "the suite must mark exactly five lints as experimental"
+    /// );
     /// ```
     #[must_use]
     pub fn is_experimental(&self) -> bool {

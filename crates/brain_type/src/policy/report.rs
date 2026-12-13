@@ -26,7 +26,10 @@ use crate::policy::BrainTypeSettings;
 ///     threshold: 100,
 ///     observed: 120,
 /// };
-/// assert!(escalation.describe().contains("WMC >= 100"));
+/// assert!(
+///     escalation.describe().contains("WMC >= 100"),
+///     "the note names the configured threshold"
+/// );
 /// ```
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Escalation {
@@ -68,6 +71,7 @@ impl Escalation {
     ///     }
     ///     .describe(),
     ///     "3 brain methods >= 2",
+    ///     "the note names the observed count and the threshold",
     /// );
     /// ```
     #[must_use]
@@ -168,7 +172,10 @@ pub const fn reportability(
 ///
 /// let fired = escalations(&builder.build(), &settings.thresholds);
 /// assert_eq!(fired.len(), 1, "only WMC reached its deny threshold");
-/// assert!(matches!(fired[0], Escalation::Wmc { .. }));
+/// assert!(
+///     matches!(fired[0], Escalation::Wmc { .. }),
+///     "the fired escalation is the WMC condition"
+/// );
 /// ```
 #[must_use]
 pub fn escalations(metrics: &TypeMetrics, thresholds: &BrainTypeThresholds) -> Vec<Escalation> {
@@ -196,6 +203,9 @@ pub fn escalations(metrics: &TypeMetrics, thresholds: &BrainTypeThresholds) -> V
     fired
 }
 
+#[cfg(test)]
+#[path = "tests/report_escalation.rs"]
+mod escalation_tests;
 #[cfg(test)]
 #[path = "tests/report.rs"]
 mod tests;

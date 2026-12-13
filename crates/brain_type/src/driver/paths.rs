@@ -18,21 +18,28 @@ use crate::policy::{TypeShape, flatten};
 /// Only written annotations are lowered: an inferred type would need typeck
 /// results, which ADR 0015 capture rule 4 keeps out of the profile.
 #[must_use]
-pub(super) fn lower_ty(ty: &hir::Ty<'_>) -> TypeShape {
-    match &ty.kind {
+pub(super) fn lower_ty(ty: &hir::Ty<'_>) -> TypeShape { lower_ty_kind(&ty.kind) }
+
+/// Lower one written type kind into the compiler-free shape.
+///
+/// This is the adapter seam the unit tests drive: a `TyKind` needs no HIR
+/// session of its own, so the lowering rules can be checked without compiling
+/// a fixture.
+fn lower_ty_kind(kind: &hir::TyKind<'_>) -> TypeShape {
+    match kind {
         hir::TyKind::Path(qpath) => lower_qpath(qpath),
         hir::TyKind::Ref(_, mut_ty) => TypeShape::Reference(Box::new(lower_ty(mut_ty.ty))),
         hir::TyKind::Slice(inner) => TypeShape::Slice(Box::new(lower_ty(inner))),
         hir::TyKind::Array(inner, _) => TypeShape::Array(Box::new(lower_ty(inner))),
         hir::TyKind::Tup(items) => TypeShape::Tuple(items.iter().map(lower_ty).collect()),
-        hir::TyKind::Never => TypeShape::Named {
-            segment: String::from("!"),
-            args: Vec::new(),
-        },
+        // `!` names no reusable type (VP-T): lowering it as a primitive keeps
+        // two diverging methods from being linked solely by their return type.
+        hir::TyKind::Never => TypeShape::Primitive,
         _ => TypeShape::Other,
     }
 }
 
+/// Lower a written path into a named, parameter, or `Self` shape.
 fn lower_qpath(qpath: &hir::QPath<'_>) -> TypeShape {
     match qpath {
         hir::QPath::Resolved(_, path) => lower_resolved(path),
@@ -43,6 +50,8 @@ fn lower_qpath(qpath: &hir::QPath<'_>) -> TypeShape {
     }
 }
 
+/// Lower a resolved path, distinguishing `Self`, type parameters and named
+/// types by the resolution the compiler recorded.
 fn lower_resolved(path: &hir::Path<'_>) -> TypeShape {
     match path.res {
         hir::def::Res::SelfTyParam { .. } | hir::def::Res::SelfTyAlias { .. } => {
@@ -62,6 +71,8 @@ fn lower_resolved(path: &hir::Path<'_>) -> TypeShape {
     }
 }
 
+/// Lower the written type arguments of a path, skipping lifetimes, const
+/// arguments and inferred arguments.
 fn lower_args(written: Option<&hir::GenericArgs<'_>>) -> Vec<TypeShape> {
     let Some(args) = written else {
         return Vec::new();
@@ -108,4 +119,31 @@ pub(super) fn signature_type_names(decl: &hir::FnDecl<'_>) -> Vec<String> {
 pub(super) fn anchored_key(cx: &LateContext<'_>, def_id: DefId) -> String {
     let path: SimplePath = crate_anchored_path(cx, def_id);
     path.segments().join("::")
+}
+
+#[cfg(test)]
+mod tests {
+    //! Unit tests for the written-type lowering rules.
+
+    use rustc_hir as hir;
+
+    use super::lower_ty_kind;
+    use crate::policy::{TypeShape, flatten};
+
+    /// Check the never type lowers to a primitive and records no name.
+    #[test]
+    fn never_type_is_primitive_and_names_nothing() {
+        let shape = lower_ty_kind(&hir::TyKind::Never);
+        assert_eq!(
+            shape,
+            TypeShape::Primitive,
+            "`!` must lower to a primitive so it is not a decomposition feature"
+        );
+        let mut names = Vec::new();
+        flatten(&shape, &mut names);
+        assert!(
+            names.is_empty(),
+            "`!` must contribute no feature name, got {names:?}"
+        );
+    }
 }

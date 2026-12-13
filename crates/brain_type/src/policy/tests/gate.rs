@@ -16,6 +16,7 @@ const DENY: GateInputs = GateInputs {
     brain_method_deny_count: 2,
 };
 
+/// Check the gate's truth table over the deny thresholds and method counts.
 #[rstest]
 #[case::one_method(DENY, 1, true)]
 #[case::two_methods(DENY, 2, true)]
@@ -54,6 +55,7 @@ fn admits_truth_table(#[case] inputs: GateInputs, #[case] n: usize, #[case] expe
     );
 }
 
+/// Check `GateInputs::from_thresholds` reads only the deny values.
 #[test]
 fn from_thresholds_reads_only_the_deny_values() {
     let thresholds = BrainTypeThresholdsBuilder::new()
@@ -73,6 +75,7 @@ fn from_thresholds_reads_only_the_deny_values() {
     );
 }
 
+/// Check the shipped component count obeys the gate's LCOM4 bounds.
 #[test]
 fn lcom4_bounds_hold_for_the_shipped_component_count() {
     // A-1: zero for an empty slice, and within 1..=n otherwise. The Verus proof
@@ -119,6 +122,7 @@ fn metrics_with(
     builder.build()
 }
 
+/// Check the L2 witness for a single method is reportable.
 #[test]
 fn l2_witness_is_reported_for_one_method() {
     // L2: for an admitted subject with at least one method there is always a
@@ -132,6 +136,7 @@ fn l2_witness_is_reported_for_one_method() {
     );
 }
 
+/// Check a zero deny threshold makes a method-less subject reportable.
 #[test]
 fn l2_witness_is_reported_for_zero_methods_under_a_zero_threshold() {
     let config = BrainTypeConfig {

@@ -40,7 +40,7 @@ pub const DEFAULT_MAX_METHODS_FOR_ADVICE: usize = 128;
 /// use brain_type::policy::BrainTypeConfig;
 ///
 /// let config: BrainTypeConfig = toml::from_str("wmc_warn = 50").expect("valid table");
-/// assert_eq!(config.wmc_warn, 50);
+/// assert_eq!(config.wmc_warn, 50, "the configured warn threshold is read");
 /// assert_eq!(config.wmc_deny, 100, "unset keys keep their defaults");
 /// ```
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -69,6 +69,7 @@ pub struct BrainTypeConfig {
 }
 
 impl Default for BrainTypeConfig {
+    /// Return the configuration with the shipped defaults.
     fn default() -> Self {
         Self {
             wmc_warn: 60,
@@ -97,8 +98,15 @@ impl BrainTypeConfig {
     /// use brain_type::policy::BrainTypeConfig;
     ///
     /// let settings = BrainTypeConfig::default().into_settings();
-    /// assert_eq!(settings.thresholds.wmc_warn(), 60);
-    /// assert!(settings.exclusions.exclusions.is_empty());
+    /// assert_eq!(
+    ///     settings.thresholds.wmc_warn(),
+    ///     60,
+    ///     "the default warn threshold passes through"
+    /// );
+    /// assert!(
+    ///     settings.exclusions.exclusions.is_empty(),
+    ///     "default settings exclude no paths"
+    /// );
     /// ```
     #[must_use]
     pub fn into_settings(self) -> BrainTypeSettings {
@@ -130,9 +138,18 @@ impl BrainTypeConfig {
 /// use brain_type::policy::BrainTypeConfig;
 ///
 /// let settings = BrainTypeConfig::default().into_settings();
-/// assert_eq!(settings.brain_method_min_cc, 25);
-/// assert_eq!(settings.brain_method_min_lines, 80);
-/// assert_eq!(settings.max_methods_for_advice, 128);
+/// assert_eq!(
+///     settings.brain_method_min_cc, 25,
+///     "the default brain-method complexity is 25"
+/// );
+/// assert_eq!(
+///     settings.brain_method_min_lines, 80,
+///     "the default brain-method line count is 80"
+/// );
+/// assert_eq!(
+///     settings.max_methods_for_advice, 128,
+///     "the default advice cap is 128"
+/// );
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BrainTypeSettings {
@@ -151,7 +168,7 @@ pub struct BrainTypeSettings {
 }
 
 impl BrainTypeSettings {
-    /// Returns `true` when `crate_name` is excluded from the lint.
+    /// Return `true` when `crate_name` is excluded from the lint.
     ///
     /// # Examples
     ///
@@ -162,7 +179,10 @@ impl BrainTypeSettings {
     ///     excluded_crates: vec![String::from("test_utils")],
     ///     ..BrainTypeConfig::default()
     /// };
-    /// assert!(config.into_settings().is_excluded_crate("test_utils"));
+    /// assert!(
+    ///     config.into_settings().is_excluded_crate("test_utils"),
+    ///     "the configured crate name is excluded"
+    /// );
     /// ```
     #[must_use]
     pub fn is_excluded_crate(&self, crate_name: &str) -> bool {
@@ -171,7 +191,7 @@ impl BrainTypeSettings {
             .any(|excluded| excluded == crate_name)
     }
 
-    /// Returns `true` when `def_path` falls within a configured path exclusion.
+    /// Return `true` when `def_path` falls within a configured path exclusion.
     ///
     /// # Examples
     ///
@@ -184,7 +204,10 @@ impl BrainTypeSettings {
     ///     ..BrainTypeConfig::default()
     /// };
     /// let settings = config.into_settings();
-    /// assert!(settings.is_excluded_path(&SimplePath::parse("my_app::legacy::Reader")));
+    /// assert!(
+    ///     settings.is_excluded_path(&SimplePath::parse("my_app::legacy::Reader")),
+    ///     "a nested item under the excluded path is excluded"
+    /// );
     /// ```
     #[must_use]
     pub fn is_excluded_path(&self, def_path: &whitaker_common::SimplePath) -> bool {

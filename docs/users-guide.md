@@ -1234,10 +1234,25 @@ This lint is experimental. It runs only when you list it under
 `[whitaker] experimental` in `dylint.toml`.
 
 Reports a struct, enum, or union whose methods, taken across every authored
-`impl` block in the crate, are complex in aggregate, contain at least one
-"brain method", and fall apart into unrelated groups. It answers the question
-the other complexity lints cannot: not "is this function long?" but "has this
-type accreted unrelated behaviour?".
+`impl` block in the crate, have accreted too much behaviour. It answers the
+question the other complexity lints cannot: not "is this function long?" but
+"has this type accreted unrelated behaviour?".
+
+A type is reported when either the combined warning rule or one of the
+independent deny rules holds:
+
+- **Warning.** WMC reaches `wmc_warn`, at least one brain method exists, and
+  LCOM4 reaches `lcom4_warn`. All three conditions must hold; a cohesive type
+  with one long method is not reported.
+- **Independent deny rules.** WMC alone reaching `wmc_deny`, or the brain-method
+  count alone reaching `brain_method_deny_count`, reports the type whether or
+  not it is cohesive. Twelve short methods of complexity 9, for example, total
+  WMC 108 and are reported under the default `wmc_deny` with no brain method
+  and LCOM4 1.
+- **LCOM4 is not an independent trigger.** `lcom4_deny` only adds an escalation
+  to a type that is already reportable; low cohesion alone never reports a
+  type, because a handful of small, unrelated helpers on a data type is
+  ordinary code.
 
 Measured signals:
 
@@ -1253,12 +1268,11 @@ Measured signals:
 - **Foreign reach**: the number of distinct items outside the crate that the
   type's methods reference. It is reported but has no threshold.
 
-The lint warns when WMC, at least one brain method, and low cohesion all hold.
-It escalates — adds a note naming each condition, and is denied if you set the
-lint to `deny` — when WMC reaches `wmc_deny`, when the brain method count
-reaches `brain_method_deny_count`, or when LCOM4 reaches `lcom4_deny`. Low
-cohesion alone never reports a type: a handful of small, unrelated helpers on a
-data type is ordinary code, not a brain type.
+The lint escalates — adds a note naming each deny condition that fired — when
+WMC reaches `wmc_deny`, when the brain-method count reaches
+`brain_method_deny_count`, or when LCOM4 reaches `lcom4_deny` on an already
+reportable type. Setting the lint to `deny` turns every reported finding into
+an error.
 
 To opt in:
 
@@ -1296,11 +1310,15 @@ excluded_paths = []
 | `excluded_crates`         | `[]`    | Crate names whose types are never judged.                        |
 | `excluded_paths`          | `[]`    | Crate-anchored module paths that are never judged.               |
 
-The configuration rejects unknown keys: a misspelled threshold is reported in
-the lint's log output rather than silently taking its default. A table that
-does not parse falls back to the defaults and records the parse error in that
-same log, matching every other shipped Whitaker lint. Malformed
-`excluded_paths` entries are dropped and reported too.
+The configuration rejects unknown keys: a misspelled threshold is reported
+through the lint's `tracing` diagnostics (target `brain_type`) rather than
+silently taking its default. A table that does not parse falls back to the
+defaults and records the parse error the same way, matching every other shipped
+Whitaker lint. Malformed `excluded_paths` entries are dropped and reported too.
+A Dylint lint is a `cdylib` whose `tracing` events the host may discard (see
+the debugging notes below), so a rejected table is not a user-visible error:
+validate the table by checking that the lint's findings change as the
+thresholds suggest, rather than by expecting a message.
 
 **What is counted:**
 

@@ -91,8 +91,7 @@ pub proof fn lemma_fault_b_breaks_l1()
 /// Fault (c): a LOC tripwire breaks L1, because short methods can sum past the
 /// WMC deny threshold without any one of them being long.
 pub open spec fn faulty_gate_loc_tripwire(thresholds: Thresholds, phase_one: PhaseOne) -> bool {
-    phase_one.locs.len() == 0
-        || max_loc(phase_one.locs) >= thresholds.brain_method_min_loc
+    max_loc(phase_one.locs) >= thresholds.brain_method_min_loc
         || thresholds.wmc_deny == 0
         || thresholds.brain_method_deny_count == 0
 }
@@ -148,12 +147,15 @@ pub open spec fn faulty_gate_admit_all(thresholds: Thresholds, phase_one: PhaseO
     true
 }
 
-/// The admit-all gate is sound yet admits a subject leastness excludes.
+/// The admit-all gate is sound yet admits a subject `spec_admits` excludes.
 ///
-/// L2's implication holds vacuously for admit-all, so L2 alone does not
-/// characterize the least gate; L1 supplies the converse that excludes the
-/// method-less subject when both deny thresholds are positive.
-pub proof fn lemma_fault_d_breaks_l2_prime()
+/// L2′ is a one-way implication: every sound gate must admit every subject
+/// `spec_admits` admits. Admit-all satisfies it trivially, so the lemma shows
+/// that L2′ alone does not pin the gate to equality; the empty subject at the
+/// default thresholds is the witness that admit-all is strictly less
+/// selective. L1 supplies the soundness half for the chosen gate; it does not
+/// prove the converse implication either.
+pub proof fn lemma_fault_d_admits_unreportable()
     ensures
         is_sound(|thresholds: Thresholds, phase_one: PhaseOne| faulty_gate_admit_all(
             thresholds, phase_one,
@@ -181,9 +183,27 @@ pub proof fn lemma_fault_e_breaks_l1()
             Thresholds { wmc_warn: 0, lcom4_warn: 0, ..threshold_defaults() },
             Deep { methods: Seq::empty(), lcom4: 0 },
         ),
+        // The sound gate must exclude the very subject the fault reports,
+        // otherwise the empty subject would witness no L1 violation.
+        !spec_admits(
+            Thresholds { wmc_warn: 0, lcom4_warn: 0, ..threshold_defaults() },
+            0,
+        ),
+        consistent_min(
+            PhaseOne { locs: seq![] },
+            Deep { methods: Seq::empty(), lcom4: 0 },
+        ),
 {
     lemma_wmc_empty();
     lemma_brain_count_empty(threshold_defaults());
+    assert(!spec_admits(
+        Thresholds { wmc_warn: 0, lcom4_warn: 0, ..threshold_defaults() },
+        0,
+    )) by (compute);
+    assert(consistent_min(
+        PhaseOne { locs: seq![] },
+        Deep { methods: Seq::empty(), lcom4: 0 },
+    )) by (compute);
 }
 
 } // verus!

@@ -18,6 +18,8 @@ impl Sample {
 
 #[cfg(test)]
 mod tests {
+    //! Test-only impl and checks for the `cfg(test)` exclusion fixture.
+
     use super::Sample;
 
     impl Sample {
@@ -76,11 +78,13 @@ mod tests {
         }
     }
 
-    #[test]
+        /// Verify the test-only impl is reachable.
+#[test]
     fn the_test_only_impl_is_exercised() {
         let mut sample = Sample { items: Vec::new() };
         let _ = sample.test_only();
     }
 }
 
+/// Provide the entry point the fixture builds as a binary.
 fn main() {}

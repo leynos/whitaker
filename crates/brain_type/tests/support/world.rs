@@ -31,6 +31,7 @@ pub(crate) enum ExpectedDisposition {
 impl std::str::FromStr for ExpectedDisposition {
     type Err = String;
 
+    /// Parse the expected disposition from the feature text.
     fn from_str(raw: &str) -> Result<Self, Self::Err> {
         match raw.trim_matches('"') {
             "warn" => Ok(Self::Warn),
@@ -78,6 +79,7 @@ pub(crate) struct PolicyWorld {
 }
 
 impl PolicyWorld {
+    /// Borrow the established settings.
     pub(crate) fn settings(&self) -> &BrainTypeSettings {
         let Some(settings) = self.settings.as_ref() else {
             panic!("a configuration should be established before finalizing")
@@ -85,6 +87,7 @@ impl PolicyWorld {
         settings
     }
 
+    /// Install a configuration built from the shipped defaults.
     pub(crate) fn set_settings(&mut self, configure: impl FnOnce(&mut BrainTypeConfig)) {
         let mut config = BrainTypeConfig::default();
         configure(&mut config);
@@ -101,6 +104,7 @@ impl PolicyWorld {
         });
     }
 
+    /// Borrow the primary subject, which must exist.
     pub(crate) fn primary(&mut self) -> &mut SubjectSpec {
         let Some(subject) = self.subjects.last_mut() else {
             panic!("a subject should have been established")
@@ -108,6 +112,7 @@ impl PolicyWorld {
         subject
     }
 
+    /// Replace the primary subject's methods.
     pub(crate) fn set_methods(&mut self, methods: Vec<MethodSpec>) {
         self.primary().methods = methods;
     }
@@ -124,6 +129,7 @@ pub(crate) struct ScenarioCapture {
 }
 
 impl DeepCapture<u32> for ScenarioCapture {
+    /// Capture one method with the scenario's complexity and cohesion group.
     fn capture_method(
         &mut self,
         _subject: &u32,

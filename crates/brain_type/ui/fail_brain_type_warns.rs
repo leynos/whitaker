@@ -6,14 +6,14 @@
 //! one brain method < 2, and LCOM4 2 < 3, so the finding is a warning that
 //! names every measured value.
 
-/// Parses and stores a document.
+/// Parse and store a document.
 pub struct Parser {
     tokens: Vec<String>,
     tree: Vec<String>,
 }
 
 impl Parser {
-    /// Parses every token. This is the brain method.
+    /// Parse every token. This is the brain method.
     pub fn parse_all(&mut self) -> usize {
         let mut total = self.tokens.len();
         if total > 0 {
@@ -109,7 +109,7 @@ impl Parser {
         total
     }
 
-    /// Renders the tree.
+    /// Render the tree.
     pub fn emit(&mut self) -> usize {
         let _ = std::fs::read("unused");
         let mut total = self.tree.len();
@@ -176,7 +176,7 @@ impl Parser {
         total
     }
 
-    /// Annotates the tree, reaching outside the crate.
+    /// Annotate the tree, reaching outside the crate.
     pub fn annotate(&mut self) -> usize {
         let mut total = self.tree.len();
         if total > 0 {
@@ -242,10 +242,11 @@ impl Parser {
         total
     }
 
-    /// Discards the parsed tokens.
+    /// Discard the parsed tokens.
     pub fn reset(&mut self) {
         self.tokens.clear();
     }
 }
 
+/// Provide the entry point the fixture builds as a binary.
 fn main() {}

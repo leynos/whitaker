@@ -4,7 +4,10 @@
 //! implements.
 //! One HIR construct maps to at most one [`CcEvent`]; nesting is raised by the
 //! caller through [`NestingScope`](crate::brain_trust::NestingScope), so a
-//! construct that both charges and nests is described once.
+//! construct that both charges and nests is described once. Boolean runs are
+//! the exception: one connected `&&`/`||` expression can charge once per
+//! operator change, so [`logical_run_charge`] reports the count for the whole
+//! expression and the caller charges it at the outermost node.
 //!
 //! Two rules are easy to get wrong and are handled here rather than at the call
 //! site:
@@ -17,15 +20,20 @@
 //! - **`?` is a branch.** ADR 0016's ruling, applied through [`question_mark_event`].
 
 use rustc_ast::ast::BinOpKind;
-use rustc_hir::{Expr, ExprKind, LoopSource, MatchSource};
+use rustc_hir::{Expr, ExprKind, HirId, LoopSource, MatchSource};
 use rustc_span::{DesugaringKind, ExpnKind, Span};
 
-use crate::brain_trust::{CcEvent, question_mark_event};
+use crate::{
+    brain_trust::{CcEvent, question_mark_event},
+    is_generated,
+};
 
 /// Classify one authored expression as a complexity event.
 ///
 /// Returns `None` for a construct that charges nothing: a plain expression, a
-/// recursion, an early `return`, or desugaring scaffolding.
+/// recursion, an early `return`, or desugaring scaffolding. Boolean `&&`/`||`
+/// nodes also return `None` here; [`boolean_charges`] charges their connected
+/// run once at its outermost node.
 ///
 /// # Examples
 ///
@@ -45,9 +53,8 @@ pub fn classify_expr(expr: &Expr<'_>) -> Option<CcEvent> {
         ExprKind::Match(_, _, source) => classify_match(source),
         ExprKind::Loop(_, _, source, _) => classify_loop(expr.span, source),
         ExprKind::Closure(..) => Some(CcEvent::NestingOnly),
-        ExprKind::Binary(operator, left, _) => classify_binary(operator.node, left),
-        // Sonar charges a `break` or `continue` only when it names a label;
-        // an unlabelled exit is part of the loop's own structure.
+        // Boolean runs are charged by `logical_run_charge` at the root of the
+        // connected expression, because one run can charge more than once.
         // Sonar charges a `break` or `continue` only when it names a label;
         // an unlabelled exit is part of the loop's own structure.
         ExprKind::Break(destination, _) | ExprKind::Continue(destination)
@@ -81,29 +88,116 @@ pub(crate) fn is_desugared_span(span: Span) -> bool { is_desugared(span) }
 #[must_use]
 pub fn is_loop_scaffolding_span(span: Span) -> bool { is_loop_scaffolding(span) }
 
-/// Charge one fundamental increment per *sequence* of like boolean operators.
+/// Report the fundamental charges one authored boolean expression contributes.
 ///
-/// Sonar charges a boolean-operator sequence once, not once per operator, so
-/// only the outermost operator of a run charges. Arithmetic, comparison and
-/// bitwise operators charge nothing at all: they are not predicate logic, and
-/// charging them would swamp the score of ordinary numeric code.
-fn classify_binary(operator: BinOpKind, left: &Expr<'_>) -> Option<CcEvent> {
-    if !matches!(operator, BinOpKind::And | BinOpKind::Or) {
-        return None;
+/// The expression is flattened into its operators in operand order, together
+/// with whether each was macro-generated. Scanning that sequence charges once
+/// for the first authored operator and once for each authored operator change,
+/// which is the Sonar whole-expression rule. Flattening first is what makes
+/// `a && (b && c)` charge once and `a && (b || c) && d` charge three times.
+///
+/// Operators are reported individually rather than as one total so the walker
+/// can charge the whole expression at its root and then walk the nested
+/// boolean nodes with charging suppressed; re-entering the classifier at a
+/// nested node would charge that sub-run a second time.
+///
+/// A non-boolean expression yields an empty [`BooleanCharges`], which the
+/// caller treats as "not a boolean node" and walks normally.
+///
+/// # Examples
+///
+/// ```ignore
+/// // `expr` is `a && (b || c) && d`:
+/// assert_eq!(
+///     boolean_charges(expr).charge(),
+///     3,
+///     "a three-operator run with one change charges three times",
+/// );
+/// ```
+#[must_use]
+pub fn boolean_charges(expr: &Expr<'_>) -> BooleanCharges {
+    let mut nodes = Vec::new();
+    let mut operators = Vec::new();
+    if let ExprKind::Binary(operator, ..) = expr.kind
+        && is_logical(operator.node)
+    {
+        collect_boolean_operators(expr, &mut nodes, &mut operators);
     }
-    // A nested `&&` under a `&&` (or `||` under `||`) is part of the same
-    // sequence; only the outermost one charges.
-    let continues_run = matches!(
-        left.kind,
-        ExprKind::Binary(inner, _, _) if inner.node == operator
-    );
-    if continues_run {
-        None
-    } else {
-        Some(CcEvent::Fundamental)
+    BooleanCharges::new(nodes, operators)
+}
+
+/// The authored operators of one boolean expression, in operand order.
+///
+/// An empty list means the expression is not boolean. The list is charged by
+/// [`BooleanCharges::charge`], which applies the once-per-change rule to it.
+#[derive(Debug, Default)]
+pub struct BooleanCharges {
+    nodes: Vec<HirId>,
+    operators: Vec<bool>,
+}
+
+impl BooleanCharges {
+    /// Wrap one expression's connected nodes and authored operators.
+    const fn new(nodes: Vec<HirId>, operators: Vec<bool>) -> Self { Self { nodes, operators } }
+
+    /// Report whether the expression is boolean at all.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool { self.nodes.is_empty() }
+
+    /// Borrow the `HirId`s of the connected boolean nodes.
+    ///
+    /// The walker charges the whole run here and then marks these nodes, so the
+    /// nested boolean nodes that `intravisit` reaches afterwards do not charge
+    /// the run a second time. A boolean run behind a call is not in this set,
+    /// so it is charged at its own root.
+    #[must_use]
+    pub fn nodes(&self) -> &[HirId] { &self.nodes }
+
+    /// Count the fundamental increments this expression charges.
+    ///
+    /// A run charges once for its first operator and once for each change, so a
+    /// generated operator never adds a charge of its own; it can still close the
+    /// current run, which is why only authored operators are kept.
+    #[must_use]
+    pub fn charge(&self) -> usize {
+        let mut previous: Option<bool> = None;
+        let mut total = 0;
+        for &is_and in &self.operators {
+            if previous != Some(is_and) {
+                total += 1;
+                previous = Some(is_and);
+            }
+        }
+        total
     }
 }
 
+/// Append the authored `&&`/`||` operators of `expr` in operand order.
+///
+/// A generated operator is skipped so it contributes no charge, but its
+/// operands are still visited: an authored run inside a macro-generated
+/// expression keeps its own charge.
+fn collect_boolean_operators(expr: &Expr<'_>, nodes: &mut Vec<HirId>, operators: &mut Vec<bool>) {
+    let ExprKind::Binary(operator, left, right) = expr.kind else {
+        return;
+    };
+    if !is_logical(operator.node) {
+        return;
+    }
+    nodes.push(expr.hir_id);
+    collect_boolean_operators(left, nodes, operators);
+    if !is_generated(operator.span) {
+        operators.push(matches!(operator.node, BinOpKind::And));
+    }
+    collect_boolean_operators(right, nodes, operators);
+}
+
+/// Report whether `operator` is the boolean conjunction or disjunction.
+const fn is_logical(operator: BinOpKind) -> bool {
+    matches!(operator, BinOpKind::And | BinOpKind::Or)
+}
+
+/// Classify a `match` by its source, mapping desugared matches to no event.
 const fn classify_match(source: MatchSource) -> Option<CcEvent> {
     match source {
         MatchSource::Normal => Some(CcEvent::StructuralNested),
@@ -122,6 +216,7 @@ const fn classify_match(source: MatchSource) -> Option<CcEvent> {
     }
 }
 
+/// Classify a loop by its source, excluding the lowering scaffolding.
 fn classify_loop(span: Span, source: LoopSource) -> Option<CcEvent> {
     match source {
         // A `loop` written in source charges. The `loop` that `.await`
@@ -188,6 +283,7 @@ mod tests {
 
     use super::is_desugared;
 
+    /// Check a dummy span has a root context and is authored.
     #[test]
     fn a_root_span_is_not_desugared() {
         assert!(

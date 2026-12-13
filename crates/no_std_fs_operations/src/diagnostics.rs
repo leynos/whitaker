@@ -15,8 +15,7 @@ use whitaker_common::i18n::{
 };
 #[cfg(test)]
 use whitaker_common::i18n::{BundleLookup, I18nError, resolve_message_set};
-use whitaker_lint_core::path_exclusion::bounded_entry;
-use whitaker_lint_core::report_internal_warning;
+use whitaker_lint_core::{path_exclusion::bounded_entry, report_internal_warning};
 
 use crate::{
     NO_STD_FS_OPERATIONS,

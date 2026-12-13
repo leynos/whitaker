@@ -68,7 +68,10 @@ pub const MESSAGE_KEY: MessageKey<'static> = MessageKey::new(LINT_NAME);
 /// });
 ///
 /// let rendered = render(&finding, &Localizer::new(None));
-/// assert!(rendered.primary().contains("WMC=31"));
+/// assert!(
+///     rendered.primary().contains("WMC=31"),
+///     "the primary message names the measured WMC"
+/// );
 /// ```
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RenderedDiagnostic {
@@ -139,7 +142,10 @@ impl RenderedDiagnostic {
 ///     .iter()
 ///     .find(|note| note.contains("WMC >= 100"))
 ///     .expect("denied findings name their escalation");
-/// assert!(escalation.contains("108"));
+/// assert!(
+///     escalation.contains("108"),
+///     "the escalation note names the observed WMC"
+/// );
 /// ```
 #[must_use]
 pub fn render<H>(finding: &BrainTypeFinding<H>, localizer: &Localizer) -> RenderedDiagnostic {
@@ -207,7 +213,7 @@ fn escalation_note(escalations: &[Escalation]) -> String {
     )
 }
 
-/// The rendered decomposition note for a finding, if any.
+/// Render the decomposition note for a finding, if any.
 ///
 /// Exposed so a snapshot test can assert the note's exact text without
 /// repeating the fallback logic.
@@ -232,7 +238,8 @@ fn escalation_note(escalations: &[Escalation]) -> String {
 /// );
 /// assert!(
 ///     note.expect("an omitted cap has a note")
-///         .contains("4 methods")
+///         .contains("4 methods"),
+///     "the note names the method count"
 /// );
 /// ```
 #[must_use]

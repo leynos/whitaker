@@ -19,6 +19,7 @@ dylint-driver = [
     "dep:rustc_lint",
     "dep:rustc_span",
     "dep:serde",
+    "dep:tracing",
     "dep:whitaker-common",
     "dep:whitaker_lint_core",
     "dep:whitaker_string_literals",
@@ -29,6 +30,7 @@ constituent = ["dylint-driver", "dylint_linting/constituent"]
 camino = { workspace = true, optional = true }
 dylint_linting = { workspace = true, optional = true }
 log = { workspace = true, optional = true }
+tracing = { workspace = true, features = ["log"], optional = true }
 rustc_ast = { workspace = true, optional = true }
 rustc_lint = { workspace = true, optional = true }
 rustc_span = { workspace = true, optional = true }

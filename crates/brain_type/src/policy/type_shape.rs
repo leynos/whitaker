@@ -21,7 +21,8 @@
 ///     TypeShape::Reference(Box::new(TypeShape::Named {
 ///         segment: String::from("PathBuf"),
 ///         args: Vec::new(),
-///     }))
+///     })),
+///     "a reference keeps its inner named type"
 /// );
 /// ```
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -72,7 +73,11 @@ pub enum TypeShape {
 /// ]);
 /// let mut names = Vec::new();
 /// flatten(&shape, &mut names);
-/// assert_eq!(names, vec![String::from("Token")]);
+/// assert_eq!(
+///     names,
+///     vec![String::from("Token")],
+///     "only the named variant contributes a name"
+/// );
 /// ```
 pub fn flatten(shape: &TypeShape, names: &mut Vec<String>) {
     match shape {

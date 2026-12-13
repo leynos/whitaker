@@ -3,11 +3,11 @@
 
 use std::{collections::HashSet, fmt};
 
-use log::warn;
 use serde::{
     Deserialize,
     de::{IgnoredAny, MapAccess, Visitor},
 };
+use tracing::warn;
 use whitaker_lint_core::path_exclusion::{PathExclusions, bounded_entry};
 
 /// Lint name used for `dylint.toml` lookups, diagnostic codes, and log targets.

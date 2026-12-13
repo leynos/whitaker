@@ -11,13 +11,15 @@ use whitaker_common::brain_type_metrics::{
 use super::{Escalation, escalations, reportability};
 use crate::policy::{BrainTypeConfig, BrainTypeSettings};
 
+/// Build settings after applying `configure` to the defaults.
 fn settings_with(configure: impl FnOnce(&mut BrainTypeConfig)) -> BrainTypeSettings {
     let mut config = BrainTypeConfig::default();
     configure(&mut config);
     config.into_settings()
 }
 
-fn metrics(ccs: &[usize], locs: &[usize], lcom4: usize) -> TypeMetrics {
+/// Build metrics from parallel complexity and line-count slices.
+pub(super) fn metrics(ccs: &[usize], locs: &[usize], lcom4: usize) -> TypeMetrics {
     let mut builder = TypeMetricsBuilder::new("Subject", 25, 80);
     for (cc, loc) in ccs.iter().zip(locs) {
         builder.add_method("m", *cc, *loc);
@@ -27,6 +29,7 @@ fn metrics(ccs: &[usize], locs: &[usize], lcom4: usize) -> TypeMetrics {
     builder.build()
 }
 
+/// Check the canonical `Parser` scenario warns.
 #[test]
 fn the_parser_scenario_warns() {
     // WMC 74 >= 60, one brain method, LCOM4 2 >= 2, and no deny condition.
@@ -40,6 +43,7 @@ fn the_parser_scenario_warns() {
     );
 }
 
+/// Check low cohesion alone reports nothing.
 #[test]
 fn the_colour_scenario_reports_nothing() {
     // Four tiny methods with LCOM4 4: only `LCOM4 >= 3` fires. Under Decision 3
@@ -53,6 +57,7 @@ fn the_colour_scenario_reports_nothing() {
     );
 }
 
+/// Check the `Hub` scenario denies on WMC alone.
 #[test]
 fn the_hub_scenario_denies_on_weighted_complexity() {
     let settings = BrainTypeConfig::default().into_settings();
@@ -73,6 +78,7 @@ fn the_hub_scenario_denies_on_weighted_complexity() {
     );
 }
 
+/// Check a cohesive, complex subject is analysed but not reported.
 #[test]
 fn the_engine_scenario_is_analysed_but_passes() {
     // WMC 99 < 100, one brain method, LCOM4 1 < 2: the warn rule fails on
@@ -90,6 +96,7 @@ fn the_engine_scenario_is_analysed_but_passes() {
     );
 }
 
+/// Check warn never fires for a method-less type.
 #[test]
 fn warn_never_fires_without_methods() {
     // Tripwire: `evaluate_brain_type` hard-codes `brain methods >= 1` in its
@@ -128,7 +135,7 @@ const fn boundary(measured: usize, choice: u8) -> usize {
     }
 }
 
-/// The evaluator's disposition as a handwritten model states it.
+/// Model the evaluator's disposition as a handwritten rule set.
 ///
 /// This deliberately does not call `reportability` or the evaluator: it applies
 /// the documented rules to the measured numbers, so the property below bridges
@@ -154,7 +161,7 @@ fn model_evaluator_disposition(
     }
 }
 
-/// Decision 3's reportability as a handwritten model states it.
+/// Model Decision 3's reportability as a handwritten rule set.
 ///
 /// Low cohesion alone is excluded, while a denial on WMC or brain-method count
 /// still reports; when it reports, the disposition is the evaluator's.
@@ -176,7 +183,7 @@ fn model_reportability(
 }
 
 proptest! {
-    /// The handwritten model and the shipped evaluator agree on every subject.
+    /// Check the handwritten model and the shipped evaluator agree on every subject.
     ///
     /// `reportability` decides from the documented conditions; this property
     /// restates those conditions over the measured numbers and checks both the
@@ -194,14 +201,16 @@ proptest! {
         prop_assert_eq!(
             evaluate_brain_type(&measured, &settings.thresholds),
             model_evaluator_disposition(&measured, &settings.thresholds),
+            "the evaluator must agree with the handwritten model",
         );
         prop_assert_eq!(
             reportability(&measured, &settings),
             model_reportability(&measured, &settings.thresholds),
+            "reportability must agree with the Decision 3 model",
         );
     }
 
-    /// The same bridge with each threshold below, at or above its measured value.
+    /// Check the same bridge with each threshold below, at or above its measured value.
     ///
     /// Every boundary is chosen independently, including zero, so the generated
     /// cases reach `Warn`, `Deny` and `Pass` rather than pinning every deny
@@ -232,14 +241,16 @@ proptest! {
         prop_assert_eq!(
             evaluate_brain_type(&measured, &settings.thresholds),
             model_evaluator_disposition(&measured, &settings.thresholds),
+            "the evaluator must agree with the handwritten model",
         );
         prop_assert_eq!(
             reportability(&measured, &settings),
             model_reportability(&measured, &settings.thresholds),
+            "reportability must agree with the Decision 3 model",
         );
     }
 
-    /// The L2 witness is reported under the default thresholds.
+    /// Check the L2 witness is reported under the default thresholds.
     ///
     /// The proof's witness puts the WMC deny threshold on the first method and
     /// zero elsewhere, with LCOM4 1. This property holds the policy wrapper to
@@ -260,50 +271,7 @@ proptest! {
     }
 }
 
-#[rstest]
-#[case::deny_on_wmc_only(
-    &[50, 50],
-    &[1, 1],
-    1,
-    vec![Escalation::Wmc { threshold: 100, observed: 100 }],
-)]
-#[case::deny_on_brain_methods_only(
-    &[26, 26],
-    &[81, 81],
-    1,
-    vec![Escalation::BrainMethods { threshold: 2, observed: 2 }],
-)]
-#[case::deny_on_lcom4_only(
-    &[1, 1, 1, 1],
-    &[1, 1, 1, 1],
-    3,
-    vec![Escalation::Lcom4 { threshold: 3, observed: 3 }],
-)]
-#[case::all_three(
-    &[30, 30, 30, 30],
-    &[90, 90, 90, 90],
-    4,
-    vec![
-        Escalation::Wmc { threshold: 100, observed: 120 },
-        Escalation::BrainMethods { threshold: 2, observed: 4 },
-        Escalation::Lcom4 { threshold: 3, observed: 4 },
-    ],
-)]
-fn escalation_selection_is_exact(
-    #[case] ccs: &[usize],
-    #[case] locs: &[usize],
-    #[case] lcom4: usize,
-    #[case] expected: Vec<Escalation>,
-) {
-    let settings = BrainTypeConfig::default().into_settings();
-    let measured = metrics(ccs, locs, lcom4);
-    assert_eq!(
-        escalations(&measured, &settings.thresholds),
-        expected,
-        "the escalation list must name exactly the conditions that fired"
-    );
-}
-
+/// Check reportability matches Decision 3 across the documented cases.
 #[rstest]
 // Low cohesion alone (LCOM4 3, no brain method, low WMC) must not report.
 #[case::lcom4_alone_reports_nothing(&[2, 2, 2], 3, None)]
@@ -333,7 +301,7 @@ fn reportability_matches_decision_three(
 }
 
 proptest! {
-    /// A *reported* subject's escalation list is non-empty exactly when denied.
+    /// Check a *reported* subject's escalation list is non-empty exactly when denied.
     ///
     /// Scoped to reported subjects because `lcom4_deny` alone is a deny
     /// condition that Decision 3 does not let create a finding: such a subject

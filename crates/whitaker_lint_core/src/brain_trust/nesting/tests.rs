@@ -17,6 +17,7 @@ struct TestVisitor {
 }
 
 impl TestVisitor {
+    /// Build a visitor with sinks declaring a bodied `visit` method.
     fn new() -> Self {
         Self {
             sinks: MethodSinks::declare(&MethodDeclaration::new("visit", true, Vec::new())),
@@ -25,6 +26,7 @@ impl TestVisitor {
 }
 
 impl HasSinks for TestVisitor {
+    /// Borrow the visitor's sinks.
     fn sinks(&mut self) -> &mut MethodSinks { &mut self.sinks }
 }
 
@@ -36,6 +38,7 @@ struct Node {
     children: Vec<Self>,
 }
 
+/// Generate an arbitrary complexity event.
 fn arb_event() -> impl Strategy<Value = CcEvent> {
     prop_oneof![
         Just(CcEvent::Structural),
@@ -47,6 +50,7 @@ fn arb_event() -> impl Strategy<Value = CcEvent> {
     ]
 }
 
+/// Generate an arbitrary tree of events.
 fn arb_tree() -> impl Strategy<Value = Node> {
     let leaf = (arb_event(), any::<bool>()).prop_map(|(event, generated)| Node {
         event,
@@ -160,6 +164,7 @@ proptest! {
     }
 }
 
+/// Check the walker fixtures reach real authored depth.
 #[test]
 fn the_walker_exercises_real_depth() {
     // Non-vacuity for VP-N: at least one generated case reaches authored depth
@@ -190,7 +195,10 @@ fn the_walker_exercises_real_depth() {
         event: CcEvent::StructuralNested,
         generated: false,
         children: vec![Node {
-            event: CcEvent::Structural,
+            // The generated middle node must take the scoping arm, so the
+            // fixture fails if a generated scope ever raises the effective
+            // depth for its authored descendant.
+            event: CcEvent::StructuralNested,
             generated: true,
             children: vec![Node {
                 event: CcEvent::StructuralNested,
@@ -208,6 +216,7 @@ fn the_walker_exercises_real_depth() {
     );
 }
 
+/// Check a nesting-only node charges nothing but nests its children.
 #[test]
 fn a_nesting_only_node_charges_nothing_but_nests() {
     let tree = Node {

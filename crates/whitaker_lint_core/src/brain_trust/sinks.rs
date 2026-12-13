@@ -30,8 +30,15 @@ use super::{CcEvent, MethodDeclaration};
 /// let mut foreign = ForeignReferenceSet::new();
 /// let captured = sinks.finish(&mut foreign);
 ///
-/// assert_eq!(captured.cognitive_complexity, 0);
-/// assert_eq!(captured.info.name(), "reset");
+/// assert_eq!(
+///     captured.cognitive_complexity, 0,
+///     "a declaration-only capture charges nothing"
+/// );
+/// assert_eq!(
+///     captured.info.name(),
+///     "reset",
+///     "the capture keeps the declared name"
+/// );
 /// ```
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CapturedMethod {
@@ -56,7 +63,11 @@ pub struct CapturedMethod {
 ///
 /// let mut sinks = MethodSinks::declare(&MethodDeclaration::new("run", true, Vec::new()));
 /// sinks.on_cc(CcEvent::StructuralNested, false);
-/// assert_eq!(sinks.cognitive_complexity_so_far(), 1);
+/// assert_eq!(
+///     sinks.cognitive_complexity_so_far(),
+///     1,
+///     "one nested structural event charges one"
+/// );
 /// ```
 #[derive(Clone, Debug)]
 pub struct MethodSinks {
@@ -87,7 +98,11 @@ impl MethodSinks {
     /// );
     /// let sinks = MethodSinks::declare(&declaration);
     /// let profile = sinks.into_profile();
-    /// assert_eq!(profile.signature_types().len(), 2);
+    /// assert_eq!(
+    ///     profile.signature_types().len(),
+    ///     2,
+    ///     "both signature types are recorded"
+    /// );
     /// ```
     #[must_use]
     pub fn declare(declaration: &MethodDeclaration) -> Self {
@@ -104,15 +119,15 @@ impl MethodSinks {
         }
     }
 
-    /// Returns the method's declared name.
+    /// Return the method's declared name.
     #[must_use]
     pub fn name(&self) -> &str { &self.name }
 
-    /// Returns whether the adapter found a body to walk.
+    /// Return whether the adapter found a body to walk.
     #[must_use]
     pub const fn has_body(&self) -> bool { self.has_body }
 
-    /// Returns the complexity accumulated so far.
+    /// Return the complexity accumulated so far.
     #[must_use]
     pub const fn cognitive_complexity_so_far(&self) -> usize { self.complexity.score() }
 
@@ -129,7 +144,11 @@ impl MethodSinks {
     /// let mut sinks = MethodSinks::declare(&MethodDeclaration::new("run", true, Vec::new()));
     /// sinks.on_cc(CcEvent::Structural, false);
     /// sinks.on_cc(CcEvent::Structural, true); // generated — no charge
-    /// assert_eq!(sinks.cognitive_complexity_so_far(), 1);
+    /// assert_eq!(
+    ///     sinks.cognitive_complexity_so_far(),
+    ///     1,
+    ///     "a generated event adds no charge"
+    /// );
     /// ```
     pub const fn on_cc(&mut self, event: CcEvent, is_generated: bool) {
         if is_generated {
@@ -179,7 +198,10 @@ impl MethodSinks {
     /// sinks.on_field_access("buffer", false);
     /// sinks.on_whole_self_use(false);
     /// let profile = sinks.clone().into_profile();
-    /// assert!(profile.accessed_fields().contains("buffer"));
+    /// assert!(
+    ///     profile.accessed_fields().contains("buffer"),
+    ///     "the field access is recorded in the profile"
+    /// );
     /// ```
     pub fn on_field_access(&mut self, name: &str, is_generated: bool) {
         if is_generated {
@@ -230,8 +252,15 @@ impl MethodSinks {
     ///     &ForeignReference::foreign("std::fs::File", "std::fs", false),
     ///     &mut foreign,
     /// );
-    /// assert_eq!(foreign.count(), 1);
-    /// assert!(sinks.into_profile().external_domains().contains("std::fs"));
+    /// assert_eq!(
+    ///     foreign.count(),
+    ///     1,
+    ///     "the foreign reference enters the subject's set"
+    /// );
+    /// assert!(
+    ///     sinks.into_profile().external_domains().contains("std::fs"),
+    ///     "the profile records the external domain"
+    /// );
     /// ```
     pub fn on_foreign_reference(
         &mut self,
@@ -261,7 +290,11 @@ impl MethodSinks {
     /// use whitaker_lint_core::brain_trust::{MethodDeclaration, MethodSinks};
     ///
     /// let sinks = MethodSinks::declare(&MethodDeclaration::new("run", true, Vec::new()));
-    /// assert_eq!(sinks.into_profile().name(), "run");
+    /// assert_eq!(
+    ///     sinks.into_profile().name(),
+    ///     "run",
+    ///     "the profile keeps the declared name"
+    /// );
     /// ```
     #[must_use]
     pub fn into_profile(self) -> MethodProfile { self.profile.build() }
@@ -280,7 +313,11 @@ impl MethodSinks {
     /// let mut foreign = ForeignReferenceSet::new();
     /// let captured =
     ///     MethodSinks::declare(&MethodDeclaration::new("run", true, Vec::new())).finish(&mut foreign);
-    /// assert_eq!(captured.info.name(), "run");
+    /// assert_eq!(
+    ///     captured.info.name(),
+    ///     "run",
+    ///     "the capture keeps the declared name"
+    /// );
     /// ```
     #[must_use]
     pub fn finish(self, foreign: &mut ForeignReferenceSet) -> CapturedMethod {
@@ -306,8 +343,11 @@ impl MethodSinks {
 /// use whitaker_lint_core::brain_trust::ForeignReference;
 ///
 /// let reference = ForeignReference::foreign("std::fs::File", "std::fs", false);
-/// assert!(reference.is_foreign);
-/// assert!(!reference.is_generated);
+/// assert!(reference.is_foreign, "the reference leaves the crate");
+/// assert!(
+///     !reference.is_generated,
+///     "an authored reference is not generated"
+/// );
 /// ```
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ForeignReference<'a> {
@@ -330,7 +370,10 @@ impl<'a> ForeignReference<'a> {
     /// use whitaker_lint_core::brain_trust::ForeignReference;
     ///
     /// let reference = ForeignReference::foreign("serde::json", "serde::json", false);
-    /// assert_eq!(reference.domain, "serde::json");
+    /// assert_eq!(
+    ///     reference.domain, "serde::json",
+    ///     "the reference keeps its external domain"
+    /// );
     /// ```
     #[must_use]
     pub const fn foreign(key: &'a str, domain: &'a str, is_generated: bool) -> Self {

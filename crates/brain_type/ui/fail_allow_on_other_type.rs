@@ -5,6 +5,7 @@
 //! mechanism: ADR 0015 gives that role to `excluded_crates` and
 //! `excluded_paths`.
 
+/// Parse one value, failing on zero.
 fn fallible(value: usize) -> Result<usize, ()> {
     if value == 0 {
         Err(())
@@ -20,7 +21,7 @@ pub struct Silenced {
 }
 
 impl Silenced {
-    /// Walks the items with plenty of branching.
+    /// Walk the items with plenty of branching.
     pub fn run(&mut self) -> Result<usize, ()> {
         let mut total = 0;
         for item in &self.items {
@@ -60,7 +61,7 @@ pub struct Reported {
 }
 
 impl Reported {
-    /// Walks the items with plenty of branching.
+    /// Walk the items with plenty of branching.
     pub fn run(&mut self) -> Result<usize, ()> {
         let mut total = 0;
         for item in &self.items {
@@ -94,4 +95,5 @@ impl Reported {
     }
 }
 
+/// Provide the entry point the fixture builds as a binary.
 fn main() {}

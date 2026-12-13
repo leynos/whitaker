@@ -5,8 +5,8 @@
 
 use std::collections::HashSet;
 
-use log::warn;
 use serde::Deserialize;
+use tracing::warn;
 use whitaker_lint_core::path_exclusion::{PathExclusions, bounded_entry};
 
 /// Lint name used for `dylint.toml` lookups and log targets.

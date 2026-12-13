@@ -37,8 +37,16 @@ use crate::policy::{Advice, Escalation, OrderKey};
 ///     advice: Advice::Disabled,
 /// });
 ///
-/// assert_eq!(finding.metrics.wmc(), 31);
-/// assert_eq!(finding.disposition, BrainTypeDisposition::Warn);
+/// assert_eq!(
+///     finding.metrics.wmc(),
+///     31,
+///     "the finding carries the measured WMC"
+/// );
+/// assert_eq!(
+///     finding.disposition,
+///     BrainTypeDisposition::Warn,
+///     "the finding keeps the evaluator's disposition"
+/// );
 /// ```
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BrainTypeFinding<H> {
@@ -76,7 +84,10 @@ impl<H> BrainTypeFinding<H> {
     ///     escalations: Vec::new(),
     ///     advice: Advice::Disabled,
     /// });
-    /// assert_eq!(finding.order.subject_name, "Empty");
+    /// assert_eq!(
+    ///     finding.order.subject_name, "Empty",
+    ///     "the finding carries the subject name"
+    /// );
     /// ```
     #[must_use]
     // Not `const`: destructuring `FindingParts` drops its `Vec` fields, which a

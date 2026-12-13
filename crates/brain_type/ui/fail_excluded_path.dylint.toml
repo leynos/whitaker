@@ -5,4 +5,4 @@ lcom4_warn = 2
 lcom4_deny = 3
 brain_method_min_cc = 4
 brain_method_min_lines = 6
-excluded_paths = ["brain_type_fixture::legacy"]
+excluded_paths = ["fail_excluded_path::legacy"]

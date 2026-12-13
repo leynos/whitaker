@@ -9,7 +9,7 @@ pub struct Narrow<T> {
 }
 
 impl Narrow<u8> {
-    /// Reads the byte with some branching.
+    /// Read the byte with some branching.
     pub fn read_byte(&self) -> usize {
         let mut total = 0;
         if *&self.item > 0 {
@@ -35,7 +35,7 @@ impl Narrow<u8> {
 }
 
 impl Narrow<String> {
-    /// Reads the string with some branching.
+    /// Read the string with some branching.
     pub fn read_string(&self) -> usize {
         let mut total = 0;
         if self.item.len() > 0 {
@@ -60,4 +60,5 @@ impl Narrow<String> {
     }
 }
 
+/// Provide the entry point the fixture builds as a binary.
 fn main() {}

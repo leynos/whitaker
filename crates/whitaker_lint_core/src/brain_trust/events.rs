@@ -17,8 +17,16 @@
 /// ```
 /// use whitaker_lint_core::brain_trust::CcEvent;
 ///
-/// assert_ne!(CcEvent::Structural, CcEvent::StructuralNested);
-/// assert_eq!(CcEvent::Fundamental, CcEvent::Fundamental);
+/// assert_ne!(
+///     CcEvent::Structural,
+///     CcEvent::StructuralNested,
+///     "a plain structural event differs from a nested one"
+/// );
+/// assert_eq!(
+///     CcEvent::Fundamental,
+///     CcEvent::Fundamental,
+///     "equal events compare equal"
+/// );
 /// ```
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CcEvent {
@@ -35,8 +43,9 @@ pub enum CcEvent {
     /// One structural increment with no nesting penalty, whose contents are
     /// still visited one level deeper: an `else` or `else if` branch.
     Hybrid,
-    /// One fundamental increment: a sequence of like boolean operators, or a
-    /// labelled `break`/`continue`.
+    /// One fundamental increment: charged once per operator change in a
+    /// connected `&&`/`||` expression, or once for a labelled
+    /// `break`/`continue`.
     Fundamental,
     /// Enter a nesting level and charge nothing: an authored closure or
     /// `async` block.
@@ -57,7 +66,7 @@ pub enum CcEvent {
 /// place for roadmap items 15.6.1 and 15.6.2.
 pub const QUESTION_MARK_CHARGE: usize = 1;
 
-/// The event the `?` operator produces under the current policy.
+/// Return the event for the current question-mark policy.
 ///
 /// Returns [`CcEvent::StructuralDepth`] when [`QUESTION_MARK_CHARGE`] is
 /// non-zero and `None` when it is zero, so a caller need not special-case the
@@ -69,7 +78,11 @@ pub const QUESTION_MARK_CHARGE: usize = 1;
 /// use whitaker_lint_core::brain_trust::{CcEvent, question_mark_event};
 ///
 /// // The charge is one, plus the current depth, without nesting.
-/// assert_eq!(question_mark_event(), Some(CcEvent::StructuralDepth));
+/// assert_eq!(
+///     question_mark_event(),
+///     Some(CcEvent::StructuralDepth),
+///     "a non-zero charge produces a structural-depth event"
+/// );
 /// ```
 #[must_use]
 pub const fn question_mark_event() -> Option<CcEvent> {
@@ -94,10 +107,14 @@ pub const fn question_mark_event() -> Option<CcEvent> {
 /// use whitaker_lint_core::brain_trust::MethodDeclaration;
 ///
 /// let declaration = MethodDeclaration::new("parse_all", true, vec![String::from("TokenStream")]);
-/// assert!(declaration.has_body);
+/// assert!(
+///     declaration.has_body,
+///     "the declaration records that a body was found"
+/// );
 /// assert_eq!(
 ///     declaration.signature_types,
-///     vec![String::from("TokenStream")]
+///     vec![String::from("TokenStream")],
+///     "the declaration keeps its signature types"
 /// );
 /// ```
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -119,7 +136,10 @@ impl MethodDeclaration {
     /// use whitaker_lint_core::brain_trust::MethodDeclaration;
     ///
     /// let declaration = MethodDeclaration::new("run", false, Vec::new());
-    /// assert!(!declaration.has_body);
+    /// assert!(
+    ///     !declaration.has_body,
+    ///     "a declaration built without a body reports none"
+    /// );
     /// ```
     #[must_use]
     pub fn new(name: impl Into<String>, has_body: bool, signature_types: Vec<String>) -> Self {

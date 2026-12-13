@@ -1,0 +1,16 @@
+warning: `Reader` has WMC=13, LCOM4=2, foreign reach=2, and a brain method `run` (CC=12, LOC=25).
+  --> $DIR/fail_excluded_path.rs:63:16
+   |
+LL |     pub struct Reader {
+   |                ^^^^^^
+   |
+note: WMC measures total cognitive complexity across all methods. Brain methods are methods with high complexity and size. LCOM4 >= 2 indicates the type has multiple unrelated responsibilities. Foreign reach of 2 indicates coupling to external modules.
+  --> $DIR/fail_excluded_path.rs:63:16
+   |
+LL |     pub struct Reader {
+   |                ^^^^^^
+   = help: Consider extracting or simplifying brain methods, splitting unrelated responsibilities into separate types, reducing coupling to external modules.
+   = note: `#[warn(brain_type)]` on by default
+
+warning: 1 warning emitted
+

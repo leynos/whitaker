@@ -18,16 +18,13 @@ use rustc_hir::{
     Expr,
     ExprKind,
     Node,
-    PathSegment,
-    QPath,
     Stmt,
     StmtKind,
-    def::Res,
-    def_id::{LOCAL_CRATE, LocalDefId},
+    def_id::LocalDefId,
     intravisit::{self, Visitor},
 };
 use rustc_lint::LateContext;
-use rustc_span::Ident;
+use rustc_middle::{hir::nested_filter::OnlyBodies, ty::TyCtxt};
 use whitaker_common::{
     brain_type_metrics::ForeignReferenceSet,
     decomposition_advice::MethodProfileBuilder,
@@ -37,14 +34,14 @@ use whitaker_lint_core::{
     brain_trust::{CcEvent, HasSinks, MethodDeclaration, MethodSinks, NestingScope},
     hir::{
         async_fn_body,
-        sonar::{classify_expr, is_loop_scaffolding_span},
+        sonar::{boolean_charges, classify_expr, is_loop_scaffolding_span},
     },
     is_generated,
 };
 
+mod effects;
+mod logical;
 mod self_call;
-
-use self_call::{is_self_path, self_assoc_call_name};
 
 use super::paths;
 use crate::policy::{CapturedMethod, DeepCapture, PhaseOneMethod};
@@ -58,6 +55,7 @@ pub(super) struct HirDeepCapture<'a, 'tcx> {
 }
 
 impl DeepCapture<hir::HirId> for HirDeepCapture<'_, '_> {
+    /// Walk one recorded method's body into the capture sinks.
     fn capture_method(
         &mut self,
         _subject: &hir::HirId,
@@ -95,6 +93,7 @@ impl DeepCapture<hir::HirId> for HirDeepCapture<'_, '_> {
                 sinks,
                 foreign,
                 consumed_self: std::collections::HashSet::new(),
+                charged_boolean: std::collections::HashSet::new(),
             };
             visitor.visit_expr(root);
             return to_captured(visitor.sinks.finish(visitor.foreign));
@@ -117,7 +116,7 @@ fn to_captured(captured: whitaker_lint_core::brain_trust::CapturedMethod) -> Cap
     )
 }
 
-/// The capture for a method whose body could not be fetched.
+/// Capture a method whose body could not be fetched.
 ///
 /// The port is infallible so the method count never diverges between the
 /// phases (VP-R). A declaration-only capture contributes the method's name and
@@ -147,13 +146,31 @@ struct MethodVisitor<'a, 'tcx> {
     /// That single extra record is enough to join every method into one LCOM4
     /// component and defeat the metric entirely.
     consumed_self: std::collections::HashSet<hir::HirId>,
+    /// Boolean nodes whose run was already charged at an ancestor root.
+    ///
+    /// A connected `&&`/`||` run charges once per operator change at its
+    /// outermost node. `intravisit` still reaches the run's nested boolean
+    /// nodes, so each is marked here and skipped rather than charged again.
+    charged_boolean: std::collections::HashSet<hir::HirId>,
 }
 
 impl HasSinks for MethodVisitor<'_, '_> {
+    /// Borrow the sinks the visitor charges through.
     fn sinks(&mut self) -> &mut MethodSinks { &mut self.sinks }
 }
 
 impl<'v> Visitor<'v> for MethodVisitor<'_, 'v> {
+    // Closure and `async` block bodies are separate bodies, not child
+    // expressions, so the default filter would never reach them and their
+    // branching and `self` uses would vanish from the metrics (D-2, D-11).
+    // Anonymous-const bodies are visited by the same filter; they are authored
+    // code inside the method, so their events count like any other.
+    type NestedFilter = OnlyBodies;
+
+    /// Return the type context the nested-body walk needs.
+    fn maybe_tcx(&mut self) -> TyCtxt<'v> { self.cx.tcx }
+
+    /// Visit one expression, charging its own construct and then its children.
     fn visit_expr(&mut self, expr: &'v Expr<'v>) {
         // `if` needs its own walk: an `else`/`else if` branch charges once as
         // a hybrid construct at the `if`'s own depth, which the generic
@@ -166,57 +183,99 @@ impl<'v> Visitor<'v> for MethodVisitor<'_, 'v> {
         let generated = is_generated(expr.span);
         self.record_side_effects(expr, generated);
 
-        if let Some(event) = classify_expr(expr) {
-            // Only constructs that open a nesting level take a scope. A
-            // `Structural` charge, a `StructuralDepth` branch (`?`) or a
-            // `Fundamental` run (`&&`/`||`, labelled exits) adds its increment
-            // without nesting the operands it wraps; the reference model in
-            // `nesting/tests.rs` states the same rule, and the property test
-            // holds the two together.
-            match event {
-                CcEvent::Structural | CcEvent::StructuralDepth | CcEvent::Fundamental => {
-                    self.sinks.on_cc(event, generated);
-                    intravisit::walk_expr(self, expr);
-                }
-                CcEvent::NestingOnly => {
-                    let mut scope = NestingScope::nested_only(self, generated);
-                    intravisit::walk_expr(&mut *scope, expr);
-                }
-                CcEvent::StructuralNested | CcEvent::Hybrid => {
-                    // `&mut *scope` reborrows the inner visitor; `NestingScope`
-                    // deliberately does not implement `Visitor`, so the only way
-                    // to reach one is through that deref, which keeps the sinks
-                    // and the nesting stack together until the guard drops.
-                    let mut scope = NestingScope::enter(self, event, generated);
-                    intravisit::walk_expr(&mut *scope, expr);
-                }
-            }
+        if self.visit_boolean(expr) {
             return;
         }
 
-        intravisit::walk_expr(self, expr);
+        match classify_expr(expr) {
+            Some(event) => self.visit_charged(expr, event, generated),
+            None => intravisit::walk_expr(self, expr),
+        }
     }
 
+    /// Visit one statement, charging a `let ... else` at its failure branch.
     fn visit_stmt(&mut self, stmt: &'v Stmt<'v>) {
-        if let StmtKind::Let(local) = stmt.kind {
-            let generated = is_generated(stmt.span);
-            self.record_written_local_type(local.ty, generated);
-            // `let ... else` charges here rather than in the expression
-            // classifier: the `Let` expression node is also the condition of
-            // `if let` and `while let`, where the enclosing `If` or `Loop`
-            // already charges, so classifying the node itself would
-            // double-count those two forms.
-            if local.els.is_some() {
-                let mut scope = NestingScope::enter(self, CcEvent::StructuralNested, generated);
-                intravisit::walk_stmt(&mut *scope, stmt);
-                return;
-            }
+        let StmtKind::Let(local) = stmt.kind else {
+            intravisit::walk_stmt(self, stmt);
+            return;
+        };
+        let generated = is_generated(stmt.span);
+        self.record_written_local_type(local.ty, generated);
+        // `let ... else` charges here rather than in the expression
+        // classifier: the `Let` expression node is also the condition of
+        // `if let` and `while let`, where the enclosing `If` or `Loop` already
+        // charges, so classifying the node itself would double-count those two
+        // forms.
+        let Some(else_block) = local.els else {
+            intravisit::walk_stmt(self, stmt);
+            return;
+        };
+        intravisit::walk_pat(self, local.pat);
+        // The initializer runs before the pattern can fail, so it is visited at
+        // the enclosing depth; only the else block carries the nesting penalty.
+        if let Some(initializer) = local.init {
+            self.visit_expr(initializer);
         }
-        intravisit::walk_stmt(self, stmt);
+        let mut scope = NestingScope::enter(self, CcEvent::StructuralNested, generated);
+        intravisit::walk_block(&mut *scope, else_block);
     }
 }
 
 impl<'v> MethodVisitor<'_, 'v> {
+    /// Charge a connected boolean run, returning whether `expr` was boolean.
+    ///
+    /// A connected `&&`/`||` expression charges once per operator change at its
+    /// outermost node. The run's nested boolean nodes are recorded when it
+    /// charges, so they skip re-charging but still walk their children; a
+    /// boolean run behind a call was never recorded and charges at its own root.
+    /// Attribution comes from each operator's own origin, not the root's, so a
+    /// generated wrapper never suppresses an authored operator it captures.
+    ///
+    /// The charged-set test comes first so an already-charged nested node skips
+    /// the subtree collection in [`boolean_charges`]. Without that ordering,
+    /// every node in a long connected run would re-collect its whole subtree,
+    /// making the walk quadratic in the run length.
+    fn visit_boolean(&mut self, expr: &'v Expr<'v>) -> bool {
+        if self.charged_boolean.contains(&expr.hir_id) {
+            intravisit::walk_expr(self, expr);
+            return true;
+        }
+        if boolean_charges(expr).is_empty() {
+            return false;
+        }
+        self.visit_logical_run(expr);
+        intravisit::walk_expr(self, expr);
+        true
+    }
+
+    /// Charge one classified construct and walk whatever it nests.
+    ///
+    /// Only constructs that open a nesting level take a scope. A `Structural`
+    /// charge, a `StructuralDepth` branch (`?`) or a `Fundamental` run adds its
+    /// increment without nesting the operands it wraps; the reference model in
+    /// `nesting/tests.rs` states the same rule, and the property test holds the
+    /// two together.
+    fn visit_charged(&mut self, expr: &'v Expr<'v>, event: CcEvent, generated: bool) {
+        match event {
+            CcEvent::Structural | CcEvent::StructuralDepth | CcEvent::Fundamental => {
+                self.sinks.on_cc(event, generated);
+                intravisit::walk_expr(self, expr);
+            }
+            CcEvent::NestingOnly => {
+                let mut scope = NestingScope::nested_only(self, generated);
+                intravisit::walk_expr(&mut *scope, expr);
+            }
+            CcEvent::StructuralNested | CcEvent::Hybrid => {
+                // `&mut *scope` reborrows the inner visitor; `NestingScope`
+                // deliberately does not implement `Visitor`, so the only way
+                // to reach one is through that deref, which keeps the sinks
+                // and the nesting stack together until the guard drops.
+                let mut scope = NestingScope::enter(self, event, generated);
+                intravisit::walk_expr(&mut *scope, expr);
+            }
+        }
+    }
+
     /// Visit an `if`, charging its head or an `else`/`else if` branch.
     ///
     /// The head charges as a nested structural increment; every `else if` in
@@ -262,112 +321,5 @@ impl<'v> MethodVisitor<'_, 'v> {
         let mut scope = NestingScope::enter(self, CcEvent::Hybrid, else_generated);
         let visitor: &mut Self = &mut scope;
         visitor.visit_expr(else_expr);
-    }
-
-    /// Record the written type of a `let` binding, when it has one.
-    ///
-    /// Only written annotations are recorded: an inferred type would need
-    /// typeck results, which the profile deliberately avoids.
-    fn record_written_local_type(&mut self, annotation: Option<&hir::Ty<'_>>, generated: bool) {
-        let Some(written) = annotation else {
-            return;
-        };
-        for name in paths::flatten_written_type(written) {
-            self.sinks.on_local_type(&name, generated);
-        }
-    }
-
-    /// Record field accesses, whole-`self` uses, method calls and foreign
-    /// references.
-    fn record_side_effects(&mut self, expr: &Expr<'_>, generated: bool) {
-        if let Some(name) = self_assoc_call_name(expr) {
-            // `Self::helper(self)` is a direct call between the subject's own
-            // methods, the same cohesion edge as `self.helper()`. Resolving an
-            // arbitrary receiver would need `typeck_results`, which phase two
-            // cannot read, so only the syntactic `Self` form is recorded.
-            self.sinks.on_method_call(name.as_str(), generated);
-        }
-        match expr.kind {
-            ExprKind::Field(base, ident) => {
-                self.record_field_access(base, ident, generated);
-            }
-            ExprKind::MethodCall(segment, receiver, ..) => {
-                self.record_self_method_call(segment, receiver, generated);
-            }
-            ExprKind::Path(QPath::Resolved(None, path)) => {
-                self.record_resolved_path(expr, path.res, generated);
-            }
-            _ => {}
-        }
-    }
-
-    /// Record a field access whose base is `self`.
-    fn record_field_access(&mut self, base: &Expr<'_>, ident: Ident, generated: bool) {
-        if is_self_path(base) {
-            self.consumed_self.insert(base.hir_id);
-            self.sinks.on_field_access(ident.name.as_str(), generated);
-        }
-    }
-
-    /// Record a method call made through `self`.
-    ///
-    /// Only calls through `self` are recorded. Resolving an arbitrary receiver
-    /// to one of this subject's methods would need `typeck_results`, which is
-    /// unavailable here: phase two runs from `check_crate_post`, where no body
-    /// is active and the query panics.
-    fn record_self_method_call(
-        &mut self,
-        segment: &PathSegment<'_>,
-        receiver: &Expr<'_>,
-        generated: bool,
-    ) {
-        if is_self_path(receiver) {
-            self.consumed_self.insert(receiver.hir_id);
-            self.sinks
-                .on_method_call(segment.ident.name.as_str(), generated);
-        }
-    }
-
-    /// Record a resolved path as a whole-`self` use or a foreign reference.
-    fn record_resolved_path(&mut self, expr: &Expr<'_>, res: Res, generated: bool) {
-        if is_self_path(expr) {
-            self.record_whole_self_use(expr, generated);
-        } else if let Res::Def(..) = res {
-            self.record_foreign_expr(res, generated);
-        }
-    }
-
-    /// Record a whole-`self` use unless it is only a projection base.
-    ///
-    /// `self` in `self.field` is already recorded as a field access; counting
-    /// it again as a whole-value use would join every method into one LCOM4
-    /// component (D-11).
-    fn record_whole_self_use(&mut self, expr: &Expr<'_>, generated: bool) {
-        if !self.consumed_self.contains(&expr.hir_id) {
-            self.sinks.on_whole_self_use(generated);
-        }
-    }
-
-    /// Record one resolved expression path as a foreign reference.
-    fn record_foreign_expr(&mut self, res: Res, generated: bool) {
-        let Res::Def(kind, def_id) = res else {
-            return;
-        };
-        if def_id.krate == LOCAL_CRATE {
-            return;
-        }
-        let key = match kind {
-            hir::def::DefKind::Struct
-            | hir::def::DefKind::Enum
-            | hir::def::DefKind::Union
-            | hir::def::DefKind::Trait
-            | hir::def::DefKind::TyAlias
-            | hir::def::DefKind::AssocTy => paths::anchored_key(self.cx, def_id),
-            _ => paths::anchored_key(self.cx, self.cx.tcx.opt_parent(def_id).unwrap_or(def_id)),
-        };
-        let domain = crate::policy::domain_of(&key).unwrap_or_else(|| key.clone());
-        let reference =
-            whitaker_lint_core::brain_trust::ForeignReference::foreign(&key, &domain, generated);
-        self.sinks.on_foreign_reference(&reference, self.foreign);
     }
 }

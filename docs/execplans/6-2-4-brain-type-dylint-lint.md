@@ -6,12 +6,15 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Conformance basis`, and `Verification plan` must be kept up to date as work
 proceeds.
 
-Status: APPROVED — 2026-11-24. All four decisions under
+Status: IMPLEMENTED — 2026-12-11. All four decisions under
 `Decisions requiring approval` are accepted as recommended (Decision 1: one
 `Warn`-level lint with an escalation note; Decision 2: `?` charged via
 `QUESTION_MARK_CHARGE`; Decision 3: LCOM4 alone never creates a finding;
-Decision 4: `[brain_type]` table in `dylint.toml`). Implementation proceeds
-milestone by milestone.
+Decision 4: `[brain_type]` table in `dylint.toml`). The lint, policy core,
+capture helpers, proof, fixtures, registration and documentation are delivered.
+The two tolerance exceptions recorded under `Resolved tolerance exceptions` —
+single-PR delivery and the unavailable second corpus — were accepted on
+2026-12-11.
 
 This document must be maintained in accordance with `AGENTS.md`.
 
@@ -324,16 +327,23 @@ outstanding decisions. They are recorded, not waived silently.
   `verus-brain-type`, and the runner contract test.
 - [x] PR A, EP-M4 — compiler-free capture core in
   `whitaker_lint_core::brain_trust` (`events`, `sinks`, `nesting`).
-- [~] PR B, EP-M5 — HIR probe and walking skeleton. The probe fixture was
+- [x] PR B, EP-M5 — HIR probe and walking skeleton. The probe fixture was
   folded into the EP-M6 driver rather than shipped separately: the driver
   emitted a real diagnostic on its first compiled build, which is what the
   probe existed to establish. The HIR shape table was checked against the
   pinned compiler sources instead of a scratch crate, and that check found four
   wrong assumptions (recorded under `Surprises & discoveries`).
-- [~] PR B, EP-M6 — HIR driver, emission, UI fixtures, calibration. `driver/`
-  (`phase_one`, `walker`, `paths`, `emit`, `mod`) and `hir::sonar` are written
-  and compile; 19 fixtures and the two-lane harness are written. The `.stderr`
-  files are outstanding, and so is the calibration run — both need `make test`.
+- [x] PR B, EP-M6 — HIR driver, emission, UI fixtures, calibration. `driver/`
+  (`phase_one`, `walker`, `paths`, `emit`, `mod`) and `hir::sonar` are written,
+  compiled and exercised by the fixture set and the two-lane harness; every
+  `fail_*` fixture has its committed `.stderr` golden, while the `pass_*`
+  fixtures carry no golden (an absent file means "expect no output"). The EP-M6
+  calibration ran over 198,461 workspace Rust lines with 0 `brain_type`
+  findings; the two crates excluded from the workspace run produced 0 findings
+  each, and the `QUESTION_MARK_CHARGE = 0` variant produced 0, a 0→0 result.
+  The second corpus could not run because `leynos/netsuke` pins a toolchain
+  with no driver or Clippy snapshot; that gap is recorded as an evidential
+  limitation under the resolved exceptions.
 - [x] PR B, EP-M7 — experimental registration. Suite descriptor, declaration,
   `experimental_passes` entry, `EXPERIMENTAL_LINTS`,
   `EXPERIMENTAL_LINT_CRATES`, the registration feature scenario, the doctest
@@ -374,8 +384,10 @@ Planning-time discoveries, recorded so the implementer does not rediscover them:
     the reportable one-method subject.
   - fault (c) adds a LOC tripwire; `lemma_fault_c_breaks_l1` proves it excludes
     two short reportable methods.
-  - fault (d) admits everything; `lemma_fault_d_breaks_l2_prime` proves it is
-    sound yet admits a subject the least gate excludes.
+  - fault (d) admits everything; `lemma_fault_d_admits_unreportable` proves
+    it is sound yet admits a subject `spec_admits` excludes. L2′ is one-way,
+    so admit-all satisfies it; the counterexample shows L2′ alone does not pin
+    the gate to equality.
   - fault (e) drops the brain-count condition from the warn rule;
     `lemma_fault_e_breaks_l1` proves it reports an empty subject the gate
     excludes.
@@ -626,9 +638,11 @@ Implementation-time discoveries:
   types. It is kept because the user selects Verus for contractual business
   logic, the gate's soundness is a contract in ADR 0015 capture rule 3, and the
   least-gate theorem (L2′) is the formal form of ADR 0015's claim that no
-  phase-one scalar bounds WMC — a claim an earlier ADR draft got wrong. Seeded
-  faults are committed as counterexample proofs so the discrimination is
-  re-checked on every run.
+  phase-one scalar bounds WMC — a claim an earlier ADR draft got wrong. L2′
+  quantifies over the model's `consistent_full` states only; it pins the gate
+  within the model, not the adapter's correspondence to it, which the bridge
+  tests establish. Seeded faults are committed as counterexample proofs so the
+  discrimination is re-checked on every run.
 - **D-15: one `fn ui()` harness runs two lanes.** The default lane
   (`ui/`) and a `--test` lane (`ui-test/`) run in sequence inside the single
   `ui` test, so the harness inherits the `serial-dylint-ui` group and its
@@ -666,10 +680,29 @@ Implementation-time discoveries:
 
 ## Outcomes & retrospective
 
-In progress. PR A's four milestones are implemented; PR B's driver, fixtures,
-registration, and documentation are written and awaiting their gates.
+Delivered on 2026-12-11. The `brain_type` lint is registered as experimental,
+walks every authored method of a subject across its impl blocks, applies the
+shipped threshold evaluation, and emits the measured values, metric and advice
+notes, escalation notes and help text. The policy core, the shared capture
+helpers, the Verus gate proof, the UI fixtures and the documentation are in the
+tree.
 
-What has held so far, against the plan's own predictions:
+Evidence recorded during delivery:
+
+- Gate suite: `make check-fmt`, `make lint`, `make spelling`,
+  `make markdownlint`, `make test-workflow-contracts` and `make test-doc` pass
+  on the delivery branch, and the hosted `linux-full`, `coverage-check`,
+  `windows-compat`, `Kani and Verus`, CodeScene and Gecko checks pass on the
+  reviewed heads.
+- Proof: `make verus-brain-type` reports 27 verified, 0 errors, and the
+  Makefile pin `BRAIN_TYPE_VERIFIED_COUNT=27` fails the target if the count
+  changes without the proof.
+- Calibration: 0 findings over 198,461 workspace Rust lines; 0 findings in the
+  two crates excluded from the workspace run; 0 findings under
+  `QUESTION_MARK_CHARGE = 0`. The advice-cap timings at 128 methods are 1.00 ms
+  (dense) and 0.74 ms (oscillating), far below the 100 ms trigger.
+
+What held, against the plan's predictions:
 
 - The per-file 400-line cap was again the binding constraint, exactly as the
   plan's budget history predicted. The behaviour test split into
@@ -677,11 +710,19 @@ What has held so far, against the plan's own predictions:
   work into a `CapturedSubject` type, to stay under it.
 - The `DeepCapture` port carried the intended weight: the policy tests drive
   the whole finalization path with a fake, and the driver never decides what to
-  capture.
+  capture. An injected `Cluster` now also proves that clustering never runs for
+  a subject that is not reportable.
 - Lifting four helpers instead of copying them was worth it, but the shared
   `PathExclusions` could not log rejected entries itself without either a
   logging dependency in a compiler-free crate or a shared log target. Returning
   them in the build result and letting each lint warn kept both properties.
+- The proof bridge found a real production carve-out: `evaluate_brain_type`
+  denies on LCOM4 alone, which Decision 3 overrides. `evaluate_matches_model`
+  states that difference rather than hiding it.
+- Measurement corrected one planning assumption: both D-8 shapes converge in
+  two label-propagation passes, so the `2n` cap is a safety bound rather than a
+  reached worst case. The timings are evidence for the measured fixtures, not
+  worst-case timings.
 
 ## Conformance basis
 
@@ -1076,32 +1117,43 @@ single `fn ui()` running `ui/` and then `ui-test/` with
 3. `fail_methods_across_impls.rs` — methods in an inherent impl, a trait
    impl, and an `impl Trait for &T`; LCOM4 and the advice name methods from all
    three (VP-9 type half, VP-K).
-4. `pass_cohesive_large_type.rs` — high WMC below `wmc_deny`, one brain
-   method, LCOM4 1.
-5. `pass_derives_do_not_count.rs` — five derives on a cohesive type (D-4).
-6. `pass_macro_generated_methods.rs` — a `macro_rules!` generating getters
-   inside an authored impl (D-4).
-7. `pass_generated_branching_not_charged.rs` — macro-generated branching
-   that would cross the threshold if charged (VP-P).
+4. `pass_cohesive_large_type.rs` — WMC 9 above the fixture's `wmc_warn` of
+   8, two brain methods, and LCOM4 1, so cohesion is the only reason it stays
+   silent.
+5. `pass_derives_do_not_count.rs` — a field-free brain method plus derived
+   impls; a counted `clone` would touch the field and split LCOM4, which the
+   warn rule would report (D-4).
+6. `pass_macro_generated_methods.rs` — a `macro_rules!` that really generates
+   branched getters inside an authored impl; counting them would cross
+   `wmc_warn` (D-4).
+7. `pass_generated_branching_not_charged.rs` — a disjoint control method plus
+   macro-generated branching whose charge would cross `wmc_deny` (VP-P).
 8. `fail_desugarings_are_charged.rs` — handwritten `for`, `while`, `?`,
    `if let`, `let … else`, and labelled `break`; the `.stderr` pins the brain
    method's exact `(CC=n, LOC=m)` (VP-P).
 9. `pass_await_heavy_async_type.rs` — many `.await` points that must not be
    charged as loops.
-10. `pass_enum_match_self_methods.rs` and `pass_many_from_impls.rs` — D-11
-    and Decision 3.
-11. `pass_generic_impl_counted_once.rs` and
+10. `pass_enum_match_self_methods.rs` (two brain methods whose only shared
+    feature is the whole-`self` access; losing it splits LCOM4 and warns) and
+    `pass_many_from_impls.rs` — D-11 and Decision 3.
+11. `pass_generic_impl_counted_once.rs` (duplicate capture would double WMC
+    past the warn threshold, with two payload instantiations) and
     `fail_concrete_impls_counted_twice.rs` — capture rule 7.
 12. `fail_allow_on_other_type.rs` — two brain types, one under
     `#[allow(brain_type)]`; exactly one warning (VP-E).
-13. `pass_excluded_path.rs` with `pass_excluded_path.dylint.toml` (D-7).
+13. `fail_excluded_path.rs` with `fail_excluded_path.dylint.toml`: the same
+    type shape appears once under an excluded path and once as an unexcluded
+    control that warns, so the golden proves the exclusion rather than another
+    gate (D-7).
 14. `fail_advice_omitted.rs` with `max_methods_for_advice = 3` (VP-C).
-15. `fail_brain_method_line_boundary.rs` — candidates at 79 and 80 lines with
+15. `fail_brain_method_line_boundary.rs` — both methods reach the CC bound;
+    their spans are exactly 79 and 80 lines with
     `brain_method_min_lines = 80`; only the 80-line method is named (VP-L).
 16. `pass_clean_crate_no_ice.rs` — a crate with foreign references and no
     findings, proving no trimmed-path construction at session end.
 17. `ui-test/pass_cfg_test_impl_not_counted.rs` — a `#[cfg(test)] impl`
-    that would cross the threshold if counted (D-12).
+    whose method touches its own field, so counting it would split LCOM4 and
+    cross the warn threshold (D-12).
 
 Calibration (decision gate before EP-M7): run the lint, opted in, over this
 workspace and over a checkout of `leynos/netsuke`, once as built and once with
@@ -1175,12 +1227,14 @@ ready for review.
 Run every command from the worktree root. Capture gate output with `tee`:
 
 ```bash
-BRANCH=$(git branch --show-current)
-make fmt 2>&1 | tee /tmp/fmt-whitaker-${BRANCH}.out
-make check-fmt 2>&1 | tee /tmp/check-fmt-whitaker-${BRANCH}.out
-make lint 2>&1 | tee /tmp/lint-whitaker-${BRANCH}.out
-make test 2>&1 | tee /tmp/test-whitaker-${BRANCH}.out
-make verus-brain-type 2>&1 | tee /tmp/verus-whitaker-${BRANCH}.out
+set -o pipefail
+# `git branch --show-current` yields `a/b`, so map `/` to `-` for a flat name.
+BRANCH=$(git branch --show-current | tr '/' '-')
+make fmt 2>&1 | tee "/tmp/fmt-whitaker-${BRANCH}.out"
+make check-fmt 2>&1 | tee "/tmp/check-fmt-whitaker-${BRANCH}.out"
+make lint 2>&1 | tee "/tmp/lint-whitaker-${BRANCH}.out"
+make test 2>&1 | tee "/tmp/test-whitaker-${BRANCH}.out"
+make verus-brain-type 2>&1 | tee "/tmp/verus-whitaker-${BRANCH}.out"
 ```
 
 Focused iteration commands (not gates):
@@ -1410,8 +1464,9 @@ change when the proof is written):
   `spec_admits(t, |p.locs|) ==> exists d. consistent_full(p, d) &&
   spec_reportable(t, d)`.
   The witness is admissible under the consistency relation; it is not a claim
-  that every production deep result has this shape. A lemma shows
-  `consistent_full ==> consistent_min`.
+  that every production deep result has this shape. The witness sets
+  `lcom4 = 1` only for a non-empty subject: for `n = 0` it is the empty deep
+  result with `lcom4 = 0`. A lemma shows `consistent_full ==> consistent_min`.
 - L2′ (least sound gate): call a gate
   `g: spec_fn(Thresholds, PhaseOne) -> bool` sound when, for all `t`, `p`, `d`,
   `consistent_full(p, d)` and `!g(t, p)` imply `!spec_reportable(t, d)`. Then
@@ -1443,12 +1498,13 @@ Non-vacuity, committed as proofs in the same file (the style of
   `spec_admits` — breaks L1 at `n = 0`, `bm_deny = 0`; (b) replace `n > 0` with
   `n > 1` — breaks L1 at `n = 1` with `cc = wmc_deny`; (c) replace `n > 0` with
   `exists i. locs[i] >= bm_min_loc` (the LOC tripwire) — breaks L1 with short
-  methods summing past `wmc_deny`; (d) `spec_admits := true` — breaks L2′
-  minimality at `n = 0` with every deny threshold >= 1 (the gate is sound but
-  not least); (e) change `spec_warn`'s `brain_count >= 1` to `>= 0` — breaks L1
-  with `wmc_warn = lcom4_warn = 0`; (f) drop
-  `|d.methods| == 0 ==> d.lcom4 == 0` from `consistent_min` under the Decision
-  3-rejected variant — breaks L1 with an empty `d` and `lcom4 = 5`.
+  methods summing past `wmc_deny`; (d) `spec_admits := true` — is sound and
+  satisfies L2′ (a one-way implication) but admits the empty subject at `n = 0`
+  with every deny threshold >= 1 that `spec_admits` excludes, so it is strictly
+  less selective rather than a counterexample to L2′; (e) change `spec_warn`'s
+  `brain_count >= 1` to `>= 0` — breaks L1 with `wmc_warn = lcom4_warn = 0`;
+  (f) drop `|d.methods| == 0 ==> d.lcom4 == 0` from `consistent_min` under the
+  Decision 3-rejected variant — breaks L1 with an empty `d` and `lcom4 = 5`.
 
 `make verus-brain-type`, and the tail of `make verus`, fail unless the isolated
 run reports `verification results:: 27 verified, 0 errors`, so a deleted or
@@ -1654,12 +1710,23 @@ because the fixtures build `CfgTrace` values directly.
   shipped lint matches on `dylint_linting::config::<T>(LINT_NAME)` and falls
   back to the default instead, which is what `brain_type` does too.
 
-### Gate status at the time of writing
+### Gate status
 
-`cargo check` over the touched crates has been run repeatedly. The library
-crates all reach "Checking … " and compile; every error the compiler has found
-so far was an API-shape mistake, and each has been fixed against the pinned
-sources rather than by guessing. The errors found, in order:
+**2026-12-13, review-response round.** The complete local suite — `make fmt`,
+`make check-fmt`, `make markdownlint`, `make nixie`, `make spelling`,
+`make typecheck`, `make lint`, `make test`, `make test-doc`,
+`make test-workflow-contracts` and `make verus-brain-type` — is run on the
+final candidate before publication, and its results are recorded in the pull
+request. Hosted `linux-full`, `coverage-check`, `windows-compat`,
+`Kani and Verus`, CodeScene and Gecko passed on the previous head `c00be26d`;
+the current-head runs are pending at the time of writing.
+
+#### Gate status during implementation (2026-12-11)
+
+`cargo check` over the touched crates was run repeatedly. The library crates
+all reach "Checking … " and compile; every error the compiler has found so far
+was an API-shape mistake, and each has been fixed against the pinned sources
+rather than by guessing. The errors found, in order:
 
 1. `DesugaringKind::CondTemporary` does not exist.
 2. `QPath` has only `Resolved` and `TypeRelative`; there is no `LangItem`.
@@ -1699,14 +1766,14 @@ Gate results so far:
 - `make typecheck` — the workspace-wide
   `cargo check --all-targets --all-features` is the last target still running.
 
-`make lint` and `make test` have not run yet. They are the repository's actual
-commit gate (`AGENTS.md` requires `make check-fmt`, `make lint` and
-`make test`), so the work is not committable until they pass.
+At that point `make lint` and `make test` had not yet run. They are the
+repository's actual commit gate (`AGENTS.md` requires `make check-fmt`,
+`make lint` and `make test`), so the work was not committable until they passed.
 
-**Nothing has been committed.** The host carries over a hundred concurrent
-Cargo processes from other agents, and `build-limits` queue positions of
-several hundred crates reset whenever another agent submits new work, so each
-compile pass takes tens of minutes of waiting.
+**At that point nothing had been committed.** The host carried over a hundred
+concurrent Cargo processes from other agents, and `build-limits` queue
+positions of several hundred crates reset whenever another agent submits new
+work, so each compile pass takes tens of minutes of waiting.
 
 ### Procedure for blessing the UI fixtures
 
@@ -1852,7 +1919,7 @@ Table 1 — provisional Sonar mapping (confirmed or revised by EP-M5):
 | `.await` (`DesugaringKind::Await` scaffolding)    | transparent, no charge                              |
 | `?` (`MatchSource::TryDesugar`)                   | `QUESTION_MARK_CHARGE` (Decision 2), no nesting     |
 | `let … else`                                      | `StructuralNested`, else block nests                |
-| sequence of like `&&` or `\|\|` operators         | `Fundamental` (+1 per sequence)                     |
+| connected `&&` / `\|\|` run, flattened in order   | `Fundamental` (+1, then +1 per operator change)     |
 | labelled `break` or `continue`                    | `Fundamental` (+1)                                  |
 | authored closure or `async` block                 | `NestingOnly`                                       |
 | `async fn` body wrapper (`async_fn_body`)         | transparent                                         |
@@ -1863,6 +1930,24 @@ Table 1 — provisional Sonar mapping (confirmed or revised by EP-M5):
 
 ## Revision note
 
+- 2026-12-13: review-response revision. Addressed the CodeRabbit and Codex
+  findings: closure, `async`-block and anonymous-const bodies are now walked
+  (nested filter `OnlyBodies`); a `Self::method(self)` receiver is marked
+  consumed; a `let … else` initializer is walked at the enclosing depth;
+  connected boolean runs charge once per operator change; `!` lowers to a
+  primitive; configuration parse failures warn through `tracing`; the fixtures
+  that could not fail were rebuilt with reachable thresholds and controls; the
+  escalation property gained pair rows and an exact rendered-note assertion;
+  and fault (e) now proves the sound gate excludes its witness.
+- 2026-12-11: implementation-complete revision. Marked EP-M5 and EP-M6 done;
+  recorded the committed `.stderr` fixtures and the EP-M6 calibration outcome
+  (0 findings over 198,461 lines, 0 in the two excluded crates, and a 0→0
+  result under `QUESTION_MARK_CHARGE = 0`); recorded the accepted tolerance
+  exceptions (single-PR delivery and the unavailable second corpus); corrected
+  the D-8 iteration claim to the measured two-pass convergence; renamed fault
+  (d) to `lemma_fault_d_admits_unreportable` and removed the LOC-tripwire
+  mutation's empty-sequence exception; added the committed advice timing probe;
+  updated the status header and the Outcomes section.
 - 2026-11-21: initial draft for review.
 - 2026-11-21: revised after a four-lens design review (structure and
   contracts; failure modes and cost; alternatives and viability; verification

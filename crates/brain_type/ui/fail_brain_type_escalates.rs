@@ -10,7 +10,7 @@ pub struct Pipeline {
 }
 
 impl Pipeline {
-    /// Advances one stage.
+    /// Advance one stage.
     pub fn step0(&mut self) -> usize {
         let mut stage = self.stage;
         if self.stage > 0 { self.stage += 1; }
@@ -25,7 +25,7 @@ impl Pipeline {
         stage
     }
 
-    /// Advances one stage.
+    /// Advance one stage.
     pub fn step1(&mut self) -> usize {
         let mut stage = self.stage;
         if self.stage > 0 { self.stage += 1; }
@@ -40,7 +40,7 @@ impl Pipeline {
         stage
     }
 
-    /// Advances one stage.
+    /// Advance one stage.
     pub fn step2(&mut self) -> usize {
         let mut stage = self.stage;
         if self.stage > 0 { self.stage += 1; }
@@ -55,7 +55,7 @@ impl Pipeline {
         stage
     }
 
-    /// Advances one stage.
+    /// Advance one stage.
     pub fn step3(&mut self) -> usize {
         let mut stage = self.stage;
         if self.stage > 0 { self.stage += 1; }
@@ -70,7 +70,7 @@ impl Pipeline {
         stage
     }
 
-    /// Advances one stage.
+    /// Advance one stage.
     pub fn step4(&mut self) -> usize {
         let mut stage = self.stage;
         if self.stage > 0 { self.stage += 1; }
@@ -85,7 +85,7 @@ impl Pipeline {
         stage
     }
 
-    /// Advances one stage.
+    /// Advance one stage.
     pub fn step5(&mut self) -> usize {
         let mut stage = self.stage;
         if self.stage > 0 { self.stage += 1; }
@@ -100,7 +100,7 @@ impl Pipeline {
         stage
     }
 
-    /// Advances one stage.
+    /// Advance one stage.
     pub fn step6(&mut self) -> usize {
         let mut stage = self.stage;
         if self.stage > 0 { self.stage += 1; }
@@ -115,7 +115,7 @@ impl Pipeline {
         stage
     }
 
-    /// Advances one stage.
+    /// Advance one stage.
     pub fn step7(&mut self) -> usize {
         let mut stage = self.stage;
         if self.stage > 0 { self.stage += 1; }
@@ -130,7 +130,7 @@ impl Pipeline {
         stage
     }
 
-    /// Advances one stage.
+    /// Advance one stage.
     pub fn step8(&mut self) -> usize {
         let mut stage = self.stage;
         if self.stage > 0 { self.stage += 1; }
@@ -145,7 +145,7 @@ impl Pipeline {
         stage
     }
 
-    /// Advances one stage.
+    /// Advance one stage.
     pub fn step9(&mut self) -> usize {
         let mut stage = self.stage;
         if self.stage > 0 { self.stage += 1; }
@@ -160,7 +160,7 @@ impl Pipeline {
         stage
     }
 
-    /// Advances one stage.
+    /// Advance one stage.
     pub fn step10(&mut self) -> usize {
         let mut stage = self.stage;
         if self.stage > 0 { self.stage += 1; }
@@ -175,7 +175,7 @@ impl Pipeline {
         stage
     }
 
-    /// Advances one stage.
+    /// Advance one stage.
     pub fn step11(&mut self) -> usize {
         let mut stage = self.stage;
         if self.stage > 0 { self.stage += 1; }
@@ -191,4 +191,5 @@ impl Pipeline {
     }
 }
 
+/// Provide the entry point the fixture builds as a binary.
 fn main() {}

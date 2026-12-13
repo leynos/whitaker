@@ -25,7 +25,7 @@ pub use async_body::async_fn_body;
 pub use cfg_test::is_cfg_test_attribute;
 pub use item_path::crate_anchored_path;
 pub use rstest_companion::collect_rstest_companion_test_functions;
-pub use sonar::classify_expr;
+pub use sonar::{BooleanCharges, boolean_charges, classify_expr};
 
 /// Returns the body span for an inline or file-backed module.
 ///

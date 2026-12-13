@@ -20,6 +20,7 @@ use captured::CapturedSubject;
 use crate::policy::{
     BrainTypeFinding,
     BrainTypeSettings,
+    Cluster,
     DeepCapture,
     FindingParts,
     GateInputs,
@@ -45,6 +46,7 @@ pub struct SubjectRecord<H> {
 }
 
 impl<H> Default for SubjectRecord<H> {
+    /// Create a record with no declaration and no methods.
     fn default() -> Self {
         Self {
             declaration: None,
@@ -82,7 +84,10 @@ struct AdmittedSubject<H> {
 /// use brain_type::policy::FinalizedFindings;
 ///
 /// let findings: FinalizedFindings<u32> = FinalizedFindings::new(Vec::new());
-/// assert!(findings.findings().is_empty());
+/// assert!(
+///     findings.findings().is_empty(),
+///     "a new findings list must be empty"
+/// );
 /// ```
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FinalizedFindings<H> {
@@ -114,7 +119,10 @@ impl<H> FinalizedFindings<H> {
 /// use brain_type::policy::SubjectAccumulator;
 ///
 /// let accumulator: SubjectAccumulator<u32> = SubjectAccumulator::new();
-/// assert!(accumulator.is_empty());
+/// assert!(
+///     accumulator.is_empty(),
+///     "a new accumulator must contain no subjects"
+/// );
 /// ```
 #[derive(Clone, Debug)]
 pub struct SubjectAccumulator<H> {
@@ -122,6 +130,7 @@ pub struct SubjectAccumulator<H> {
 }
 
 impl<H> Default for SubjectAccumulator<H> {
+    /// Create an empty accumulator.
     fn default() -> Self { Self::new() }
 }
 
@@ -134,11 +143,11 @@ impl<H> SubjectAccumulator<H> {
         }
     }
 
-    /// Returns `true` when no subject has been recorded.
+    /// Return `true` when no subject has been recorded.
     #[must_use]
     pub fn is_empty(&self) -> bool { self.records.is_empty() }
 
-    /// Returns the record for `def_index`, creating it if absent.
+    /// Return the record for `def_index`, creating it if absent.
     pub fn record(&mut self, def_index: u32) -> &mut SubjectRecord<H> {
         self.records.entry(def_index).or_default()
     }
@@ -247,13 +256,27 @@ impl<H> SubjectAccumulator<H> {
         settings: &BrainTypeSettings,
         deep: &mut impl DeepCapture<H>,
     ) -> FinalizedFindings<H> {
+        self.finalize_with_cluster(settings, deep, &mut ShippedCluster)
+    }
+
+    /// Finalize with an injected clustering step.
+    ///
+    /// The driver uses the shipped clusterer through [`Self::finalize`]. Tests
+    /// inject a counting cluster to prove that clustering never runs for a
+    /// subject the gate excludes or the reportability rules do not report.
+    #[must_use]
+    pub fn finalize_with_cluster(
+        self,
+        settings: &BrainTypeSettings,
+        deep: &mut impl DeepCapture<H>,
+        cluster: &mut impl Cluster,
+    ) -> FinalizedFindings<H> {
         let mut admitted = admitted_subjects(self.records, settings);
         admitted.sort_by(|left, right| left.order.cmp(&right.order));
 
-        let mut cluster = ShippedCluster;
         let mut findings = Vec::new();
         for subject in admitted {
-            if let Some(finding) = finalize_subject(deep, &mut cluster, settings, subject) {
+            if let Some(finding) = finalize_subject(deep, cluster, settings, subject) {
                 findings.push(finding);
             }
         }
@@ -287,7 +310,7 @@ fn admitted_subjects<H>(
 /// holds at most one subject's captures at a time.
 fn finalize_subject<H>(
     deep: &mut impl DeepCapture<H>,
-    cluster: &mut ShippedCluster,
+    cluster: &mut impl Cluster,
     settings: &BrainTypeSettings,
     subject: AdmittedSubject<H>,
 ) -> Option<BrainTypeFinding<H>> {
@@ -338,3 +361,6 @@ fn with_escalations<H>(
 #[cfg(test)]
 #[path = "../tests/accumulator.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "../tests/accumulator_foreign.rs"]
+mod tests_foreign;

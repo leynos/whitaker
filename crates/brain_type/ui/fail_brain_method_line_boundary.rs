@@ -34,6 +34,58 @@ impl Boundary {
         if total > 20 { total += 1; }
         if total > 21 { total += 1; }
         if total > 22 { total += 1; }
+        if total > 23 { total += 1; }
+        if total > 24 { total += 1; }
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
         total
     }
 
@@ -64,8 +116,61 @@ impl Boundary {
         if total > 21 { total += 1; }
         if total > 22 { total += 1; }
         if total > 23 { total += 1; }
+        if total > 24 { total += 1; }
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
+        // Padding keeps the span at the exact fixture length.
         total
     }
 }
 
+/// Provide the entry point the fixture builds as a binary.
 fn main() {}

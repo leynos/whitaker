@@ -45,8 +45,11 @@ impl OrderKey {
     /// use brain_type::policy::{OrderKey, SourcePosition};
     ///
     /// let key = OrderKey::new("demo::Alpha", "Alpha", SourcePosition::new(1, 12), 0);
-    /// assert_eq!(key.def_path, "demo::Alpha");
-    /// assert_eq!(key.def_index, 0);
+    /// assert_eq!(
+    ///     key.def_path, "demo::Alpha",
+    ///     "the key keeps the definition path"
+    /// );
+    /// assert_eq!(key.def_index, 0, "the key keeps the definition index");
     /// ```
     #[must_use]
     pub fn new(
@@ -76,8 +79,8 @@ impl OrderKey {
 /// use brain_type::policy::SourcePosition;
 ///
 /// let position = SourcePosition::new(3, 11);
-/// assert_eq!(position.line, 3);
-/// assert_eq!(position.column, 11);
+/// assert_eq!(position.line, 3, "the line is the first coordinate");
+/// assert_eq!(position.column, 11, "the column is the second coordinate");
 /// ```
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct SourcePosition {
@@ -95,7 +98,11 @@ impl SourcePosition {
     /// ```
     /// use brain_type::policy::SourcePosition;
     ///
-    /// assert_eq!(SourcePosition::new(1, 1).line, 1);
+    /// assert_eq!(
+    ///     SourcePosition::new(1, 1).line,
+    ///     1,
+    ///     "the constructor keeps its line"
+    /// );
     /// ```
     #[must_use]
     pub const fn new(line: usize, column: usize) -> Self { Self { line, column } }

@@ -217,6 +217,7 @@ impl Dispatcher {
     }
 }
 
+/// Provide the entry point the fixture builds as a binary.
 fn main() {
     let mut dispatcher = Dispatcher { head: 0, tail: 0 };
     let _ = dispatcher.run();

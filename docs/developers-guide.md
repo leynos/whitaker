@@ -5317,8 +5317,9 @@ feature and is only reached through the Dylint build.
 | `driver::paths`       | written-type lowering and foreign-key rendering              |
 | `driver::emit`        | `emit_node_span_lint` at the subject's declaration           |
 
-**`whitaker_lint_core`** holds the two compiler-free pieces the next consumers
-share. Their scope and reuse policy:
+**`whitaker_lint_core`** holds the two shared pieces the next consumers build
+on: the compiler-free capture core and the compiler-facing HIR classifier.
+Their scope and reuse policy:
 
 - `brain_trust::{events, sinks, nesting}` is the four-sink capture core. It is
   owned by ADR 0015 capture rule 4 and is the only place that applies a

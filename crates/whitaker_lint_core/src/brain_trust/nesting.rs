@@ -47,7 +47,11 @@ use super::{CcEvent, MethodSinks};
 /// recorder
 ///     .sinks()
 ///     .on_cc(whitaker_lint_core::brain_trust::CcEvent::Structural, false);
-/// assert_eq!(recorder.sinks.cognitive_complexity_so_far(), 1);
+/// assert_eq!(
+///     recorder.sinks.cognitive_complexity_so_far(),
+///     1,
+///     "one structural event charges one"
+/// );
 /// ```
 pub trait HasSinks {
     /// Borrow the visitor's sinks.
@@ -153,7 +157,11 @@ impl<'a, V: HasSinks> NestingScope<'a, V> {
     ///     sinks: MethodSinks::declare(&MethodDeclaration::new("run", true, Vec::new())),
     /// };
     /// drop(NestingScope::nested_only(&mut visitor, false));
-    /// assert_eq!(visitor.sinks.cognitive_complexity_so_far(), 0);
+    /// assert_eq!(
+    ///     visitor.sinks.cognitive_complexity_so_far(),
+    ///     0,
+    ///     "a nesting-only scope charges nothing"
+    /// );
     /// ```
     pub fn nested_only(visitor: &'a mut V, is_generated: bool) -> Self {
         visitor.sinks().enter_nesting(is_generated);
@@ -164,11 +172,11 @@ impl<'a, V: HasSinks> NestingScope<'a, V> {
         }
     }
 
-    /// Returns the charge this scope applied, if any.
+    /// Return the charge this scope applied, if any.
     #[must_use]
     pub const fn charge(&self) -> Option<CcEvent> { self.charge }
 
-    /// Returns whether this scope is a generated level.
+    /// Return whether this scope is a generated level.
     #[must_use]
     pub const fn is_generated(&self) -> bool { self.is_generated }
 }
@@ -176,14 +184,17 @@ impl<'a, V: HasSinks> NestingScope<'a, V> {
 impl<V: HasSinks> Deref for NestingScope<'_, V> {
     type Target = V;
 
+    /// Borrow the visitor behind the scope.
     fn deref(&self) -> &V { self.visitor }
 }
 
 impl<V: HasSinks> DerefMut for NestingScope<'_, V> {
+    /// Borrow the visitor mutably behind the scope.
     fn deref_mut(&mut self) -> &mut V { self.visitor }
 }
 
 impl<V: HasSinks> Drop for NestingScope<'_, V> {
+    /// Pop the nesting level when the scope leaves its block.
     fn drop(&mut self) { self.visitor.sinks().leave_nesting(); }
 }
 

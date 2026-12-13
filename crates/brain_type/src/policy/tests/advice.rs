@@ -19,6 +19,7 @@ struct Counting {
 }
 
 impl Cluster for Counting {
+    /// Count the call and return no suggestions.
     fn cluster(
         &mut self,
         _subject: &str,
@@ -29,6 +30,7 @@ impl Cluster for Counting {
     }
 }
 
+/// Build `count` distinct method profiles.
 fn profiles(count: usize) -> Vec<MethodProfile> {
     (0..count)
         .map(|index| MethodProfileBuilder::new(format!("m{index}")).build())
@@ -44,6 +46,7 @@ fn decide(count: usize, cap: usize) -> (Advice, usize) {
     (advice, cluster.calls)
 }
 
+/// Check advice is computed at or below the cap and omitted above it.
 #[rstest]
 #[case::cap_minus_one(3, 2, true)]
 #[case::at_cap(3, 3, true)]
@@ -67,6 +70,7 @@ fn advice_is_computed_at_or_below_the_cap(
     );
 }
 
+/// Check a zero cap disables advice without clustering.
 #[test]
 fn a_zero_cap_disables_advice_without_clustering() {
     let (advice, calls) = decide(1, 0);
@@ -74,6 +78,7 @@ fn a_zero_cap_disables_advice_without_clustering() {
     assert_eq!(calls, 0, "clustering never runs when disabled");
 }
 
+/// Check a zero cap disables advice even for a huge subject.
 #[test]
 fn a_zero_cap_disables_even_a_huge_subject() {
     let (advice, calls) = decide(200, 0);
@@ -85,6 +90,7 @@ fn a_zero_cap_disables_even_a_huge_subject() {
     assert_eq!(calls, 0, "clustering never runs when disabled");
 }
 
+/// Check an above-cap subject omits advice and names both numbers.
 #[test]
 fn above_the_cap_omits_and_names_both_numbers() {
     let (advice, calls) = decide(4, 3);
@@ -96,10 +102,12 @@ fn above_the_cap_omits_and_names_both_numbers() {
     assert_eq!(calls, 0, "clustering never runs above the cap");
 }
 
+/// Check an analysis rejection is reported as unavailable.
 #[test]
 fn an_analysis_error_is_reported_as_unavailable() {
     struct Failing;
     impl Cluster for Failing {
+        /// Reject the input with a missing-feature error.
         fn cluster(
             &mut self,
             _subject: &str,
@@ -119,6 +127,7 @@ fn an_analysis_error_is_reported_as_unavailable() {
     );
 }
 
+/// Check the shipped clusterer suggests a split for a separable subject.
 #[test]
 fn the_shipped_cluster_produces_suggestions_for_a_separable_subject() {
     let mut disk = MethodProfileBuilder::new("load");

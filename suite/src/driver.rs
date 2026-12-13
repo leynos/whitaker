@@ -83,9 +83,21 @@ rustc_lint::late_lint_methods!(
 /// # use whitaker_suite::register_suite_lints;
 /// let mut store = LintStore::new();
 /// register_suite_lints(&mut store, &ExperimentalSelection::none());
-/// assert_eq!(store.get_lints().len(), 14);
-/// assert_eq!(store.late_passes.len(), 1);
-/// assert_eq!(store.pre_expansion_passes.len(), 0);
+/// assert_eq!(
+///     store.get_lints().len(),
+///     14,
+///     "the suite must declare exactly fourteen lints"
+/// );
+/// assert_eq!(
+///     store.late_passes.len(),
+///     1,
+///     "the suite must register exactly one late pass"
+/// );
+/// assert_eq!(
+///     store.pre_expansion_passes.len(),
+///     0,
+///     "the suite must register no pre-expansion pass"
+/// );
 /// ```
 pub fn register_suite_lints(store: &mut LintStore, selection: &ExperimentalSelection) {
     store.register_lints(SUITE_LINT_DECLS);

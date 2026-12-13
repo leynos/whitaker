@@ -27,8 +27,11 @@ use whitaker_common::{
 /// use brain_type::policy::PhaseOneMethod;
 ///
 /// let method = PhaseOneMethod::new(7, "parse_all", 96, true);
-/// assert_eq!(method.def_index, 7);
-/// assert_eq!(method.line_count, 96);
+/// assert_eq!(method.def_index, 7, "the record keeps the definition index");
+/// assert_eq!(
+///     method.line_count, 96,
+///     "the record keeps the phase-one line count"
+/// );
 /// ```
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PhaseOneMethod {
@@ -51,7 +54,10 @@ impl PhaseOneMethod {
     /// use brain_type::policy::PhaseOneMethod;
     ///
     /// let method = PhaseOneMethod::new(0, "reset", 3, false);
-    /// assert!(!method.has_self_receiver);
+    /// assert!(
+    ///     !method.has_self_receiver,
+    ///     "a record built without a receiver reports none"
+    /// );
     /// ```
     #[must_use]
     pub fn new(
@@ -86,7 +92,10 @@ impl PhaseOneMethod {
 ///     ),
 ///     MethodProfileBuilder::new("reset").build(),
 /// );
-/// assert_eq!(captured.cognitive_complexity, 3);
+/// assert_eq!(
+///     captured.cognitive_complexity, 3,
+///     "the capture keeps its complexity"
+/// );
 /// ```
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CapturedMethod {
@@ -116,7 +125,11 @@ impl CapturedMethod {
     ///     ),
     ///     MethodProfileBuilder::new("read").build(),
     /// );
-    /// assert_eq!(captured.info.name(), "read");
+    /// assert_eq!(
+    ///     captured.info.name(),
+    ///     "read",
+    ///     "the capture keeps the method name"
+    /// );
     /// ```
     #[must_use]
     pub const fn new(
@@ -173,7 +186,10 @@ impl CapturedMethod {
 /// let mut capture = Bodyless;
 /// let method = PhaseOneMethod::new(0, "declared", 1, true);
 /// let captured = capture.capture_method(&1, &method, &mut ForeignReferenceSet::new());
-/// assert_eq!(captured.cognitive_complexity, 0);
+/// assert_eq!(
+///     captured.cognitive_complexity, 0,
+///     "a declaration-only capture charges nothing"
+/// );
 /// ```
 pub trait DeepCapture<H> {
     /// Capture one method of `subject`, recording foreign references into `foreign`.

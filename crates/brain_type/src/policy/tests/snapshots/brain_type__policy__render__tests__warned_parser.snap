@@ -1,0 +1,10 @@
+---
+source: crates/brain_type/src/policy/tests/render.rs
+expression: rendered_text(&warned_parser_renders())
+---
+`Parser` has WMC=74, LCOM4=2, foreign reach=2, and a brain method `parse_all` (CC=31, LOC=96).
+note: WMC measures total cognitive complexity across all methods. Brain methods are methods with high complexity and size. LCOM4 >= 2 indicates the type has multiple unrelated responsibilities. Foreign reach of 2 indicates coupling to external modules.
+note: Potential decomposition for `Parser`:
+- [grammar] module for `parse_nodes`, `parse_tokens`
+- [std::fs] module for `load_from_disk`, `save_to_disk`
+help: Consider extracting or simplifying brain methods, splitting unrelated responsibilities into separate types, reducing coupling to external modules.

@@ -7,9 +7,12 @@
 //! - **Soundness.** A subject the gate excludes is never reportable, whatever
 //!   phase two would have measured.
 //! - **Leastness.** No sound gate over phase-one scalars can exclude more than
-//!   this one. This is the formal form of ADR 0015 capture rule 3's claim that
+//!   this one, *within this model and its `consistent_full` consistency
+//!   relation*. This is the formal form of ADR 0015 capture rule 3's claim that
 //!   no phase-one scalar bounds WMC: per-method complexity is unbounded, so a
-//!   subject with one method can always turn out to be reportable.
+//!   subject with one method can always turn out to be reportable. Leastness
+//!   pins the gate over the model's states; whether the adapter captures a
+//!   modelled deep result is a separate question answered by the bridge tests.
 //!
 //! The model is independent of the production code. A `#[path]` include would
 //! need a trusted specification, which the repository's constraints forbid, so
@@ -306,6 +309,10 @@ mod faults;
 
 mod l2;
 
+/// Provide the entry point the Verus runner expects.
+///
+/// Verification is driven entirely by the proof functions and their
+/// postconditions, so the executable body is deliberately empty.
 fn main() {
 }
 

@@ -348,14 +348,19 @@ are the decisions it settled, each recorded with the alternative it rejected.
   otherwise dominate a run.
 - **The gate is proved, not merely tested.** `verus/brain_type_gate/mod.rs`
   proves soundness (an excluded subject is never reportable) and leastness (no
-  sound gate over phase-one scalars excludes more). Leastness is the formal
-  form of ADR 0015's claim that no phase-one scalar bounds WMC: per-method
+  sound gate over phase-one scalars excludes more). Leastness holds *within the
+  proof's model and its consistency relation*: it is the formal form of ADR
+  0015's claim that no phase-one scalar bounds WMC, because per-method
   complexity is unbounded, so a subject with one method can always turn out to
-  be reportable.
-- **The work is delivered as two stacked pull requests.** The first holds the
-  compiler-free helpers, policy, proof, and capture core; the second the
-  compiler adapter, fixtures, registration, and documentation. The roadmap item
-  is not split.
+  be reportable. It is a statement about the model's gate, not a guarantee that
+  a particular adapter run captures the modelled deep result; that
+  correspondence rests on the bridge tests.
+- **The work is delivered as one pull request.** The compiler-free helpers,
+  policy, proof and capture core ship together with the compiler adapter,
+  fixtures, registration and documentation. The split into two stacked pull
+  requests was considered and accepted as an evidential exception: the
+  compiler-free half cannot be exercised without the adapter that drives it, so
+  the two were reviewed together. The roadmap item is not split.
 
 The Sonar mapping the HIR classifier implements:
 
@@ -370,7 +375,7 @@ The Sonar mapping the HIR classifier implements:
 | `.await` (`DesugaringKind::Await` scaffolding)    | transparent, no charge                              |
 | `?` (`MatchSource::TryDesugar`)                   | `QUESTION_MARK_CHARGE`, no nesting                  |
 | `let … else`                                      | `StructuralNested`, else block nests                |
-| sequence of like `&&` or `\|\|` operators         | `Fundamental` (+1 per sequence)                     |
+| connected `&&` / `\|\|` run, flattened in order   | `Fundamental` (+1, then +1 per operator change)     |
 | labelled `break` or `continue`                    | `Fundamental` (+1)                                  |
 | authored closure or `async` block                 | `NestingOnly`                                       |
 | `async fn` body wrapper (`async_fn_body`)         | transparent                                         |

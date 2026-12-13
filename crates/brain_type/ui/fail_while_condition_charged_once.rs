@@ -11,7 +11,7 @@ pub struct Spinner {
 }
 
 impl Spinner {
-    /// Spins until the counter reaches three, branching five times per turn.
+    /// Spin until the counter reaches three, branching five times per turn.
     pub fn spin(&mut self) -> usize {
         let mut total = 0;
         while total < 3 {
@@ -36,4 +36,5 @@ impl Spinner {
     }
 }
 
+/// Provide the entry point the fixture builds as a binary.
 fn main() {}

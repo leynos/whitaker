@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use rustc_hir as hir;
 use rustc_hir::def_id::LocalDefId;
 use rustc_lint::{LateContext, LateLintPass};
+use tracing::warn;
 use whitaker_common::{Localizer, get_localizer_for_lint};
 use whitaker_lint_core::{SharedConfig, path_exclusion::bounded_entry};
 
@@ -73,17 +74,20 @@ impl BrainType {
 
 /// Read the `[brain_type]` table, falling back to the defaults.
 ///
-/// A parse failure is logged and the defaults are used, matching every other
+/// A parse failure is reported and the defaults are used, matching every other
 /// shipped Whitaker lint. Falling back rather than panicking keeps a typo in a
-/// consumer's `dylint.toml` from turning into a compiler error.
+/// consumer's `dylint.toml` from turning into a compiler error, but the warning
+/// must be visible: silently replacing a rejected table with defaults can
+/// change which findings the lint reports without any diagnostic to the user.
 fn load_configuration() -> BrainTypeConfig {
     match dylint_linting::config::<BrainTypeConfig>(LINT_NAME) {
         Ok(Some(config)) => config,
         Ok(None) => BrainTypeConfig::default(),
         Err(error) => {
-            log::debug!(
+            warn!(
                 target: LINT_NAME,
-                "failed to parse `{LINT_NAME}` configuration: {error}; using defaults"
+                error = %error,
+                "failed to parse configuration; using defaults"
             );
             BrainTypeConfig::default()
         }
@@ -92,14 +96,15 @@ fn load_configuration() -> BrainTypeConfig {
 
 /// Surface a malformed `excluded_paths` entry under this lint's log target.
 fn warn_rejected_path(entry: &str) {
-    log::warn!(
+    warn!(
         target: LINT_NAME,
-        "ignoring malformed `excluded_paths` entry {}",
-        bounded_entry(entry)
+        entry = %bounded_entry(entry),
+        "ignoring malformed `excluded_paths` entry"
     );
 }
 
 impl<'tcx> LateLintPass<'tcx> for BrainType {
+    /// Start each crate from clean state and resolve this run's configuration.
     fn check_crate(&mut self, _cx: &LateContext<'tcx>) {
         // Lifecycle rule 4: every callback starts from clean state.
         self.accumulator = SubjectAccumulator::new();
@@ -107,6 +112,7 @@ impl<'tcx> LateLintPass<'tcx> for BrainType {
         self.prepare();
     }
 
+    /// Record the declaration's cheap scalars and keep its handle for phase two.
     fn check_item(&mut self, cx: &LateContext<'tcx>, item: &'tcx hir::Item<'tcx>) {
         let Some(settings) = self.settings.as_ref() else {
             return;
@@ -123,6 +129,7 @@ impl<'tcx> LateLintPass<'tcx> for BrainType {
         self.declarations.extend(declarations_of(item));
     }
 
+    /// Finalize: capture each admitted subject and emit the policy's findings.
     fn check_crate_post(&mut self, cx: &LateContext<'tcx>) {
         let (Some(settings), Some(localizer)) = (self.settings.take(), self.localizer.take())
         else {
@@ -141,7 +148,7 @@ impl<'tcx> LateLintPass<'tcx> for BrainType {
     }
 }
 
-/// The `LocalDefId` phase two needs for each item phase one may have recorded.
+/// Collect the `LocalDefId` phase two needs for each item phase one recorded.
 ///
 /// Recording them beside the accumulator keeps the phase-one scalars free of
 /// compiler handles while still satisfying capture rule 3's retrieval clause by

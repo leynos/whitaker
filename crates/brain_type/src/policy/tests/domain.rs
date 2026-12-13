@@ -4,6 +4,7 @@ use rstest::rstest;
 
 use super::domain_of;
 
+/// Check `domain_of` keeps the first two path segments.
 #[rstest]
 #[case::two_segments("std::fs::File", Some("std::fs"))]
 #[case::exactly_two("serde::json", Some("serde::json"))]
@@ -19,6 +20,7 @@ fn domain_keeps_the_first_two_segments(#[case] path: &str, #[case] expected: Opt
     );
 }
 
+/// Check an empty path has no domain.
 #[test]
 fn an_empty_path_has_no_domain() {
     assert_eq!(domain_of(""), None, "an empty path names no module");

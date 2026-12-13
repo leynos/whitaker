@@ -1,5 +1,5 @@
 [brain_type]
-wmc_warn = 10
+wmc_warn = 8
 wmc_deny = 40
 lcom4_warn = 2
 lcom4_deny = 3

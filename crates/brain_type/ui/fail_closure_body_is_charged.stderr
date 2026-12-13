@@ -1,0 +1,16 @@
+warning: `Worker` has WMC=10, LCOM4=1, and a brain method `run` (CC=10, LOC=22).
+  --> $DIR/fail_closure_body_is_charged.rs:14:12
+   |
+LL | pub struct Worker {
+   |            ^^^^^^
+   |
+note: WMC measures total cognitive complexity across all methods. Brain methods are methods with high complexity and size.
+  --> $DIR/fail_closure_body_is_charged.rs:14:12
+   |
+LL | pub struct Worker {
+   |            ^^^^^^
+   = help: Consider extracting or simplifying brain methods.
+   = note: `#[warn(brain_type)]` on by default
+
+warning: 1 warning emitted
+

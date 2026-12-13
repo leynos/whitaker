@@ -18,6 +18,7 @@ fn finding_for<'a>(state: &'a PolicyWorld, subject: &str) -> &'a FindingView {
     finding
 }
 
+/// Check the recorded finding has the expected disposition.
 #[then("the finding for {name} has disposition {disposition}")]
 fn then_disposition(world: &World, name: String, disposition: ExpectedDisposition) {
     let subject = unquote(&name);
@@ -33,6 +34,7 @@ fn then_disposition(world: &World, name: String, disposition: ExpectedDispositio
     );
 }
 
+/// Check the primary message contains the expected text.
 #[then("the primary message contains {needle}")]
 fn then_primary_contains(world: &World, needle: String) {
     let state = world.borrow();
@@ -46,6 +48,7 @@ fn then_primary_contains(world: &World, needle: String) {
     );
 }
 
+/// Check no finding was recorded for the subject.
 #[then("no finding is produced for {name}")]
 fn then_no_finding(world: &World, name: String) {
     let subject = unquote(&name);
@@ -56,6 +59,7 @@ fn then_no_finding(world: &World, name: String) {
     );
 }
 
+/// Check the gate admits the subject.
 #[then("the gate admits {name}")]
 fn then_gate_admits(world: &World, name: String) {
     let subject = unquote(&name);
@@ -67,6 +71,7 @@ fn then_gate_admits(world: &World, name: String) {
     );
 }
 
+/// Check the gate excludes the subject.
 #[then("the gate excludes {name}")]
 fn then_gate_excludes(world: &World, name: String) {
     let subject = unquote(&name);
@@ -78,6 +83,7 @@ fn then_gate_excludes(world: &World, name: String) {
     );
 }
 
+/// Check the rendered note names exactly the expected escalation.
 #[then("the escalation note names only {condition}")]
 fn then_escalation_names_only(world: &World, condition: String) {
     let expected_condition = unquote(&condition);
@@ -101,16 +107,38 @@ fn then_escalation_names_only(world: &World, condition: String) {
             .is_some_and(|first| first.contains(&expected_condition)),
         "the escalation should name {expected_condition:?}, got {descriptions:?}"
     );
-    assert!(
-        finding
-            .rendered
-            .notes()
-            .iter()
-            .any(|note| note.contains(&expected_condition)),
-        "the rendered note should name {expected_condition:?}"
+    // Compare the whole rendered escalation sentence, not just a substring: a
+    // renderer that added an extra condition beside the expected one would
+    // still pass a `contains` check.
+    let expected_note = format!(
+        "This type also exceeds the escalation thresholds: {}.",
+        descriptions.join("; ")
+    );
+    // Count every note that opens with the escalation sentence, not just the
+    // one expected: a renderer that emitted the right note plus an extra
+    // escalation beside it would otherwise still pass. Exactly one note must
+    // carry the escalation, and it must equal the expected sentence exactly.
+    const PREFIX: &str = "This type also exceeds the escalation thresholds:";
+    let escalation_notes: Vec<&String> = finding
+        .rendered
+        .notes()
+        .iter()
+        .filter(|note| note.starts_with(PREFIX))
+        .collect();
+    assert_eq!(
+        escalation_notes.len(),
+        1,
+        "exactly one escalation note should render, got {escalation_notes:?}"
+    );
+    assert_eq!(
+        escalation_notes.first().map(|note| note.as_str()),
+        Some(expected_note.as_str()),
+        "the rendered note should be {expected_note:?}, got {:?}",
+        finding.rendered.notes()
     );
 }
 
+/// Check the advice reports the omission and its cap.
 #[then("the advice for {name} is omitted with {methods} methods and cap {cap}")]
 fn then_advice_omitted(world: &World, name: String, methods: usize, cap: usize) {
     let subject = unquote(&name);
@@ -123,6 +151,7 @@ fn then_advice_omitted(world: &World, name: String, methods: usize, cap: usize) 
     );
 }
 
+/// Check the advice is disabled by a zero cap.
 #[then("the advice for {name} is disabled")]
 fn then_advice_disabled(world: &World, name: String) {
     let subject = unquote(&name);
@@ -135,6 +164,7 @@ fn then_advice_disabled(world: &World, name: String) {
     );
 }
 
+/// Check the findings are emitted in the expected order.
 #[then("the findings are ordered {paths}")]
 fn then_ordered(world: &World, paths: String) {
     let expected: Vec<String> = unquote(&paths).split(',').map(str::to_owned).collect();

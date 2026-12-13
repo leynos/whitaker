@@ -19,8 +19,10 @@ use whitaker_common::{
 use super::{advice_note_for, render};
 use crate::policy::{Advice, BrainTypeFinding, Escalation, FindingParts, OrderKey, SourcePosition};
 
+/// Build the English localizer used by the assertions.
 fn english() -> Localizer { Localizer::new(None) }
 
+/// Build metrics from parallel complexity and line-count slices.
 fn metrics(ccs: &[usize], locs: &[usize], lcom4: usize, foreign: usize) -> TypeMetrics {
     let mut builder = TypeMetricsBuilder::new("Parser", 25, 80);
     for (cc, loc) in ccs.iter().zip(locs) {
@@ -31,6 +33,7 @@ fn metrics(ccs: &[usize], locs: &[usize], lcom4: usize, foreign: usize) -> TypeM
     builder.build()
 }
 
+/// Assemble a finding for the `Parser` fixture at a fixed order key.
 fn finding(
     measured: TypeMetrics,
     disposition: BrainTypeDisposition,
@@ -47,6 +50,7 @@ fn finding(
     })
 }
 
+/// Analyse `domains` into decomposition suggestions.
 fn suggestions_for(
     domains: &[(&str, &str)],
 ) -> Vec<whitaker_common::decomposition_advice::DecompositionSuggestion> {
@@ -89,6 +93,7 @@ fn warned_parser_renders() -> crate::policy::RenderedDiagnostic {
     )
 }
 
+/// Check the primary message names every measured value.
 #[test]
 fn the_warned_parser_primary_names_every_measured_value() {
     let rendered = warned_parser_renders();
@@ -108,6 +113,7 @@ fn the_warned_parser_primary_names_every_measured_value() {
     }
 }
 
+/// Check the notes carry the decomposition advice and the metric context.
 #[test]
 fn the_warned_parser_notes_carry_the_advice_and_metric_context() {
     let rendered = warned_parser_renders();
@@ -134,6 +140,7 @@ fn the_warned_parser_notes_carry_the_advice_and_metric_context() {
     );
 }
 
+/// Check every disposition and advice variant renders the expected note count.
 #[rstest]
 #[case::warn_no_advice(BrainTypeDisposition::Warn, Advice::Disabled, 1)]
 #[case::deny_no_advice(BrainTypeDisposition::Deny, Advice::Disabled, 2)]
@@ -188,6 +195,7 @@ fn every_disposition_and_advice_variant_renders(
     );
 }
 
+/// Check a denied finding names each escalation with its value.
 #[test]
 fn a_denied_finding_names_each_escalation_with_its_value() {
     let measured = metrics(&[30, 30, 30, 30], &[90, 90, 90, 90], 4, 0);
@@ -233,6 +241,7 @@ fn a_denied_finding_names_each_escalation_with_its_value() {
     }
 }
 
+/// Check an omitted-advice note names the method count and the cap.
 #[test]
 fn an_omitted_advice_note_names_the_count_and_the_cap() {
     let measured = metrics(&[31, 20, 23], &[96, 10, 10], 2, 0);
@@ -249,6 +258,7 @@ fn an_omitted_advice_note_names_the_count_and_the_cap() {
     );
 }
 
+/// Check disabled advice produces no note.
 #[test]
 fn disabled_advice_produces_no_note() {
     let measured = metrics(&[31], &[96], 2, 0);
@@ -259,6 +269,7 @@ fn disabled_advice_produces_no_note() {
     );
 }
 
+/// Check the primary message delegates to the shipped formatter.
 #[test]
 fn fractional_rendering_uses_the_shipped_primary_message() {
     // The shipped formatter is authoritative for the primary message; this test
@@ -282,4 +293,68 @@ fn fractional_rendering_uses_the_shipped_primary_message() {
         whitaker_common::brain_type_metrics::evaluation::format_primary_message(&diagnostic),
         "the primary message is the shipped formatter's output"
     );
+}
+
+/// Compose the full rendered diagnostic for a stable snapshot.
+fn rendered_text(rendered: &crate::policy::RenderedDiagnostic) -> String {
+    let mut text = String::from(rendered.primary());
+    for note in rendered.notes() {
+        text.push_str("\nnote: ");
+        text.push_str(note);
+    }
+    text.push_str("\nhelp: ");
+    text.push_str(rendered.help());
+    text
+}
+
+/// Snapshot the warned parser's primary, notes and help.
+#[test]
+fn warned_parser_rendering_snapshot() {
+    insta::assert_snapshot!("warned_parser", rendered_text(&warned_parser_renders()));
+}
+
+/// Snapshot a denied finding's escalation note and help.
+#[test]
+fn denied_finding_rendering_snapshot() {
+    let measured = metrics(&[30, 30, 30, 30], &[90, 90, 90, 90], 4, 0);
+    let escalations = vec![
+        Escalation::Wmc {
+            threshold: 100,
+            observed: 120,
+        },
+        Escalation::BrainMethods {
+            threshold: 2,
+            observed: 4,
+        },
+        Escalation::Lcom4 {
+            threshold: 3,
+            observed: 4,
+        },
+    ];
+    let rendered = render(
+        &finding(
+            measured,
+            BrainTypeDisposition::Deny,
+            escalations,
+            Advice::Disabled,
+        ),
+        &english(),
+    );
+    insta::assert_snapshot!("denied_finding", rendered_text(&rendered));
+}
+
+/// Snapshot the omitted-advice note, which names the count and cap.
+#[test]
+fn omitted_advice_rendering_snapshot() {
+    let measured = metrics(&[31, 20, 23], &[96, 10, 10], 2, 0);
+    let rendered = render(
+        &finding(
+            measured,
+            BrainTypeDisposition::Warn,
+            Vec::new(),
+            Advice::OmittedTooManyMethods { methods: 4, cap: 3 },
+        ),
+        &english(),
+    );
+    insta::assert_snapshot!("omitted_advice", rendered_text(&rendered));
 }

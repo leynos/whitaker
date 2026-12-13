@@ -24,9 +24,11 @@ use super::world::{
     unquote,
 };
 
+/// Install the shipped default configuration.
 #[given("the default brain_type configuration")]
 fn given_default_configuration(world: &World) { world.borrow_mut().set_settings(|_| {}); }
 
+/// Install a configuration with `wmc_deny` set to zero.
 #[given("a brain_type configuration with wmc_deny 0")]
 fn given_zero_wmc_deny(world: &World) {
     world
@@ -34,6 +36,7 @@ fn given_zero_wmc_deny(world: &World) {
         .set_settings(|config| config.wmc_deny = 0);
 }
 
+/// Install a configuration with the advice cap at three methods.
 #[given("a brain_type configuration with max_methods_for_advice 3")]
 fn given_advice_cap_three(world: &World) {
     world
@@ -41,6 +44,7 @@ fn given_advice_cap_three(world: &World) {
         .set_settings(|config| config.max_methods_for_advice = 3);
 }
 
+/// Install a configuration with the advice cap at zero.
 #[given("a brain_type configuration with max_methods_for_advice 0")]
 fn given_advice_cap_zero(world: &World) {
     world
@@ -55,7 +59,7 @@ fn begin_with_methods(world: &World, name: &str, methods: Vec<MethodSpec>) {
     state.set_methods(methods);
 }
 
-/// A method spec with `complexity` and `lines`.
+/// Build a method spec with `complexity` and `lines`.
 const fn spec(name: String, complexity: usize, lines: usize) -> MethodSpec {
     MethodSpec {
         name,
@@ -64,11 +68,13 @@ const fn spec(name: String, complexity: usize, lines: usize) -> MethodSpec {
     }
 }
 
+/// Begin a subject with no methods.
 #[given("a subject {name} with no methods")]
 fn given_subject_without_methods(world: &World, name: String) {
     world.borrow_mut().begin_subject(&unquote(&name));
 }
 
+/// Begin a subject with the named methods at zero complexity.
 #[given("a subject {name} with methods {methods}")]
 fn given_subject_with_methods(world: &World, name: String, methods: String) {
     let specs = split_names(&methods)
@@ -78,6 +84,7 @@ fn given_subject_with_methods(world: &World, name: String, methods: String) {
     begin_with_methods(world, &name, specs);
 }
 
+/// Begin a subject with twelve methods of the given complexity.
 #[given("a subject {name} with twelve methods of complexity {cc}")]
 fn given_twelve_methods(world: &World, name: String, cc: usize) {
     let specs = (0..12)
@@ -86,6 +93,7 @@ fn given_twelve_methods(world: &World, name: String, cc: usize) {
     begin_with_methods(world, &name, specs);
 }
 
+/// Begin a subject with four methods of the given complexity.
 #[given("a subject {name} with four methods of complexity {cc}")]
 fn given_four_methods(world: &World, name: String, cc: usize) {
     let specs = (0..4)
@@ -94,6 +102,7 @@ fn given_four_methods(world: &World, name: String, cc: usize) {
     begin_with_methods(world, &name, specs);
 }
 
+/// Begin a subject whose methods take the given complexities.
 #[given("a subject {name} with methods of complexity {ccs}")]
 fn given_methods_with_complexities(world: &World, name: String, ccs: String) {
     let specs = numbers(&ccs)
@@ -104,6 +113,7 @@ fn given_methods_with_complexities(world: &World, name: String, ccs: String) {
     begin_with_methods(world, &name, specs);
 }
 
+/// Set the named method's complexity and line span.
 #[given("the method {name} has complexity {cc} and spans {lines} lines")]
 fn given_method_line_count(world: &World, name: String, cc: usize, lines: usize) {
     let subject = unquote(&name);
@@ -119,6 +129,7 @@ fn given_method_line_count(world: &World, name: String, cc: usize, lines: usize)
     }
 }
 
+/// Set the named methods' complexities.
 #[given("the methods {names} have complexity {ccs}")]
 fn given_method_complexities(world: &World, names: String, ccs: String) {
     let method_names = split_names(&names);
@@ -136,6 +147,7 @@ fn given_method_complexities(world: &World, names: String, ccs: String) {
     }
 }
 
+/// Cap every method's line span below the given length.
 #[given("no method spans {lines} lines")]
 fn given_no_method_spans(world: &World, lines: usize) {
     let mut state = world.borrow_mut();
@@ -146,6 +158,7 @@ fn given_no_method_spans(world: &World, lines: usize) {
     }
 }
 
+/// Lengthen only the first method of the given complexity.
 #[given("only the first method of complexity {cc} spans {lines} lines")]
 fn given_only_first_spans(world: &World, cc: usize, lines: usize) {
     let mut state = world.borrow_mut();
@@ -158,6 +171,7 @@ fn given_only_first_spans(world: &World, cc: usize, lines: usize) {
     }
 }
 
+/// Lengthen the first method of the given complexity.
 #[given("the method of complexity {cc} spans {lines} lines")]
 fn given_first_matching_spans(world: &World, cc: usize, lines: usize) {
     let mut state = world.borrow_mut();
@@ -171,9 +185,11 @@ fn given_first_matching_spans(world: &World, cc: usize, lines: usize) {
     }
 }
 
+/// Set the subject's LCOM4 component count.
 #[given("the methods form {components} cohesion components")]
 fn given_components(world: &World, components: usize) { world.borrow_mut().lcom4 = components; }
 
+/// Begin the warned parser subject from the first scenario.
 #[given("the warned subject {name} from the first scenario")]
 fn given_warned_parser(world: &World, name: String) {
     let mut state = world.borrow_mut();
@@ -199,11 +215,13 @@ fn given_warned_parser(world: &World, name: String) {
     state.lcom4 = 2;
 }
 
+/// Begin two warned subjects in the given order.
 #[given("warned subjects {first} and {second} captured in that order")]
 fn given_two_subjects(world: &World, first: String, second: String) {
     let mut state = world.borrow_mut();
     // Each subject needs two receiver methods so LCOM4 reaches the default
     // `lcom4_warn` of 2, and the warn rule is AND-based.
+    /// Build one warned subject spec for `def_path`.
     fn subject(def_path: String) -> SubjectSpec {
         let name = last_segment(&def_path);
         SubjectSpec {
@@ -229,6 +247,7 @@ fn given_two_subjects(world: &World, first: String, second: String) {
     state.lcom4 = 2;
 }
 
+/// Finalize the recorded subjects and render their findings.
 #[when("the subject is finalized")]
 fn when_finalized(world: &World) {
     let state = world.borrow();

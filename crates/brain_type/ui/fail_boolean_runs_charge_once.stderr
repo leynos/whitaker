@@ -1,0 +1,55 @@
+warning: `AcrossCall` has WMC=2, LCOM4=1, and a brain method `check` (CC=2, LOC=3).
+  --> $DIR/fail_boolean_runs_charge_once.rs:40:12
+   |
+LL | pub struct AcrossCall {
+   |            ^^^^^^^^^^
+   |
+note: WMC measures total cognitive complexity across all methods. Brain methods are methods with high complexity and size.
+  --> $DIR/fail_boolean_runs_charge_once.rs:40:12
+   |
+LL | pub struct AcrossCall {
+   |            ^^^^^^^^^^
+   = help: Consider extracting or simplifying brain methods.
+   = note: `#[warn(brain_type)]` on by default
+
+warning: `AndNested` has WMC=1, LCOM4=1, and a brain method `check` (CC=1, LOC=3).
+  --> $DIR/fail_boolean_runs_charge_once.rs:11:12
+   |
+LL | pub struct AndNested {
+   |            ^^^^^^^^^
+   |
+note: WMC measures total cognitive complexity across all methods. Brain methods are methods with high complexity and size.
+  --> $DIR/fail_boolean_runs_charge_once.rs:11:12
+   |
+LL | pub struct AndNested {
+   |            ^^^^^^^^^
+   = help: Consider extracting or simplifying brain methods.
+
+warning: `MixedOrigin` has WMC=1, LCOM4=1, and a brain method `check` (CC=1, LOC=3).
+  --> $DIR/fail_boolean_runs_charge_once.rs:76:12
+   |
+LL | pub struct MixedOrigin {
+   |            ^^^^^^^^^^^
+   |
+note: WMC measures total cognitive complexity across all methods. Brain methods are methods with high complexity and size.
+  --> $DIR/fail_boolean_runs_charge_once.rs:76:12
+   |
+LL | pub struct MixedOrigin {
+   |            ^^^^^^^^^^^
+   = help: Consider extracting or simplifying brain methods.
+
+warning: `MixedRun` has WMC=3, LCOM4=1, and a brain method `check` (CC=3, LOC=3).
+  --> $DIR/fail_boolean_runs_charge_once.rs:25:12
+   |
+LL | pub struct MixedRun {
+   |            ^^^^^^^^
+   |
+note: WMC measures total cognitive complexity across all methods. Brain methods are methods with high complexity and size.
+  --> $DIR/fail_boolean_runs_charge_once.rs:25:12
+   |
+LL | pub struct MixedRun {
+   |            ^^^^^^^^
+   = help: Consider extracting or simplifying brain methods.
+
+warning: 4 warnings emitted
+

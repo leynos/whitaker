@@ -33,7 +33,10 @@ use whitaker_common::brain_type_metrics::evaluation::BrainTypeThresholds;
 ///     wmc_deny: 100,
 ///     brain_method_deny_count: 2,
 /// };
-/// assert_eq!(inputs.wmc_deny, 100);
+/// assert_eq!(
+///     inputs.wmc_deny, 100,
+///     "the gate input keeps the deny threshold"
+/// );
 /// ```
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GateInputs {
@@ -55,6 +58,7 @@ impl GateInputs {
     /// assert_eq!(
     ///     GateInputs::from_thresholds(&settings.thresholds).wmc_deny,
     ///     100,
+    ///     "the projection reads the deny threshold",
     /// );
     /// ```
     #[must_use]

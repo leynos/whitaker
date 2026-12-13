@@ -14,7 +14,8 @@ verus! {
 /// the WMC deny threshold, so the witness is reportable whenever it is
 /// non-empty while still matching phase one's method count.
 ///
-/// The witness sets `lcom4 = 1`. That is one admissible deep result, not a
+/// The witness sets `lcom4 = 1` only for a *non-empty* subject (for zero
+/// methods it uses `lcom4 = 0`). That is one admissible deep result, not a
 /// claim about every subject: a type whose methods are all associated
 /// functions has captured methods and LCOM4 zero, which `consistent_full`
 /// permits. The witness picks 1 so that its reportability does not depend on

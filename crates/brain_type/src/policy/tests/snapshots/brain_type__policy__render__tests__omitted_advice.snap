@@ -1,0 +1,8 @@
+---
+source: crates/brain_type/src/policy/tests/render.rs
+expression: rendered_text(&rendered)
+---
+`Parser` has WMC=74, LCOM4=2, and a brain method `m` (CC=31, LOC=96).
+note: WMC measures total cognitive complexity across all methods. Brain methods are methods with high complexity and size. LCOM4 >= 2 indicates the type has multiple unrelated responsibilities.
+note: Decomposition advice omitted: `Parser` has 4 methods, more than `max_methods_for_advice` (3).
+help: Consider extracting or simplifying brain methods, splitting unrelated responsibilities into separate types.

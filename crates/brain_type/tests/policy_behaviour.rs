@@ -30,7 +30,7 @@ use support::world::World;
 #[fixture]
 fn world() -> World { World::default() }
 
-/// A warned complex type names its measured values.
+/// Verify that a warned complex type names its measured values.
 #[scenario(path = "tests/features/brain_type_policy.feature", index = 0)]
 fn scenario_warned_parser(world: World) {
     // `rstest-bdd` binds the fixture through this argument; the step functions
@@ -38,7 +38,7 @@ fn scenario_warned_parser(world: World) {
     let _ = world;
 }
 
-/// WMC alone escalates.
+/// Verify that WMC alone escalates.
 #[scenario(path = "tests/features/brain_type_policy.feature", index = 1)]
 fn scenario_weighted_complexity_escalates(world: World) {
     // `rstest-bdd` binds the fixture through this argument; the step functions
@@ -46,7 +46,7 @@ fn scenario_weighted_complexity_escalates(world: World) {
     let _ = world;
 }
 
-/// LCOM4 alone does not report.
+/// Verify that LCOM4 alone does not report.
 #[scenario(path = "tests/features/brain_type_policy.feature", index = 2)]
 fn scenario_low_cohesion_alone(world: World) {
     // `rstest-bdd` binds the fixture through this argument; the step functions
@@ -54,7 +54,7 @@ fn scenario_low_cohesion_alone(world: World) {
     let _ = world;
 }
 
-/// A cohesive complex type is not reported.
+/// Verify that a cohesive complex type is not reported.
 #[scenario(path = "tests/features/brain_type_policy.feature", index = 3)]
 fn scenario_cohesive_complex_type(world: World) {
     // `rstest-bdd` binds the fixture through this argument; the step functions
@@ -62,7 +62,7 @@ fn scenario_cohesive_complex_type(world: World) {
     let _ = world;
 }
 
-/// A type with no methods is not analysed.
+/// Verify that a type with no methods is not analysed.
 #[scenario(path = "tests/features/brain_type_policy.feature", index = 4)]
 fn scenario_no_methods(world: World) {
     // `rstest-bdd` binds the fixture through this argument; the step functions
@@ -70,7 +70,7 @@ fn scenario_no_methods(world: World) {
     let _ = world;
 }
 
-/// A zero deny threshold admits a method-less type.
+/// Verify that a zero deny threshold admits a method-less type.
 #[scenario(path = "tests/features/brain_type_policy.feature", index = 5)]
 fn scenario_zero_deny_threshold(world: World) {
     // `rstest-bdd` binds the fixture through this argument; the step functions
@@ -78,7 +78,7 @@ fn scenario_zero_deny_threshold(world: World) {
     let _ = world;
 }
 
-/// Advice is omitted above the cap.
+/// Verify that advice is omitted above the cap.
 #[scenario(path = "tests/features/brain_type_policy.feature", index = 6)]
 fn scenario_advice_omitted(world: World) {
     // `rstest-bdd` binds the fixture through this argument; the step functions
@@ -86,7 +86,7 @@ fn scenario_advice_omitted(world: World) {
     let _ = world;
 }
 
-/// A zero cap disables advice.
+/// Verify that a zero cap disables advice.
 #[scenario(path = "tests/features/brain_type_policy.feature", index = 7)]
 fn scenario_advice_disabled(world: World) {
     // `rstest-bdd` binds the fixture through this argument; the step functions
@@ -94,7 +94,7 @@ fn scenario_advice_disabled(world: World) {
     let _ = world;
 }
 
-/// Findings are emitted in definition-path order.
+/// Verify that findings are emitted in definition-path order.
 #[scenario(path = "tests/features/brain_type_policy.feature", index = 8)]
 fn scenario_definition_path_order(world: World) {
     // `rstest-bdd` binds the fixture through this argument; the step functions

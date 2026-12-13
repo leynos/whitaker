@@ -1,7 +1,13 @@
 //! A `macro_rules!` getter generator inside an authored impl adds no methods.
 //!
-//! The generated identifiers come from the macro's expansion, so D-4 excludes
-//! them. Only the authored `new` remains.
+//! The generated getters come from a macro expansion, so D-4 excludes them.
+//! The `brain_method_min_cc` and `brain_method_min_lines` thresholds are zero,
+//! so every method with a body counts as a brain method regardless of its
+//! (generated or authored) complexity. The type then has exactly one brain
+//! method, the authored `new`, which is below `brain_method_deny_count = 2`. If
+//! the two generated getters were counted, the type would have three brain
+//! methods, reach the deny count, and be reported. Method inclusion therefore
+//! changes the outcome, while generated-body complexity plays no part.
 
 /// Two fields with macro-generated getters.
 pub struct Settings {
@@ -11,21 +17,24 @@ pub struct Settings {
 
 macro_rules! make_getters {
     ($($field:ident),* $(,)?) => {
-        $(paste_getter!($field);)*
+        $(
+            /// Read the generated field.
+            pub fn $field(&self) -> usize { self.$field }
+        )*
     };
 }
 
-macro_rules! paste_getter {
-    ($field:ident) => {};
-}
-
 impl Settings {
-    /// Builds the settings.
+    /// Build the settings.
     pub fn new() -> Self {
-        Self { first: 0, second: 0 }
+        Self {
+            first: 0,
+            second: 0,
+        }
     }
+
+    make_getters!(first, second);
 }
 
-make_getters!(first, second);
-
+/// Provide the entry point the fixture builds as a binary.
 fn main() {}

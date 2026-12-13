@@ -4,6 +4,7 @@
 //! and the advice see every method (capture rule 7).
 
 trait Persist {
+    /// Save the buffer and report the bytes examined.
     fn save(&mut self) -> usize;
 }
 
@@ -13,7 +14,7 @@ pub struct Store {
 }
 
 impl Store {
-    /// Reads from the buffer.
+    /// Read the buffer.
     pub fn load(&mut self) -> usize {
         let mut total = 0;
         for byte in &self.buffer {
@@ -33,11 +34,12 @@ impl Store {
         total
     }
 
-    /// Helper on the same field.
+    /// Clear the buffer.
     pub fn clear(&mut self) { self.buffer.clear(); }
 }
 
 impl Persist for Store {
+    /// Save through the borrowed store.
     fn save(&mut self) -> usize {
         let mut total = 0;
         for byte in &self.buffer {
@@ -59,6 +61,7 @@ impl Persist for Store {
 }
 
 impl Persist for &Store {
+    /// Save through the shared reference impl.
     fn save(&mut self) -> usize {
         let mut total = 0;
         for byte in &self.buffer {
@@ -79,4 +82,5 @@ impl Persist for &Store {
     }
 }
 
+/// Provide the entry point the fixture builds as a binary.
 fn main() {}

@@ -10,7 +10,7 @@ pub struct Wide {
 }
 
 impl Wide {
-    /// Reads `left` with branching.
+    /// Read `left` with branching.
     pub fn one(&self) -> usize {
         let mut total = 0;
         for index in 0..self.left {
@@ -33,7 +33,7 @@ impl Wide {
         total
     }
 
-    /// Reads `right` with branching.
+    /// Read `right` with branching.
     pub fn two(&self) -> usize {
         let mut total = 0;
         for index in 0..self.right {
@@ -56,7 +56,7 @@ impl Wide {
         total
     }
 
-    /// Reads both fields.
+    /// Read both fields.
     pub fn three(&self) -> usize {
         let mut total = 0;
         if self.left > 0 {
@@ -77,7 +77,7 @@ impl Wide {
         total
     }
 
-    /// Reads both fields again.
+    /// Read both fields again.
     pub fn four(&self) -> usize {
         let mut total = 0;
         if self.left > 1 {
@@ -99,4 +99,5 @@ impl Wide {
     }
 }
 
+/// Provide the entry point the fixture builds as a binary.
 fn main() {}
