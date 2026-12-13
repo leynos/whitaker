@@ -178,9 +178,9 @@ fn range_conflicts(locales: &[LanguageIdentifier]) -> Vec<(String, String)> {
 /// Parse tag strings into locale identifiers.
 fn parse_tag<'a>(tags: impl IntoIterator<Item = &'a str>) -> Vec<LanguageIdentifier> {
     tags.into_iter()
-        .map(|tag| {
-            tag.parse()
-                .unwrap_or_else(|error| panic!("tag `{tag}` should parse: {error}"))
+        .map(|tag| match tag.parse() {
+            Ok(locale) => locale,
+            Err(error) => panic!("tag `{tag}` should be a valid locale: {error}"),
         })
         .collect()
 }
