@@ -4,11 +4,13 @@ This ExecPlan is a living document. Keep `Constraints`, `Tolerances`, `Risks`,
 `Progress`, `Surprises & Discoveries`, `Decision Log`, and
 `Outcomes & Retrospective` current as work proceeds.
 
-Status: COMPLETE. Milestones M1-M3 are implemented in pull request
+Status: IMPLEMENTATION COMPLETE; REMEDIATION IN PROGRESS (2026-12-13).
+Milestones M1-M3 are implemented in pull request
 [#717](https://github.com/leynos/whitaker/pull/717). Hosted `linux-full`,
 `coverage-check`, `windows-compat`, Kani/Verus, CodeScene, Gecko and packaging
-checks pass. The repository baseline is
-`c0336f10a44f6ac9b60f9c107ec1271aa54a55b6`.
+checks passed on the previous head. The original-issue and ExecPlan assessments
+found production observability and parity-guard gaps, which this revision
+repairs. The repository baseline is `c0336f10f3f000c99d78ce98a4c7358b7eeb4d08`.
 
 Issue: [leynos/whitaker#677](https://github.com/leynos/whitaker/issues/677)
 
@@ -43,7 +45,7 @@ produces usable text.
 - [Whitaker Dylint suite design](../whitaker-dylint-suite-design.md) and
   [translator's guide](../translators-guide.md).
 - Repository baseline commit
-  `c0336f10a44f6ac9b60f9c107ec1271aa54a55b6`.
+  `c0336f10f3f000c99d78ce98a4c7358b7eeb4d08`.
 
 ## Context and orientation
 
@@ -199,7 +201,21 @@ each new gate fail for the intended reason.
 - [x] Confirm the hosted gates: `linux-full` passed in 17m33s,
   `coverage-check` in 42m22s, and `windows-compat` in 1h36m; Kani/Verus,
   CodeScene, Gecko and packaging checks also passed.
-- [ ] Complete the assessment, readiness and merge lifecycle.
+- [x] Request the original-issue and ExecPlan assessments. Both returned
+  "not yet complete" with three shared findings: the safe helpers' collector
+  did not emit the planned warning, the differential compared normalized
+  strings, and the range guard checked one direction. The ExecPlan assessment
+  added the incorrect baseline SHA and missing seeded-defect tests.
+- [x] Rebase onto main at `339e3136`.
+- [x] Make the safe helpers' collecting observer log each failure, and give
+  production lint drivers a rustc-warning reporter
+  (`whitaker_lint_core::report_internal_warning`).
+- [x] Compare raw differential output, check both range-match directions, and
+  correct the baseline SHA.
+- [x] Add seeded-defect tests for the differential, range, no-fallback and
+  packaging gates.
+- [ ] Re-run the commit gates and re-request both assessments on the new head.
+- [ ] Complete the readiness and merge lifecycle.
 
 ## Surprises & discoveries
 
@@ -243,6 +259,14 @@ each new gate fail for the intended reason.
 - 2026-12-05: CodeRabbit found that a terminal resolution error discarded
   formatting failures already observed. The terminal report now includes both
   causes, and a fixture test pins it.
+- 2026-12-13: The assessment reviews found that the safe helpers replaced the
+  logging observer with a collector, so a production caller passing
+  `noop_reporter` saw no signal at all. The collector now logs each failure,
+  and every lint driver passes `whitaker_lint_core::report_internal_warning` so
+  the report becomes a rustc warning, the only path ADR 0015 leaves observable.
+- 2026-12-13: `unic_langid`'s `matches` is directional. `en-US` range-matches
+  `en-Latn-US` but not the reverse, so the original one-direction guard could
+  miss a conflict that the replaced loader's negotiation would have acted on.
 
 ## Decision log
 
@@ -334,3 +358,8 @@ Revised 2026-12-05: recorded the build-script lint exemption, the CodeRabbit
 finding and its fix, the final focused and hosted evidence, and the shifted
 size tolerance. The remaining work is the assessment, readiness and merge
 lifecycle.
+
+Revised 2026-12-13: rebased onto main at `339e3136` and recorded the assessment
+findings and their repairs: production observability, raw differential parity,
+bidirectional range matching, the corrected baseline SHA, and seeded-defect
+coverage for the new gates.

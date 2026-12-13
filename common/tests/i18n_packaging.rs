@@ -41,10 +41,7 @@ mod unix {
             return Err("the checkout must contain at least one Fluent resource".into());
         }
 
-        let missing: Vec<&String> = expected_entries
-            .iter()
-            .filter(|entry| !tar_listing.lines().any(|line| line == entry.as_str()))
-            .collect();
+        let missing = missing_packaged_entries(&expected_entries, &tar_listing);
 
         if missing.is_empty() {
             Ok(())
@@ -55,6 +52,35 @@ mod unix {
             )
             .into())
         }
+    }
+
+    /// Return the expected entries absent from a tarball listing.
+    fn missing_packaged_entries<'a>(expected: &'a [String], listing: &str) -> Vec<&'a String> {
+        expected
+            .iter()
+            .filter(|entry| !listing.lines().any(|line| line == entry.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn packaging_gate_reports_a_missing_bundle() {
+        let expected = vec![
+            String::from("locales/cy/common.ftl"),
+            String::from("locales/gd/common.ftl"),
+        ];
+        let listing = "locales/cy/common.ftl\nlocales/gd/other.ftl\n";
+        let gaelic = String::from("locales/gd/common.ftl");
+
+        assert_eq!(
+            missing_packaged_entries(&expected, listing),
+            vec![&gaelic],
+            "only the bundle absent from the listing should be reported"
+        );
+        assert!(
+            missing_packaged_entries(&expected, "locales/cy/common.ftl\nlocales/gd/common.ftl\n")
+                .is_empty(),
+            "a complete listing must report no missing bundles"
+        );
     }
 
     /// List every `(locale, file)` pair under the checkout's `locales` tree.

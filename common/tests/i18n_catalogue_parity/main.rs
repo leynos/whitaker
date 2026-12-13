@@ -47,12 +47,7 @@ use tree::{
     read_locale,
     read_source,
 };
-use whitaker_common::i18n::{
-    Localizer,
-    available_locales,
-    normalize_fluent_output,
-    supports_locale,
-};
+use whitaker_common::i18n::{Localizer, available_locales, supports_locale};
 
 /// Integer samples covering every plural category the engine distinguishes.
 const SAMPLE_COUNTS: [i64; 9] = [0, 1, 2, 3, 5, 11, 21, 100, 1_000_000];
@@ -100,9 +95,7 @@ fn render(lookup: Lookup<'_>, input: SampleInput) -> Result<String, String> {
         Some((id, attribute)) => localizer.attribute_with_args(id, attribute, &arguments),
         None => localizer.message_with_args(key, &arguments),
     };
-    rendered
-        .map(normalize_fluent_output)
-        .map_err(|error| format!("{tag}: {error}"))
+    rendered.map_err(|error| format!("{tag}: {error}"))
 }
 
 /// Collect rendering failures for every message of every locale.

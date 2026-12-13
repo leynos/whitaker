@@ -2,8 +2,8 @@
 //!
 //! The safe helpers must keep returning usable fallback text, yet a translation
 //! that fails to format but is rescued by `en-GB` must not disappear. This
-//! adapter implements [`BundleLookup`] over a [`Localizer`], records every
-//! formatting failure it observes, and renders one bounded report for the
+//! adapter implements [`BundleLookup`] over a [`Localizer`], logs and records
+//! every formatting failure it observes, and renders one bounded report for the
 //! caller's bug reporter.
 
 use std::{cell::RefCell, collections::BTreeSet};
@@ -15,7 +15,7 @@ use super::{
     I18nError,
     Localizer,
     MessageKey,
-    lookup::{FormattingFailure, LookupTarget},
+    lookup::{FormattingFailure, LookupTarget, log_formatting_failure},
 };
 
 /// Maximum number of distinct Fluent errors named in one report.
@@ -56,8 +56,14 @@ impl<'a> ObservedLookup<'a> {
     /// Consume the adapter, yielding the failures it recorded.
     pub(crate) fn into_failures(self) -> Vec<ReportedFailure> { self.failures.into_inner() }
 
-    /// Record one observer event.
+    /// Log and record one observer event.
+    ///
+    /// The safe helpers replace the localizer's default logging observer with
+    /// this collector, so the warning must be emitted here as well; otherwise
+    /// a production caller that passes `noop_reporter` would see neither the
+    /// warning nor a report.
     fn record(&self, event: &FormattingFailure<'_>) {
+        log_formatting_failure(event);
         self.failures
             .borrow_mut()
             .push(ReportedFailure::from_failure(event));

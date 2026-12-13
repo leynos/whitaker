@@ -28,10 +28,9 @@ use whitaker_common::{
     branch_phrase,
     get_localizer_for_lint,
     i18n::{DiagnosticMessageSet, MessageKey},
-    noop_reporter,
     safe_resolve_message_set,
 };
-use whitaker_lint_core::{SharedConfig, hir::node_origin::is_generated};
+use whitaker_lint_core::{SharedConfig, hir::node_origin::is_generated, report_internal_warning};
 
 mod numeric;
 use self::numeric::diagnostic_integer_argument;
@@ -258,9 +257,12 @@ fn emit_diagnostic(
         key: MESSAGE_KEY,
         args: &args,
     };
-    let messages = safe_resolve_message_set(localizer, resolution, noop_reporter, || {
-        fallback_messages(metadata.kind, metadata.branches, limit)
-    });
+    let messages = safe_resolve_message_set(
+        localizer,
+        resolution,
+        |message| report_internal_warning(cx, &message),
+        || fallback_messages(metadata.kind, metadata.branches, limit),
+    );
 
     let primary = normalize_isolation_marks(messages.primary());
     let note = normalize_isolation_marks(messages.note());

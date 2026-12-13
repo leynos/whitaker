@@ -19,11 +19,10 @@ use whitaker_common::{
         MessageKey,
         MessageResolution,
         get_localizer_for_lint,
-        noop_reporter,
         safe_resolve_message_set,
     },
 };
-use whitaker_lint_core::SharedConfig;
+use whitaker_lint_core::{SharedConfig, report_internal_warning};
 
 use super::{LINT_NAME, MISSING_DOCS_IN_TEST_FUNCTIONS};
 
@@ -41,9 +40,12 @@ pub(super) fn emit_undocumented(cx: &EarlyContext<'_>, span: Span, function_name
         key: MESSAGE_KEY,
         args: &arguments,
     };
-    let messages = safe_resolve_message_set(localizer(), resolution, noop_reporter, || {
-        fallback_messages(function_name)
-    });
+    let messages = safe_resolve_message_set(
+        localizer(),
+        resolution,
+        |message| report_internal_warning(cx, &message),
+        || fallback_messages(function_name),
+    );
 
     cx.emit_span_lint(
         MISSING_DOCS_IN_TEST_FUNCTIONS,

@@ -160,12 +160,14 @@ next published `whitaker-common` release records the added variant as a
 breaking change in [the publishing guide](publishing.md).
 
 A formatting failure in the requested locale is reported to the lookup observer
-even when the `en-GB` fallback renders usable text. Production emits one
-`log::warn!` event; the safe helpers also forward a bounded report to
-`report_bug`. [ADR 0015](adrs/adr-0015-brain-trust-lint-driver-interfaces.md)
-records that `log` is inert inside a Dylint cdylib, so tests that need a
-deterministic signal should observe the collector or the reporter rather than
-install a logger.
+even when the `en-GB` fallback renders usable text. The collecting observer
+used by the safe helpers logs one `log::warn!` event and forwards a bounded
+report to `report_bug`.
+[ADR 0015](adrs/adr-0015-brain-trust-lint-driver-interfaces.md) records that
+`log` is inert inside a Dylint cdylib, so production lint drivers pass
+`whitaker_lint_core::report_internal_warning`, which emits a spanless rustc
+warning; tests observe the collector or the reporter directly rather than
+installing a logger.
 
 The embedded registry parses every resource on first use and panics, naming the
 locale and file, when a resource is malformed or defines a duplicate identifier.

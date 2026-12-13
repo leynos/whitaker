@@ -511,7 +511,9 @@ U+2068 FIRST STRONG ISOLATE and U+2069 POP DIRECTIONAL ISOLATE. Whitaker
 removes both from every rendered string: `normalize_fluent_output` in
 `common/src/i18n/diagnostics.rs` strips them so that diagnostics and their
 golden test files contain no invisible characters. Interpolated values are
-therefore not isolated.
+therefore not isolated. The differential parity gate compares the raw bundle
+output before this normalization, so a change in isolation behaviour also fails
+the suite.
 
 Second, a diagnostic is never a paragraph of its own. The compiler prints each
 string after left-to-right text of its own, such as `warning:` or `= help:`,
@@ -589,7 +591,8 @@ locally and in continuous integration (CI):
 - **Formatting error**: reported by the no-fallback rendering gate as
   `formatting failed for message ...`, naming the unknown variable. A failure
   masked by `en-GB` still warns at runtime and is forwarded to the lint's bug
-  reporter.
+  reporter. Production lint drivers emit that report as a rustc warning, because
+  `log` events are inert inside a Dylint cdylib (ADR 0015).
 - **Fallback rendering**: every non-exception key must render in its own
   locale, not only through the `en-GB` fallback.
 - **Altered literal**: reported as `lost the literal`.

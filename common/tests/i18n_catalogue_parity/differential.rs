@@ -11,10 +11,10 @@
 use fluent_templates::{Loader, static_loader};
 use unic_langid::LanguageIdentifier;
 use whitaker_common::i18n::{
+    FALLBACK_LOCALE,
     I18nError,
     Localizer,
     available_locales,
-    normalize_fluent_output,
     testing::render_without_fallback,
 };
 
@@ -44,7 +44,6 @@ fn reference_render(lookup: Lookup<'_>, input: SampleInput) -> Result<String, St
     REFERENCE
         .try_lookup_with_args(&language, key, &args)
         .ok_or_else(|| format!("{tag}: the reference loader did not render `{key}`"))
-        .map(normalize_fluent_output)
 }
 
 /// Compare every shipped pattern with the reference loader for every sample.
@@ -73,23 +72,86 @@ fn differential_findings() -> Result<Vec<String>, String> {
 
 /// Compare one lookup with the reference loader for every sample input.
 fn compare_lookup(lookup: Lookup<'_>, findings: &mut Vec<String>) {
+    findings.extend(differential_disagreement(
+        lookup,
+        &render,
+        &reference_render,
+    ));
+}
+
+/// Report every sample whose registry and reference renderings differ.
+///
+/// The renderers return raw output, so a difference in Unicode isolation
+/// marks fails the gate rather than being normalized away.
+fn differential_disagreement(
+    lookup: Lookup<'_>,
+    registry: &super::Renderer<'_>,
+    reference: &super::Renderer<'_>,
+) -> Vec<String> {
     let Lookup { tag, key } = lookup;
 
-    for input in super::sample_inputs() {
-        let registry = render(lookup, input);
-        let reference = reference_render(lookup, input);
-        if registry != reference {
-            findings.push(format!(
-                "{tag}: `{key}` differs for {input:?}: registry {registry:?}, reference \
-                 {reference:?}"
-            ));
-        }
-    }
+    super::sample_inputs()
+        .filter_map(|input| {
+            let registry_text = registry(lookup, input);
+            let reference_text = reference(lookup, input);
+            (registry_text != reference_text).then(|| {
+                format!(
+                    "{tag}: `{key}` differs for {input:?}: registry {registry_text:?}, reference \
+                     {reference_text:?}"
+                )
+            })
+        })
+        .collect()
 }
 
 #[test]
 fn every_pattern_matches_the_reference_loader() {
     super::assert_no_findings(differential_findings(), "the differential rendering gate");
+}
+
+#[test]
+fn differential_gate_reports_a_disagreement() {
+    let lookup = Lookup {
+        tag: LocaleTag::new("cy"),
+        key: "greeting",
+    };
+    let left = |_: Lookup<'_>, _: SampleInput| Ok(String::from("left"));
+    let right = |_: Lookup<'_>, _: SampleInput| Ok(String::from("right"));
+
+    let findings = differential_disagreement(lookup, &left, &right);
+    assert_eq!(
+        findings.len(),
+        super::sample_inputs().count(),
+        "every sample should report the mismatch"
+    );
+    assert!(
+        findings
+            .first()
+            .is_some_and(|finding| finding.contains("differs")),
+        "the gate should describe the disagreement: {findings:?}"
+    );
+
+    let same = |_: Lookup<'_>, _: SampleInput| Ok(String::from("same"));
+    assert!(
+        differential_disagreement(lookup, &same, &same).is_empty(),
+        "identical renderings must produce no finding"
+    );
+
+    let isolated = |_: Lookup<'_>, _: SampleInput| Ok(String::from("\u{2068}x\u{2069}"));
+    let bare = |_: Lookup<'_>, _: SampleInput| Ok(String::from("x"));
+    assert!(
+        !differential_disagreement(lookup, &isolated, &bare).is_empty(),
+        "a difference in isolation marks must not be normalized away"
+    );
+}
+
+/// Return whether `range` could be negotiated for `request`.
+///
+/// `matches(..., true, false)` is directional, so both orders of every pair
+/// must be checked. `en-GB` is the configured fallback and the plan allows it
+/// to range-match another tag.
+fn range_conflict(range: &LanguageIdentifier, request: &LanguageIdentifier) -> bool {
+    *range != FALLBACK_LOCALE && range.matches(request, true, false)
 }
 
 #[test]
@@ -102,23 +164,57 @@ fn shipped_locales_do_not_range_match_each_other() {
         })
         .collect();
 
-    for (index, available) in locales.iter().enumerate() {
-        for request in locales.iter().skip(index + 1) {
+    for (index, left) in locales.iter().enumerate() {
+        for right in locales.iter().skip(index + 1) {
             assert!(
-                !available.matches(request, true, false),
-                "`{available}` range-matches `{request}`; locale negotiation could select the \
-                 wrong catalogue"
+                !range_conflict(left, right),
+                "`{left}` range-matches `{right}`; locale negotiation could select the wrong \
+                 catalogue"
+            );
+            assert!(
+                !range_conflict(right, left),
+                "`{right}` range-matches `{left}`; locale negotiation could select the wrong \
+                 catalogue"
             );
         }
     }
+}
+
+#[test]
+fn range_guard_checks_both_orders() {
+    let en_us: LanguageIdentifier = "en-US"
+        .parse()
+        .expect("`en-US` should parse as a locale tag");
+    let en_latn_us: LanguageIdentifier = "en-Latn-US"
+        .parse()
+        .expect("`en-Latn-US` should parse as a locale tag");
+
+    assert!(
+        !range_conflict(&en_latn_us, &en_us),
+        "`en-Latn-US` must not range-match `en-US`"
+    );
+    assert!(
+        range_conflict(&en_us, &en_latn_us),
+        "`en-US` range-matches `en-Latn-US`; a one-direction guard would miss this conflict"
+    );
 }
 
 /// Render one key in its own locale, without the `en-GB` fallback.
 fn no_fallback_finding(tag: &str, key: &str, input: SampleInput) -> Option<String> {
     let localizer = Localizer::new(Some(tag));
     let args = sample_arguments(LocaleTag::new(tag), input);
+    let rendered = render_without_fallback(&localizer, key, Some(&args));
 
-    match render_without_fallback(&localizer, key, Some(&args)) {
+    no_fallback_result_finding(tag, key, rendered)
+}
+
+/// Report a no-fallback rendering that failed, whatever the cause.
+fn no_fallback_result_finding(
+    tag: &str,
+    key: &str,
+    rendered: Result<String, I18nError>,
+) -> Option<String> {
+    match rendered {
         Ok(_) => None,
         Err(error @ I18nError::Format { .. }) => Some(format!(
             "{tag}: `{key}` failed to format in its own locale: {error}"
@@ -157,4 +253,35 @@ fn no_fallback_findings() -> Result<Vec<String>, String> {
 #[test]
 fn every_non_exception_pattern_renders_without_the_fallback() {
     super::assert_no_findings(no_fallback_findings(), "the no-fallback rendering gate");
+}
+
+#[test]
+fn no_fallback_gate_reports_every_failure_kind() {
+    let format = I18nError::Format {
+        key: String::from("probe"),
+        locale: String::from("cy"),
+        errors: vec![String::from("Resolver error: Unknown variable: $callsite")],
+    };
+    let finding = no_fallback_result_finding("cy", "probe", Err(format))
+        .expect("a formatting failure must produce a finding");
+    assert!(
+        finding.contains("failed to format"),
+        "the finding should name the formatting failure: {finding}"
+    );
+
+    let missing = I18nError::MissingMessage {
+        key: String::from("probe"),
+        locale: String::from("gd"),
+    };
+    let missing_finding = no_fallback_result_finding("gd", "probe", Err(missing))
+        .expect("a missing message must produce a finding");
+    assert!(
+        missing_finding.contains("is missing"),
+        "the finding should name the missing message: {missing_finding}"
+    );
+
+    assert!(
+        no_fallback_result_finding("en-GB", "probe", Ok(String::from("text"))).is_none(),
+        "a successful rendering must produce no finding"
+    );
 }

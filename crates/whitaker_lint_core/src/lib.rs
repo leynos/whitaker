@@ -15,6 +15,8 @@ pub mod config;
 #[cfg(feature = "dylint-driver")]
 pub mod hir;
 pub mod lints;
+#[cfg(feature = "dylint-driver")]
+pub mod reporting;
 pub mod testing;
 
 #[cfg(feature = "dylint-driver")]
@@ -29,6 +31,8 @@ pub use hir::{
     span_recovery_frames,
 };
 pub use lints::{LintCrateTemplate, TemplateError, TemplateFiles};
+#[cfg(feature = "dylint-driver")]
+pub use reporting::report_internal_warning;
 
 /// Returns a greeting for the library.
 #[must_use]

@@ -18,11 +18,14 @@ use whitaker_common::{
         MessageKey,
         MessageResolution,
         get_localizer_for_lint,
-        noop_reporter,
         safe_resolve_message_set,
     },
 };
-use whitaker_lint_core::{SharedConfig, hir::has_test_like_hir_attributes};
+use whitaker_lint_core::{
+    SharedConfig,
+    hir::has_test_like_hir_attributes,
+    report_internal_warning,
+};
 
 use crate::heuristics::{DocExampleViolation, detect_example_violation};
 
@@ -206,7 +209,9 @@ impl TestMustNotHaveExample {
         function: &FunctionSite<'_>,
         violation: DocExampleViolation,
     ) {
-        let messages = localized_messages(&self.localizer, function.name, violation);
+        let messages = localized_messages(&self.localizer, function.name, violation, |message| {
+            report_internal_warning(cx, &message);
+        });
         let primary = messages.primary().to_owned();
         let note = messages.note().to_owned();
         let help = messages.help().to_owned();
@@ -351,6 +356,7 @@ fn localized_messages(
     localizer: &Localizer,
     function_name: &str,
     violation: DocExampleViolation,
+    report_bug: impl FnOnce(String),
 ) -> DiagnosticMessageSet {
     let mut args: Arguments<'static> = Arguments::default();
     args.insert(
@@ -368,7 +374,7 @@ fn localized_messages(
         key: MESSAGE_KEY,
         args: &args,
     };
-    safe_resolve_message_set(localizer, resolution, noop_reporter, move || {
+    safe_resolve_message_set(localizer, resolution, report_bug, move || {
         fallback_messages(function_name, reason)
     })
 }

@@ -203,12 +203,14 @@ Utilities shared by lints:
   result wins. When no attempt is clean, the first formatting failure becomes
   `I18nError::Format` with the key, locale, and Fluent error text, and
   `MissingMessage` is reserved for a key absent from every attempted locale.
-- Report each formatting failure to a per-lookup observer. Production logs one
-  `log::warn!` event naming the key, locale, and variables without argument
-  values. The safe helpers install a collecting observer, so a failure masked
-  by a later locale is forwarded once to the lint's `report_bug` callback. ADR
-  0015 records that `log` is inert inside a Dylint cdylib, so the reporter path
-  is the durable signal and the warning is a best-effort developer aid.
+- Report each formatting failure to a per-lookup observer. The observer logs
+  one `log::warn!` event naming the key, locale, and variables without argument
+  values, and the safe helpers' collecting observer records it. A failure
+  masked by a later locale is forwarded once to the lint's `report_bug`
+  callback. ADR 0015 records that `log` is inert inside a Dylint cdylib, so
+  production lint drivers pass `whitaker_lint_core::report_internal_warning`,
+  which emits a spanless rustc warning; the log event remains a best-effort
+  developer aid.
 - Embed `.ftl` resources under `common/locales/<lang>/<crate>.ftl` through a
   project-owned registry. `common/build.rs` emits a sorted
   `(locale, file, source)` manifest with `include_str!`, and the registry

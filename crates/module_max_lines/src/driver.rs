@@ -15,7 +15,6 @@ use whitaker_common::i18n::{
     MessageKey,
     MessageResolution,
     get_localizer_for_lint,
-    noop_reporter,
     safe_resolve_message_set,
 };
 use whitaker_lint_core::{
@@ -23,6 +22,7 @@ use whitaker_lint_core::{
     SharedConfig,
     module_body_span,
     module_header_span,
+    report_internal_warning,
 };
 
 const LINT_NAME: &str = "module_max_lines";
@@ -197,9 +197,12 @@ fn emit_diagnostic(cx: &LateContext<'_>, info: &ModuleDiagnosticInfo, localizer:
         key: MESSAGE_KEY,
         args: &args,
     };
-    let messages = safe_resolve_message_set(localizer, resolution, noop_reporter, || {
-        fallback_messages(module_name, info.lines, info.limit)
-    });
+    let messages = safe_resolve_message_set(
+        localizer,
+        resolution,
+        |message| report_internal_warning(cx, &message),
+        || fallback_messages(module_name, info.lines, info.limit),
+    );
 
     cx.emit_span_lint(
         MODULE_MAX_LINES,
