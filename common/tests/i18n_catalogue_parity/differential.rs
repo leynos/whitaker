@@ -48,6 +48,17 @@ fn reference_render(lookup: Lookup<'_>, input: SampleInput) -> Result<String, St
 
 /// Compare every shipped pattern with the reference loader for every sample.
 fn differential_findings() -> Result<Vec<String>, String> {
+    every_lookup(&render, &reference_render)
+}
+
+/// Run the differential scan over every locale, key, and sample.
+///
+/// The production gate passes the real registry and reference renderers; a
+/// negative test substitutes a renderer to show the complete scan fails.
+fn every_lookup(
+    registry: &super::Renderer<'_>,
+    reference: &super::Renderer<'_>,
+) -> Result<Vec<String>, String> {
     let root = open_locales()?;
     let mut findings = Vec::new();
     let source = read_source(&root, &mut findings)?;
@@ -63,20 +74,11 @@ fn differential_findings() -> Result<Vec<String>, String> {
                 tag: LocaleTag::new(&tag),
                 key,
             };
-            compare_lookup(lookup, &mut findings);
+            findings.extend(differential_disagreement(lookup, registry, reference));
         }
     }
 
     Ok(findings)
-}
-
-/// Compare one lookup with the reference loader for every sample input.
-fn compare_lookup(lookup: Lookup<'_>, findings: &mut Vec<String>) {
-    findings.extend(differential_disagreement(
-        lookup,
-        &render,
-        &reference_render,
-    ));
 }
 
 /// Report every sample whose registry and reference renderings differ.
@@ -110,38 +112,20 @@ fn every_pattern_matches_the_reference_loader() {
 }
 
 #[test]
-fn differential_gate_reports_a_disagreement() {
-    let lookup = Lookup {
-        tag: LocaleTag::new("cy"),
-        key: "greeting",
+fn whole_differential_gate_fails_on_a_renderer_difference() {
+    // Run the complete scan over the real locales with a registry renderer
+    // that wraps each string in isolation marks the reference does not emit.
+    // Only that injected difference can fail the gate, so a non-empty result
+    // proves the whole gate rejects a renderer disagreement.
+    let defective = |lookup: Lookup<'_>, input: SampleInput| {
+        render(lookup, input).map(|text| format!("\u{2068}{text}\u{2069}"))
     };
-    let left = |_: Lookup<'_>, _: SampleInput| Ok(String::from("left"));
-    let right = |_: Lookup<'_>, _: SampleInput| Ok(String::from("right"));
 
-    let findings = differential_disagreement(lookup, &left, &right);
-    assert_eq!(
-        findings.len(),
-        super::sample_inputs().count(),
-        "every sample should report the mismatch"
-    );
+    let findings =
+        every_lookup(&defective, &reference_render).expect("the locale tree should read");
     assert!(
-        findings
-            .first()
-            .is_some_and(|finding| finding.contains("differs")),
-        "the gate should describe the disagreement: {findings:?}"
-    );
-
-    // The comparison is raw, so a difference in isolation marks fails too.
-    let isolated = |_: Lookup<'_>, _: SampleInput| Ok(String::from("\u{2068}x\u{2069}"));
-    let bare = |_: Lookup<'_>, _: SampleInput| Ok(String::from("x"));
-    assert!(
-        !differential_disagreement(lookup, &isolated, &bare).is_empty(),
-        "a difference in isolation marks must not be normalized away"
-    );
-    let same = |_: Lookup<'_>, _: SampleInput| Ok(String::from("same"));
-    assert!(
-        differential_disagreement(lookup, &same, &same).is_empty(),
-        "identical renderings must produce no finding"
+        !findings.is_empty(),
+        "the whole gate must fail when a renderer injects a difference"
     );
 }
 

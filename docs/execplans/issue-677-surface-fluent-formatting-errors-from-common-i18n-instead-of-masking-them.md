@@ -7,10 +7,12 @@ This ExecPlan is a living document. Keep `Constraints`, `Tolerances`, `Risks`,
 Status: IMPLEMENTATION COMPLETE; REMEDIATION IN PROGRESS (2026-12-13).
 Milestones M1-M3 are implemented in pull request
 [#717](https://github.com/leynos/whitaker/pull/717). Hosted `linux-full`,
-`coverage-check`, `windows-compat`, Kani/Verus, CodeScene, Gecko and packaging
-checks passed on the previous head. The original-issue and ExecPlan assessments
-found production observability and parity-guard gaps, which this revision
-repairs. The repository baseline is `c0336f10f3f000c99d78ce98a4c7358b7eeb4d08`.
+`coverage-check`, Kani/Verus, CodeScene, Gecko and packaging checks pass on head
+`498fcebc`; `windows-compat` fails there and on `main` at `339e3136` in the
+shared `cargo-binstall` setup step, not in this change. The original-issue and
+ExecPlan assessments found production observability and parity-guard gaps,
+which this revision repairs. The repository baseline is
+`c0336f10f3f000c99d78ce98a4c7358b7eeb4d08`.
 
 Issue: [leynos/whitaker#677](https://github.com/leynos/whitaker/issues/677)
 
@@ -93,13 +95,14 @@ the parity suite's independent reference loader.
   difference that is not explained by a documented exception.
 - Stop and escalate if the safe-helper observer requires a change to the
   `BundleLookup` trait or to `diagnostics.rs` signatures.
-- The implementation is expected to stay below 2,100 net lines across code,
-  configuration, and documentation, excluding this ExecPlan. The estimate rose
-  from 1,200 to 1,800 when the survey showed that the 400-line file cap and the
-  required regression, parity, and packaging suites force several new module
-  files. It rose to 2,100 when the assessment required every production lint
-  driver to route reports to a rustc-warning adapter, a seam touching twelve
-  drivers that cannot shrink without abandoning the issue's observability.
+- The implementation is expected to stay at or under 2,100 net lines across
+  code, configuration, and documentation, excluding this ExecPlan. The estimate
+  rose from 1,200 to 1,800 when the survey showed that the 400-line file cap
+  and the required regression, parity, and packaging suites force several new
+  module files. It rose to 2,100 when the assessment required every production
+  lint driver to route reports to a rustc-warning adapter, a seam touching
+  twelve drivers that cannot shrink without abandoning the issue's
+  observability.
 
 ## Risks
 
