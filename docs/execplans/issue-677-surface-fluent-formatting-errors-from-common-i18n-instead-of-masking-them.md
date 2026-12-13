@@ -93,11 +93,14 @@ the parity suite's independent reference loader.
   difference that is not explained by a documented exception.
 - Stop and escalate if the safe-helper observer requires a change to the
   `BundleLookup` trait or to `diagnostics.rs` signatures.
-- The implementation is expected to stay below 1,800 net lines across code,
-  configuration, and documentation, excluding this ExecPlan. The initial
-  1,200-line estimate was revised after the survey showed that the 400-line
-  file cap and the required regression, parity, and packaging suites force
-  several new module files.
+- The implementation is expected to stay below 2,100 net lines across code,
+  configuration, and documentation, excluding this ExecPlan. The estimate rose
+  from 1,200 to 1,800 when the survey showed that the 400-line file cap and the
+  required regression, parity, and packaging suites force several new module
+  files. It rose again to 2,100 when the assessment required every production
+  lint driver to route reports to a rustc-warning adapter: that one seam
+  touches twelve drivers, each with a tested `report_bug` closure, and cannot
+  be reduced without abandoning the observability the issue asks for.
 
 ## Risks
 
@@ -288,6 +291,11 @@ each new gate fail for the intended reason.
   issue's task list requires both real-catalogue and in-memory fixture
   regression suites, and the 400-line cap makes separate module files
   necessary; the growth is test and module scaffolding, not scope creep.
+- 2026-12-13: Revise the size tolerance to 2,100 net lines. The assessment
+  required a production reporting seam (`report_internal_warning`) wired
+  through every lint driver, which the plan's own observability requirement
+  implies; the 291-line increase over 1,800 is that wiring and its tests, not
+  new scope.
 
 ## Verification plan
 
@@ -344,8 +352,12 @@ Lessons:
   flattened `lookup_single` shape; selecting the bare value first and naming
   the optional result separately satisfied both.
 
-Hosted `linux-full`, `coverage-check` and `windows-compat` pass on the final
-head, as do Kani/Verus, CodeScene, Gecko and packaging checks. The CodeRabbit
+Hosted checks passed on the pre-remediation head `41f90b97`: `linux-full`,
+`coverage-check`, `windows-compat`, Kani/Verus, CodeScene, Gecko and packaging.
+On the current head, `windows-compat` fails during its `Setup Rust` step
+because the shared-actions `cargo-binstall` installer cannot run `unzip` on the
+Windows runner; the same step fails on `main` at `339e3136`, so the failure is
+a prerequisite defect rather than a localisation regression. The CodeRabbit
 agent review reported one valid finding, which was fixed and confirmed by a
 second review with zero findings.
 
@@ -362,4 +374,5 @@ lifecycle.
 Revised 2026-12-13: rebased onto main at `339e3136` and recorded the assessment
 findings and their repairs: production observability, raw differential parity,
 bidirectional range matching, the corrected baseline SHA, and seeded-defect
-coverage for the new gates.
+coverage for the new gates. Raised the size tolerance to 2,100 net lines for
+the production reporting seam the observability requirement needs.

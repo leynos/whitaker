@@ -154,48 +154,66 @@ fn range_conflict(range: &LanguageIdentifier, request: &LanguageIdentifier) -> b
     *range != FALLBACK_LOCALE && range.matches(request, true, false)
 }
 
-#[test]
-fn shipped_locales_do_not_range_match_each_other() {
-    let locales: Vec<LanguageIdentifier> = available_locales()
+/// Return every ordered pair whose range tag could be negotiated for its peer.
+///
+/// This is the whole guard: both orders of every pair, with the `en-GB`
+/// fallback exempt. The caller only decides what to do with the conflicts, so
+/// a defective catalogue and the shipped one run the same scan.
+fn range_conflicts(locales: &[LanguageIdentifier]) -> Vec<(String, String)> {
+    locales
         .iter()
+        .enumerate()
+        .flat_map(|(index, left)| {
+            locales
+                .iter()
+                .skip(index + 1)
+                .map(move |right| (left, right))
+        })
+        .flat_map(|(left, right)| [(left, right), (right, left)])
+        .filter(|&(range, request)| range_conflict(range, request))
+        .map(|(range, request)| (range.to_string(), request.to_string()))
+        .collect()
+}
+
+/// Parse tag strings into locale identifiers.
+fn parse_tag<'a>(tags: impl IntoIterator<Item = &'a str>) -> Vec<LanguageIdentifier> {
+    tags.into_iter()
         .map(|tag| {
             tag.parse()
-                .unwrap_or_else(|error| panic!("shipped tag `{tag}` should parse: {error}"))
+                .unwrap_or_else(|error| panic!("tag `{tag}` should parse: {error}"))
         })
-        .collect();
-
-    for (index, left) in locales.iter().enumerate() {
-        for right in locales.iter().skip(index + 1) {
-            assert!(
-                !range_conflict(left, right),
-                "`{left}` range-matches `{right}`; locale negotiation could select the wrong \
-                 catalogue"
-            );
-            assert!(
-                !range_conflict(right, left),
-                "`{right}` range-matches `{left}`; locale negotiation could select the wrong \
-                 catalogue"
-            );
-        }
-    }
+        .collect()
 }
 
 #[test]
-fn range_guard_checks_both_orders() {
-    let en_us: LanguageIdentifier = "en-US"
-        .parse()
-        .expect("`en-US` should parse as a locale tag");
-    let en_latn_us: LanguageIdentifier = "en-Latn-US"
-        .parse()
-        .expect("`en-Latn-US` should parse as a locale tag");
+fn shipped_locales_do_not_range_match_each_other() {
+    let locales = parse_tag(available_locales().iter().map(String::as_str));
+    let conflicts = range_conflicts(&locales);
 
     assert!(
-        !range_conflict(&en_latn_us, &en_us),
-        "`en-Latn-US` must not range-match `en-US`"
+        conflicts.is_empty(),
+        "locale negotiation could select the wrong catalogue for {conflicts:?}"
     );
+}
+
+#[test]
+fn range_guard_reports_a_reverse_order_conflict() {
+    // `en-US` range-matches `en-Latn-US` but not the reverse. A guard that
+    // checked only one direction would miss the pair, so this exercises the
+    // whole scan rather than the single-pair predicate.
+    let locales = parse_tag(["en-GB", "en-US", "en-Latn-US"]);
+    let conflicts = range_conflicts(&locales);
+
+    assert_eq!(
+        conflicts,
+        vec![(String::from("en-US"), String::from("en-Latn-US"))],
+        "the scan must catch the `en-US` range over `en-Latn-US`"
+    );
+
+    let clean = parse_tag(["en-GB", "en-US", "cy"]);
     assert!(
-        range_conflict(&en_us, &en_latn_us),
-        "`en-US` range-matches `en-Latn-US`; a one-direction guard would miss this conflict"
+        range_conflicts(&clean).is_empty(),
+        "non-overlapping tags must produce no conflict"
     );
 }
 

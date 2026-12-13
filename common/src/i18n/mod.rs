@@ -100,4 +100,6 @@ mod fixture_tests;
 #[cfg(test)]
 mod formatting_tests;
 #[cfg(test)]
+mod safe_helper_tests;
+#[cfg(test)]
 mod tests;

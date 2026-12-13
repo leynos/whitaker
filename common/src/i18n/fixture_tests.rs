@@ -8,17 +8,13 @@ use std::borrow::Cow;
 
 use super::{
     Arguments,
-    DiagnosticMessageSet,
     FluentValue,
     I18nError,
     Localizer,
-    MessageKey,
-    MessageResolution,
     lookup::LookupTarget,
     normalize_fluent_output,
     registry::BundleRegistry,
-    safe_resolve_message_set,
-    testing::{RecordingEmitter, render_without_fallback},
+    testing::render_without_fallback,
 };
 
 /// Leak an in-memory registry so a test localizer can borrow it.
@@ -243,124 +239,5 @@ fn render_without_fallback_does_not_use_english() {
     assert!(
         matches!(error, I18nError::MissingMessage { .. }),
         "the helper must not fall back to en-GB, found {error:?}"
-    );
-}
-
-const CY_ALL_BROKEN: &str = concat!(
-    "probe = Welsh { $callsite }\n",
-    "    .note = Welsh note { $callsite }\n",
-    "    .help = Welsh help { $callsite }",
-);
-const EN_ALL_CLEAN: &str = concat!(
-    "probe = English { $callsite_count }\n",
-    "    .note = English note { $callsite_count }\n",
-    "    .help = English help { $callsite_count }",
-);
-
-#[test]
-fn safe_message_set_reports_one_masked_failure() {
-    let localizer = fixture_localizer("cy", &[("cy", CY_ALL_BROKEN), ("en-GB", EN_ALL_CLEAN)]);
-    let args = callsite_arguments();
-    let emitter = RecordingEmitter::default();
-    let fallback = DiagnosticMessageSet::new(
-        String::from("Fallback primary"),
-        String::from("Fallback note"),
-        String::from("Fallback help"),
-    );
-
-    let messages = safe_resolve_message_set(
-        &localizer,
-        MessageResolution {
-            lint_name: "probe-lint",
-            key: MessageKey::new("probe"),
-            args: &args,
-        },
-        |message| emitter.record(message),
-        || fallback.clone(),
-    );
-
-    assert_eq!(
-        messages.primary(),
-        "English 3",
-        "the fallback locale should supply the primary message"
-    );
-    assert_eq!(
-        messages.note(),
-        "English note 3",
-        "the fallback locale should supply the note"
-    );
-    assert_eq!(
-        messages.help(),
-        "English help 3",
-        "the fallback locale should supply the help"
-    );
-
-    let reports = emitter.recorded_messages();
-    assert_eq!(
-        reports.len(),
-        1,
-        "the masked failure should be reported once"
-    );
-    let report = reports
-        .first()
-        .expect("the masked failure should be reported");
-    assert!(
-        report.contains("probe-lint"),
-        "the report should name the lint: {report}"
-    );
-    assert!(
-        report.contains("`cy`"),
-        "the report should name the failed locale: {report}"
-    );
-    assert!(
-        report.contains("Unknown variable: $callsite"),
-        "the report should name the failed variable: {report}"
-    );
-}
-
-#[test]
-fn safe_message_set_reports_masked_failure_beside_terminal_error() {
-    let localizer = fixture_localizer("cy", &[("cy", CY_BROKEN), ("en-GB", EN_CLEAN)]);
-    let args = callsite_arguments();
-    let emitter = RecordingEmitter::default();
-    let fallback = DiagnosticMessageSet::new(
-        String::from("Fallback primary"),
-        String::from("Fallback note"),
-        String::from("Fallback help"),
-    );
-
-    let messages = safe_resolve_message_set(
-        &localizer,
-        MessageResolution {
-            lint_name: "probe-lint",
-            key: MessageKey::new("probe"),
-            args: &args,
-        },
-        |message| emitter.record(message),
-        || fallback.clone(),
-    );
-
-    assert_eq!(
-        messages.primary(),
-        "Fallback primary",
-        "the missing note should select the caller's fallback"
-    );
-
-    let reports = emitter.recorded_messages();
-    assert_eq!(
-        reports.len(),
-        1,
-        "the terminal error and the masked failure share one report"
-    );
-    let report = reports
-        .first()
-        .expect("the failed resolution should be reported");
-    assert!(
-        report.contains("missing for locale"),
-        "the report should retain the terminal error: {report}"
-    );
-    assert!(
-        report.contains("Unknown variable: $callsite"),
-        "the report should retain the earlier masked failure: {report}"
     );
 }
