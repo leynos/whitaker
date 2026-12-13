@@ -99,9 +99,9 @@ the parity suite's independent reference loader.
   required regression, parity, and packaging suites force several new module
   files. It rose again to 2,100 when the assessment required every production
   lint driver to route reports to a rustc-warning adapter: that one seam
-  touches the twelve catalogue-backed drivers, each with a tested
-  `report_bug` closure, and cannot
-  be reduced without abandoning the observability the issue asks for.
+  touches the twelve catalogue-backed drivers, each with a tested `report_bug`
+  closure, and cannot be reduced without abandoning the observability the issue
+  asks for.
 
 ## Risks
 
