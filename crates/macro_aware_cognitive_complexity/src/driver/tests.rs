@@ -1,9 +1,17 @@
 //! Unit tests for the driver's compiler-free message and anchor paths.
 
 use rstest::rstest;
-use whitaker_common::{Localizer, i18n::DiagnosticMessageSet};
+use whitaker_common::{
+    Localizer,
+    i18n::{DiagnosticMessageSet, noop_reporter},
+};
 
-use super::{LINT_NAME, MESSAGE_KEY, anchor, diagnostic};
+use super::{
+    LINT_NAME,
+    MESSAGE_KEY,
+    anchor,
+    diagnostic::{self, MessageInput},
+};
 
 /// Verify the message key is the lint name used by the Fluent bundle.
 #[test]
@@ -100,7 +108,7 @@ fn unknown_locale_falls_back_to_english() {
         "an unsupported locale must resolve to the fallback"
     );
 
-    let fallback = diagnostic::render(&fallback_localizer, "sample", 3, 2);
+    let fallback = render_sample(&fallback_localizer);
     let english = rendered("en-GB");
 
     assert_eq!(
@@ -121,6 +129,17 @@ fn unknown_locale_falls_back_to_english() {
 }
 
 /// Render the sample diagnostic in one locale.
-fn rendered(locale: &str) -> DiagnosticMessageSet {
-    diagnostic::render(&Localizer::new(Some(locale)), "sample", 3, 2)
+fn rendered(locale: &str) -> DiagnosticMessageSet { render_sample(&Localizer::new(Some(locale))) }
+
+/// Render the sample diagnostic through the supplied localizer.
+fn render_sample(localizer: &Localizer) -> DiagnosticMessageSet {
+    diagnostic::render(
+        localizer,
+        MessageInput {
+            subject: "sample",
+            score: 3,
+            limit: 2,
+        },
+        noop_reporter,
+    )
 }

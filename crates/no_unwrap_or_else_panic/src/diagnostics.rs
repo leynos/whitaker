@@ -11,9 +11,9 @@ use whitaker_common::i18n::{
     Localizer,
     MessageKey,
     MessageResolution,
-    noop_reporter,
     safe_resolve_message_set,
 };
+use whitaker_lint_core::report_internal_warning;
 
 use crate::{LINT_NAME, NO_UNWRAP_OR_ELSE_PANIC};
 
@@ -48,9 +48,12 @@ pub(crate) fn emit_diagnostic(
         args: &args,
     };
 
-    let messages = safe_resolve_message_set(localizer, resolution, noop_reporter, || {
-        fallback_messages(&receiver_label)
-    });
+    let messages = safe_resolve_message_set(
+        localizer,
+        resolution,
+        |message| report_internal_warning(cx, &message),
+        || fallback_messages(&receiver_label),
+    );
 
     cx.emit_span_lint(
         NO_UNWRAP_OR_ELSE_PANIC,

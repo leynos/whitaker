@@ -15,11 +15,11 @@ use whitaker_common::i18n::{
     Localizer,
     MessageKey,
     MessageResolution,
-    noop_reporter,
     safe_resolve_message_set,
 };
 #[cfg(test)]
 use whitaker_common::i18n::{BundleLookup, I18nError, resolve_message_set};
+use whitaker_lint_core::report_internal_warning;
 
 use crate::{NO_EXPECT_OUTSIDE_TESTS, context::ContextSummary};
 
@@ -167,10 +167,12 @@ pub(crate) fn emit_diagnostic(
         key: MESSAGE_KEY,
         args: &args,
     };
-    let messages =
-        safe_resolve_message_set(context.localizer, resolution, noop_reporter, move || {
-            fallback_messages(&fallback_receiver, &fallback_context, category)
-        });
+    let messages = safe_resolve_message_set(
+        context.localizer,
+        resolution,
+        |message| report_internal_warning(cx, &message),
+        move || fallback_messages(&fallback_receiver, &fallback_context, category),
+    );
 
     let primary = messages.primary().to_owned();
     let note = messages.note().to_owned();

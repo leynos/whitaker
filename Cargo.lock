@@ -3887,6 +3887,7 @@ version = "0.3.0"
 dependencies = [
  "camino",
  "cap-std",
+ "fluent-bundle",
  "fluent-langneg",
  "fluent-syntax",
  "fluent-templates",

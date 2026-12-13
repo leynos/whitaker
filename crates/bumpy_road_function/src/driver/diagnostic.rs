@@ -14,10 +14,10 @@ use whitaker_common::{
     Localizer,
     MessageResolution,
     i18n::{AttrKey, DiagnosticMessageSet},
-    noop_reporter,
     safe_resolve_label,
     safe_resolve_message_set,
 };
+use whitaker_lint_core::report_internal_warning;
 
 use super::{
     BUMPY_ROAD_FUNCTION,
@@ -53,12 +53,30 @@ pub(super) fn emit_diagnostic(
         key: MESSAGE_KEY,
         args: &args,
     };
-    let messages = safe_resolve_message_set(localizer, resolution, noop_reporter, || {
-        fallback_messages(input.name, input.bumps.len(), input.settings.threshold)
-    });
+    let messages = safe_resolve_message_set(
+        localizer,
+        resolution,
+        |message| report_internal_warning(cx, &message),
+        || fallback_messages(input.name, input.bumps.len(), input.settings.threshold),
+    );
 
     let highlighted = top_two_bumps(input.bumps);
     let bump_spans = build_bump_spans(cx, input.body_span, &input.function_lines, &highlighted);
+    let bump_labels = highlighted
+        .iter()
+        .enumerate()
+        .filter_map(|(ordinal, interval)| {
+            let span = bump_spans.get(ordinal).copied().flatten()?;
+            let label = resolve_bump_label(
+                localizer,
+                diagnostic_integer_argument(ordinal.saturating_add(1)),
+                diagnostic_integer_argument(interval.len()),
+                |message| report_internal_warning(cx, &message),
+            );
+
+            Some((span, label))
+        })
+        .collect::<Vec<_>>();
 
     cx.emit_span_lint(
         BUMPY_ROAD_FUNCTION,
@@ -67,15 +85,7 @@ pub(super) fn emit_diagnostic(
             lint.primary_message(messages.primary().to_owned());
             lint.span_note(input.primary_span, messages.note().to_owned());
 
-            for (ordinal, interval) in highlighted.iter().enumerate() {
-                let Some(span) = bump_spans.get(ordinal).copied().flatten() else {
-                    continue;
-                };
-                let label = resolve_bump_label(
-                    localizer,
-                    diagnostic_integer_argument(ordinal.saturating_add(1)),
-                    diagnostic_integer_argument(interval.len()),
-                );
+            for (span, label) in bump_labels {
                 lint.span_label(span, label);
             }
 
@@ -183,7 +193,12 @@ impl LineSpanMapper {
     }
 }
 
-fn resolve_bump_label(localizer: &Localizer, index: i64, lines: i64) -> String {
+fn resolve_bump_label(
+    localizer: &Localizer,
+    index: i64,
+    lines: i64,
+    report_bug: impl FnOnce(String),
+) -> String {
     let mut args: Arguments<'_> = Arguments::default();
     args.insert(Cow::Borrowed("index"), FluentValue::from(index));
     args.insert(Cow::Borrowed("lines"), FluentValue::from(lines));
@@ -199,7 +214,7 @@ fn resolve_bump_label(localizer: &Localizer, index: i64, lines: i64) -> String {
             message: resolution,
             attribute: AttrKey::new("label"),
         },
-        noop_reporter,
+        report_bug,
         || format!("Complexity bump {index} spans {lines} lines."),
     )
 }

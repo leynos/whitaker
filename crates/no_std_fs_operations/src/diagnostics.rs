@@ -11,11 +11,11 @@ use whitaker_common::i18n::{
     Localizer,
     MessageKey,
     MessageResolution,
-    noop_reporter,
     safe_resolve_message_set,
 };
 #[cfg(test)]
 use whitaker_common::i18n::{BundleLookup, I18nError, resolve_message_set};
+use whitaker_lint_core::report_internal_warning;
 
 use crate::{
     NO_STD_FS_OPERATIONS,
@@ -31,7 +31,9 @@ pub(crate) fn emit_diagnostic(
     usage: &StdFsUsage,
     localizer: &Localizer,
 ) {
-    let messages = resolve_messages(localizer, usage.operation(), noop_reporter);
+    let messages = resolve_messages(localizer, usage.operation(), |message| {
+        report_internal_warning(cx, &message);
+    });
 
     cx.emit_span_lint(
         NO_STD_FS_OPERATIONS,
@@ -191,8 +193,12 @@ fn emit_config_warning(cx: &LateContext<'_>, warning: &ConfigWarning<'_>, locali
         key: warning.payload.message_key(),
         args: &args,
     };
-    let messages =
-        safe_resolve_message_set(localizer, resolution, noop_reporter, || warning.fallback());
+    let messages = safe_resolve_message_set(
+        localizer,
+        resolution,
+        |message| report_internal_warning(cx, &message),
+        || warning.fallback(),
+    );
     emit_warning(cx, &messages);
 }
 
@@ -248,8 +254,8 @@ const DISCARDED_SECTION_MESSAGE_KEY: MessageKey<'static> =
 /// Resolve the diagnostic messages for `operation`, as the lint emits them.
 ///
 /// A lookup failure is passed to `report_bug` and replaced by the built-in
-/// English messages. Production passes `noop_reporter`; tests pass a recorder
-/// so a locale that silently falls back is caught.
+/// English messages. Production reports through a rustc warning; tests pass a
+/// recorder so a locale that silently falls back is caught.
 pub(crate) fn resolve_messages(
     localizer: &Localizer,
     operation: &str,

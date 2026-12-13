@@ -14,9 +14,9 @@ use whitaker_common::{
     Localizer,
     MessageResolution,
     i18n::{DiagnosticMessageSet, FluentValue},
-    noop_reporter,
     safe_resolve_message_set,
 };
+use whitaker_lint_core::report_internal_warning;
 
 use super::{LINT_NAME, MACRO_AWARE_COGNITIVE_COMPLEXITY, MESSAGE_KEY};
 
@@ -32,13 +32,28 @@ pub(super) struct Report<'a> {
     pub(super) limit: u64,
 }
 
+/// The localized fields one message set is rendered from.
+#[derive(Clone, Copy)]
+pub(super) struct MessageInput<'a> {
+    /// The identifier text or closure placeholder named by the message.
+    pub(super) subject: &'a str,
+    /// The reported complexity total.
+    pub(super) score: u64,
+    /// The configured limit that the total exceeded.
+    pub(super) limit: u64,
+}
+
 /// Resolve the primary, note, and help text for one diagnostic.
 pub(super) fn render(
     localizer: &Localizer,
-    subject: &str,
-    score: u64,
-    limit: u64,
+    input: MessageInput<'_>,
+    report_bug: impl FnOnce(String),
 ) -> DiagnosticMessageSet {
+    let MessageInput {
+        subject,
+        score,
+        limit,
+    } = input;
     let args = diagnostic_arguments(subject, score, limit);
     let resolution = MessageResolution {
         lint_name: LINT_NAME,
@@ -46,7 +61,7 @@ pub(super) fn render(
         args: &args,
     };
 
-    safe_resolve_message_set(localizer, resolution, noop_reporter, || {
+    safe_resolve_message_set(localizer, resolution, report_bug, || {
         fallback_messages(subject, score, limit)
     })
 }
@@ -54,7 +69,15 @@ pub(super) fn render(
 /// Emit one complexity diagnostic for `report`.
 pub(super) fn emit(cx: &LateContext<'_>, report: &Report<'_>, localizer: &Localizer) {
     let anchor = report.span;
-    let messages = render(localizer, report.subject, report.score, report.limit);
+    let messages = render(
+        localizer,
+        MessageInput {
+            subject: report.subject,
+            score: report.score,
+            limit: report.limit,
+        },
+        |message| report_internal_warning(cx, &message),
+    );
     let primary = messages.primary().to_owned();
     let note = messages.note().to_owned();
     let help = messages.help().to_owned();

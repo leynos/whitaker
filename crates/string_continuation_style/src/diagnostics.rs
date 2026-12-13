@@ -10,11 +10,10 @@ use whitaker_common::i18n::{
     MessageKey,
     MessageResolution,
     get_localizer_for_lint,
-    noop_reporter,
     safe_resolve_label,
     safe_resolve_message_set,
 };
-use whitaker_lint_core::SharedConfig;
+use whitaker_lint_core::{SharedConfig, report_internal_warning};
 
 use crate::{
     config::{ApplicabilityMode, LINT_NAME},
@@ -42,14 +41,27 @@ pub(crate) fn emit_rewrite(
         key: MESSAGE_KEY,
         args: &arguments,
     };
-    let messages =
-        safe_resolve_message_set(localizer, resolution, noop_reporter, fallback_messages);
+    let messages = safe_resolve_message_set(
+        localizer,
+        resolution,
+        |message| report_internal_warning(cx, &message),
+        fallback_messages,
+    );
     let labels = rewrite
         .join_spans
         .into_iter()
-        .map(|span| (span, resolve_join_label(localizer, resolution)))
+        .map(|span| {
+            (
+                span,
+                resolve_join_label(localizer, resolution, |message| {
+                    report_internal_warning(cx, &message);
+                }),
+            )
+        })
         .collect::<Vec<_>>();
-    let suggestion = resolve_suggestion(localizer, resolution);
+    let suggestion = resolve_suggestion(localizer, resolution, |message| {
+        report_internal_warning(cx, &message);
+    });
     let applicability = applicability(applicability_mode);
 
     cx.emit_span_lint(
@@ -85,27 +97,35 @@ const fn applicability(mode: ApplicabilityMode) -> Applicability {
 }
 
 /// Resolves the localized label attached to each joined fragment.
-fn resolve_join_label(localizer: &Localizer, message: MessageResolution<'_>) -> String {
+fn resolve_join_label(
+    localizer: &Localizer,
+    message: MessageResolution<'_>,
+    report_bug: impl FnOnce(String),
+) -> String {
     safe_resolve_label(
         localizer,
         LabelResolution {
             message,
             attribute: AttrKey::new("label"),
         },
-        noop_reporter,
+        report_bug,
         || String::from("source-line join"),
     )
 }
 
 /// Resolves the localized text shown beside the suggested replacement.
-fn resolve_suggestion(localizer: &Localizer, message: MessageResolution<'_>) -> String {
+fn resolve_suggestion(
+    localizer: &Localizer,
+    message: MessageResolution<'_>,
+    report_bug: impl FnOnce(String),
+) -> String {
     safe_resolve_label(
         localizer,
         LabelResolution {
             message,
             attribute: AttrKey::new("suggestion"),
         },
-        noop_reporter,
+        report_bug,
         || String::from("replace with a `concat!()` expression"),
     )
 }

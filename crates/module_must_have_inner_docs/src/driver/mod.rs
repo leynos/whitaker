@@ -20,10 +20,9 @@ use whitaker_common::i18n::{
     MessageKey,
     MessageResolution,
     get_localizer_for_lint,
-    noop_reporter,
     safe_resolve_message_set,
 };
-use whitaker_lint_core::{SharedConfig, module_header_span};
+use whitaker_lint_core::{SharedConfig, module_header_span, report_internal_warning};
 
 mod hir_attrs;
 
@@ -180,9 +179,12 @@ fn emit_diagnostic(cx: &LateContext<'_>, context: &ModuleDiagnosticContext, loca
         key: MESSAGE_KEY,
         args: &args,
     };
-    let messages = safe_resolve_message_set(localizer, resolution, noop_reporter, || {
-        fallback_messages(module_name)
-    });
+    let messages = safe_resolve_message_set(
+        localizer,
+        resolution,
+        |message| report_internal_warning(cx, &message),
+        || fallback_messages(module_name),
+    );
 
     cx.emit_span_lint(
         MODULE_MUST_HAVE_INNER_DOCS,
