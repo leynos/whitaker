@@ -217,7 +217,7 @@ pub fn safe_resolve_message_set(
 ) -> DiagnosticMessageSet {
     let lookup = ObservedLookup::new(localizer);
     let outcome = resolve_message_set(&lookup, resolution.key, resolution.args);
-    let failures = lookup.into_failures();
+    let failures = lookup.into_masked_report();
 
     match outcome {
         Ok(messages) => {
@@ -302,7 +302,7 @@ pub fn safe_resolve_label(
     let lookup_key = format!("{}.{}", message.key, attribute);
     let lookup = ObservedLookup::new(localizer);
     let outcome = BundleLookup::attribute(&lookup, message.key, attribute, message.args);
-    let failures = lookup.into_failures();
+    let failures = lookup.into_masked_report();
 
     match outcome {
         Ok(label) => {

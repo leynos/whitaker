@@ -39,6 +39,10 @@ impl ReportedFailure {
 }
 
 /// Lookup adapter that records formatting failures while resolving.
+///
+/// Only *formatting* failures reach the observer; an absent key never does. A
+/// masked failure therefore means a catalogue entry exists but cannot format,
+/// which is exactly the case the warning and report exist for.
 pub(crate) struct ObservedLookup<'a> {
     localizer: &'a Localizer,
     failures: RefCell<Vec<ReportedFailure>>,
@@ -54,9 +58,12 @@ impl<'a> ObservedLookup<'a> {
     }
 
     /// Consume the adapter, yielding the failures it recorded.
-    pub(crate) fn into_failures(self) -> Vec<ReportedFailure> { self.failures.into_inner() }
+    ///
+    /// Each failure was already logged as it was observed, so this only hands
+    /// the reports to the caller.
+    pub(crate) fn into_masked_report(self) -> Vec<ReportedFailure> { self.failures.into_inner() }
 
-    /// Log and record one observer event.
+    /// Record one observer event and log it immediately.
     ///
     /// The safe helpers replace the localizer's default logging observer with
     /// this collector, so the warning must be emitted here as well; otherwise

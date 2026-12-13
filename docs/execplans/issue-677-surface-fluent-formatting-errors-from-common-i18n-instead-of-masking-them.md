@@ -357,7 +357,7 @@ Hosted checks passed on the pre-remediation head `41f90b97`: `linux-full`,
 On the current head, `windows-compat` fails during its `Setup Rust` step
 because the shared-actions `cargo-binstall` installer cannot run `unzip` on the
 Windows runner; the same step fails on `main` at `339e3136`, so the failure is
-a prerequisite defect rather than a localisation regression. The CodeRabbit
+a prerequisite defect rather than a localization regression. The CodeRabbit
 agent review reported one valid finding, which was fixed and confirmed by a
 second review with zero findings.
 
