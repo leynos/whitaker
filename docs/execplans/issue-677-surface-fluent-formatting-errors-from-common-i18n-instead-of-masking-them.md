@@ -99,7 +99,8 @@ the parity suite's independent reference loader.
   required regression, parity, and packaging suites force several new module
   files. It rose again to 2,100 when the assessment required every production
   lint driver to route reports to a rustc-warning adapter: that one seam
-  touches twelve drivers, each with a tested `report_bug` closure, and cannot
+  touches the twelve catalogue-backed drivers, each with a tested
+  `report_bug` closure, and cannot
   be reduced without abandoning the observability the issue asks for.
 
 ## Risks
@@ -265,8 +266,17 @@ each new gate fail for the intended reason.
 - 2026-12-13: The assessment reviews found that the safe helpers replaced the
   logging observer with a collector, so a production caller passing
   `noop_reporter` saw no signal at all. The collector now logs each failure,
-  and every lint driver passes `whitaker_lint_core::report_internal_warning` so
-  the report becomes a rustc warning, the only path ADR 0015 leaves observable.
+  and every catalogue-backed lint driver passes
+  `whitaker_lint_core::report_internal_warning` so the report becomes a rustc
+  warning, the only path ADR 0015 leaves observable.
+- 2026-12-13: `missing_docs_in_test_functions` is the one exception. It ships
+  no Fluent catalogue: its wording is a hard-coded English fallback, so every
+  lookup is an expected `MissingMessage`, and routing that to a warning turned
+  each diagnostic into a spurious `Localization error`. It keeps
+  `noop_reporter`. The shared collector still logs a masked *formatting*
+  failure, so a real regression in a future catalogue would surface; if that
+  lint gains a catalogue, its reporter must switch to `report_internal_warning`
+  because `log` is inert in the Dylint cdylib.
 - 2026-12-13: `unic_langid`'s `matches` is directional. `en-US` range-matches
   `en-Latn-US` but not the reverse, so the original one-direction guard could
   miss a conflict that the replaced loader's negotiation would have acted on.

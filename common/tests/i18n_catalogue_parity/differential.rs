@@ -210,6 +210,16 @@ fn range_guard_reports_a_reverse_order_conflict() {
         "the scan must catch the `en-US` range over `en-Latn-US`"
     );
 
+    // The reverse input order must report the same conflict. A scan that only
+    // tested each pair in its input order would pass the case above but miss
+    // this one, which is exactly the defect this test guards against.
+    let reversed = parse_tag(["en-Latn-US", "en-US", "en-GB"]);
+    assert_eq!(
+        range_conflicts(&reversed),
+        vec![(String::from("en-US"), String::from("en-Latn-US"))],
+        "the conflict must be found regardless of input order"
+    );
+
     let clean = parse_tag(["en-GB", "en-US", "cy"]);
     assert!(
         range_conflicts(&clean).is_empty(),
