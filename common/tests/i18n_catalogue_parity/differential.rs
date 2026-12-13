@@ -131,17 +131,17 @@ fn differential_gate_reports_a_disagreement() {
         "the gate should describe the disagreement: {findings:?}"
     );
 
-    let same = |_: Lookup<'_>, _: SampleInput| Ok(String::from("same"));
-    assert!(
-        differential_disagreement(lookup, &same, &same).is_empty(),
-        "identical renderings must produce no finding"
-    );
-
+    // The comparison is raw, so a difference in isolation marks fails too.
     let isolated = |_: Lookup<'_>, _: SampleInput| Ok(String::from("\u{2068}x\u{2069}"));
     let bare = |_: Lookup<'_>, _: SampleInput| Ok(String::from("x"));
     assert!(
         !differential_disagreement(lookup, &isolated, &bare).is_empty(),
         "a difference in isolation marks must not be normalized away"
+    );
+    let same = |_: Lookup<'_>, _: SampleInput| Ok(String::from("same"));
+    assert!(
+        differential_disagreement(lookup, &same, &same).is_empty(),
+        "identical renderings must produce no finding"
     );
 }
 

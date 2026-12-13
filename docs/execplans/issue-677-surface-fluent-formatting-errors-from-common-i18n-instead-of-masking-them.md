@@ -97,11 +97,9 @@ the parity suite's independent reference loader.
   configuration, and documentation, excluding this ExecPlan. The estimate rose
   from 1,200 to 1,800 when the survey showed that the 400-line file cap and the
   required regression, parity, and packaging suites force several new module
-  files. It rose again to 2,100 when the assessment required every production
-  lint driver to route reports to a rustc-warning adapter: that one seam
-  touches the twelve catalogue-backed drivers, each with a tested `report_bug`
-  closure, and cannot be reduced without abandoning the observability the issue
-  asks for.
+  files. It rose to 2,100 when the assessment required every production lint
+  driver to route reports to a rustc-warning adapter, a seam touching twelve
+  drivers that cannot shrink without abandoning the issue's observability.
 
 ## Risks
 
@@ -303,9 +301,8 @@ each new gate fail for the intended reason.
   necessary; the growth is test and module scaffolding, not scope creep.
 - 2026-12-13: Revise the size tolerance to 2,100 net lines. The assessment
   required a production reporting seam (`report_internal_warning`) wired
-  through every lint driver, which the plan's own observability requirement
-  implies; the 291-line increase over 1,800 is that wiring and its tests, not
-  new scope.
+  through every lint driver; that wiring and its tests, not new scope, are the
+  increase over 1,800.
 
 ## Verification plan
 
