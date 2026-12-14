@@ -1,14 +1,11 @@
 //! Choosing the toolchain an installer release builds with.
 
-use std::io::Write;
-
 use camino::Utf8Path;
 
 use crate::{
     cli::InstallArgs,
     clippy_snapshot::embedded_manifest,
-    error::Result,
-    output::write_stderr_line,
+    error::{InstallerError, Result},
     toolchain::Toolchain,
 };
 
@@ -32,46 +29,62 @@ pub(super) fn resolve_toolchain(
     Ok(Toolchain::with_override(workspace_root, channel))
 }
 
-/// Describe a clone that has moved to a newer toolchain than this installer.
+/// Find the channel a clone pins when it differs from the installer's own.
 ///
 /// With neither `--toolchain` nor `--suite-version`, the sources are the
 /// default-branch tip while the compiler is this installer's own generation.
-/// Once the tip moves its pin on, a source build with the older compiler can
-/// fail deep inside the build. The warning names the mismatch and both ways
-/// out before that happens. Returns `None` when the clone names no channel or
+/// Once the tip moves its pin on, a source build with the older compiler fails
+/// deep inside the build. Returns `Ok(None)` when the clone names no channel or
 /// names the same one.
-pub(super) fn generation_skew_warning(
+///
+/// # Errors
+///
+/// Returns the detection error when the clone's `rust-toolchain.toml` exists
+/// but cannot be read or parsed: the installer cannot tell whether the sources
+/// match, and says so rather than building blind.
+pub(super) fn clone_pin_differing_from(
     workspace_root: &Utf8Path,
     installer_channel: &str,
-) -> Option<String> {
-    let clone = Toolchain::detect(workspace_root).ok()?;
-    (clone.channel() != installer_channel).then(|| {
-        format!(
-            "Warning: the Whitaker clone pins {clone_channel}, but this installer builds with \
-             {installer_channel}. A source build of the default-branch tip may fail. Pass \
-             --suite-version with a release matching this installer, or install a newer \
-             whitaker-installer.",
-            clone_channel = clone.channel(),
-        )
-    })
+) -> Result<Option<String>> {
+    match Toolchain::detect(workspace_root) {
+        Ok(clone) if clone.channel() != installer_channel => Ok(Some(clone.channel().to_owned())),
+        Ok(_) | Err(InstallerError::ToolchainFileNotFound { .. }) => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
-/// Warn before a default-branch source build whose sources outrun the compiler.
+/// Refuse a default-branch source build whose sources outrun the compiler.
 ///
-/// Only a build with neither `--toolchain` nor `--suite-version` follows the
-/// default-branch tip, so only that build can meet a newer pin than its own.
-pub(super) fn warn_on_generation_skew(
+/// Prebuilt installation is tried first and is unaffected: the release serves
+/// the generation each installer asks for. Only a source build has to compile
+/// the clone, and only one with neither `--toolchain` nor `--suite-version`
+/// follows the default-branch tip with the installer's own toolchain. That
+/// build stops here with the mismatch named, instead of failing in the
+/// compiler after minutes of work.
+///
+/// # Errors
+///
+/// Returns [`InstallerError::ToolchainDetection`] when the clone pins
+/// another channel, or the detection error when its pin cannot be read.
+pub(super) fn refuse_skewed_source_build(
     args: &InstallArgs,
     workspace_root: &Utf8Path,
     toolchain: &Toolchain,
-    stderr: &mut dyn Write,
-) {
+) -> Result<()> {
     if !follows_the_tip(args) {
-        return;
+        return Ok(());
     }
-    if let Some(warning) = generation_skew_warning(workspace_root, toolchain.channel()) {
-        write_stderr_line(stderr, warning);
-    }
+    clone_pin_differing_from(workspace_root, toolchain.channel())?.map_or(Ok(()), |clone| {
+        Err(InstallerError::ToolchainDetection {
+            reason: format!(
+                "the Whitaker clone pins {clone}, but this installer builds with {installer}; \
+                 pass --suite-version with a release that matches this installer, pass \
+                 --toolchain {clone} to build with the clone's toolchain, or install a newer \
+                 whitaker-installer",
+                installer = toolchain.channel(),
+            ),
+        })
+    })
 }
 
 /// Whether the build takes the default-branch tip with the installer's own

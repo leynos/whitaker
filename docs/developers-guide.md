@@ -3551,6 +3551,16 @@ toolchain bump must update the channel written here as part of the runbook
 
 ### Rust toolchain bump runbook
 
+Before step 1, check the caller-repin precondition. An installer built before
+the installer release defines its generation (installers up to 0.3.0) requests
+the legacy `manifest-<target>.json` and takes its toolchain from the clone of
+the default branch, so the publish that follows the move would hand every such
+caller the new generation and break it (whitaker #555 did exactly that). The
+move may merge only once an installer release that embeds its own toolchain is
+published and every pinned caller of `install-whitaker` has repinned to it. The
+rolling release keeps the previous generation, so repinned callers continue
+with prebuilt libraries while the move rolls out.
+
 1. Change `rust-toolchain.toml` to the target pinned nightly channel.
 2. Install or refresh the required components:
 

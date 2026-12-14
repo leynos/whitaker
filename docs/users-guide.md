@@ -220,9 +220,13 @@ to and including 0.3.0 request the legacy `manifest-<target>.json` instead and
 take their toolchain from the clone, so they follow the repository's pin.
 
 A source build of the default-branch tip uses the installer's own toolchain. If
-the clone has since moved to a newer pin, the installer prints a warning naming
-both channels before it builds. Pass `--suite-version` with a release that
-matches the installer, or install a newer `whitaker-installer`.
+the clone has since moved to a newer pin, the installer stops before it builds
+and names both channels, because the newer sources need the newer compiler. The
+prebuilt install, which is tried first, is unaffected. Pass `--suite-version`
+with a release that matches the installer, pass `--toolchain` to build with the
+clone's channel, or install a newer `whitaker-installer`. An installer that
+cannot read the clone's `rust-toolchain.toml` reports that error instead of
+guessing.
 
 ### The installed Dylint bootstrap
 
@@ -595,10 +599,12 @@ reproducibility, and that is the whole of the trade: a pinned lane is slower on
 a cold cache and does not change what it produces.
 
 The prebuilt path would not help a pin even if artefacts existed for every tag.
-A lint library must be built with the exact toolchain that will load it, and
-artefacts are named for the toolchain they were built with, so a pin held
-against a newer `rust-toolchain.toml` misses and builds from source anyway. The
-guarantee a pin buys is reproducibility, not speed.
+A lint library must be built with the exact toolchain that will load it, and a
+pinned suite is compiled with the installer's own toolchain (or the one named by
+`--toolchain`), not the toolchain in the pinned checkout's
+`rust-toolchain.toml`. Pin a reference whose sources build with that toolchain:
+the release that matches the installer. The guarantee a pin buys is
+reproducibility, not speed.
 
 With `--no-update`, an already-local `--suite-version` reference resolves
 without network access. A later unpinned update reattaches a detached managed

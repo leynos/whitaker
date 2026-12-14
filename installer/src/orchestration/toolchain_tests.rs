@@ -3,8 +3,14 @@
 use camino::Utf8Path;
 use cap_std::{ambient_authority, fs::Dir};
 
-use super::channel::{generation_skew_warning, resolve_toolchain};
-use crate::clippy_snapshot::embedded_manifest;
+use super::channel::{clone_pin_differing_from, refuse_skewed_source_build, resolve_toolchain};
+use crate::{
+    artefact::suite_ref::SuiteRef,
+    cli::InstallArgs,
+    clippy_snapshot::embedded_manifest,
+    error::InstallerError,
+    toolchain::Toolchain,
+};
 
 /// Create a temporary clone directory that pins `channel`, when given one.
 fn clone_pinning(pinned: Option<&str>) -> tempfile::TempDir {
@@ -74,33 +80,112 @@ fn explicit_override_wins() {
     );
 }
 
-/// Warn when the clone pins a newer channel than the installer builds with.
+/// Name the clone's channel when it differs from the installer's.
 #[test]
-fn a_clone_on_another_generation_draws_a_warning() {
+fn a_clone_on_another_generation_is_named() {
     let clone = clone_pinning(Some("nightly-2099-01-01"));
     let root = Utf8Path::from_path(clone.path()).expect("UTF-8 temporary directory");
 
-    let warning = generation_skew_warning(root, "nightly-2025-09-18")
-        .expect("a differing pin should draw a warning");
+    let found = clone_pin_differing_from(root, "nightly-2025-09-18")
+        .expect("a readable pin should not error");
 
-    assert!(
-        warning.contains("nightly-2099-01-01") && warning.contains("nightly-2025-09-18"),
-        "the warning must name both channels, got {warning}"
+    assert_eq!(
+        found.as_deref(),
+        Some("nightly-2099-01-01"),
+        "the differing channel must be named"
     );
 }
 
 /// Stay silent when the clone and the installer agree or the clone names nothing.
 #[test]
-fn a_matching_or_absent_pin_draws_no_warning() {
+fn a_matching_or_absent_pin_is_no_skew() {
     let same = clone_pinning(Some("nightly-2025-09-18"));
     let none = clone_pinning(None);
 
     for (label, clone) in [("matching", &same), ("absent", &none)] {
         let root = Utf8Path::from_path(clone.path()).expect("UTF-8 temporary directory");
         assert_eq!(
-            generation_skew_warning(root, "nightly-2025-09-18"),
+            clone_pin_differing_from(root, "nightly-2025-09-18").expect("no detection error"),
             None,
-            "a {label} pin must not warn"
+            "a {label} pin must not count as skew"
         );
     }
+}
+
+/// Report an unreadable pin instead of treating it as no skew.
+#[test]
+fn an_unreadable_pin_is_an_error_not_silence() {
+    let clone = tempfile::tempdir().expect("temporary clone directory");
+    let dir = Dir::open_ambient_dir(clone.path(), ambient_authority())
+        .expect("open the temporary clone as a capability");
+    dir.write("rust-toolchain.toml", "[toolchain]\nnot a channel\n")
+        .expect("write a toolchain file without a channel");
+    let root = Utf8Path::from_path(clone.path()).expect("UTF-8 temporary directory");
+
+    let outcome = clone_pin_differing_from(root, "nightly-2025-09-18");
+
+    assert!(
+        outcome.is_err(),
+        "an unreadable pin must surface its error, got {outcome:?}"
+    );
+}
+
+/// Build install arguments with the given channel override and suite pin.
+fn args_with(toolchain: Option<&str>, suite_version: Option<&str>) -> InstallArgs {
+    InstallArgs {
+        toolchain: toolchain.map(str::to_owned),
+        suite_version: suite_version
+            .map(|reference| SuiteRef::try_from(reference).expect("a valid suite reference")),
+        ..InstallArgs::default()
+    }
+}
+
+/// Refuse a default-branch source build whose clone pins another toolchain.
+#[test]
+fn the_default_branch_build_is_refused_when_the_clone_has_moved_on() {
+    let clone = clone_pinning(Some("nightly-2099-01-01"));
+    let root = Utf8Path::from_path(clone.path()).expect("UTF-8 temporary directory");
+    let toolchain = Toolchain::with_override(root, "nightly-2025-09-18");
+
+    let outcome = refuse_skewed_source_build(&args_with(None, None), root, &toolchain);
+
+    assert!(
+        matches!(
+            &outcome,
+            Err(InstallerError::ToolchainDetection { reason })
+                if reason.contains("nightly-2099-01-01") && reason.contains("nightly-2025-09-18")
+        ),
+        "the build must stop naming both channels, got {outcome:?}"
+    );
+}
+
+/// Let an explicit toolchain or a pinned suite build whatever the clone pins.
+#[test]
+fn an_explicit_toolchain_or_a_suite_pin_is_never_refused() {
+    let clone = clone_pinning(Some("nightly-2099-01-01"));
+    let root = Utf8Path::from_path(clone.path()).expect("UTF-8 temporary directory");
+    let toolchain = Toolchain::with_override(root, "nightly-2025-09-18");
+
+    for (label, args) in [
+        ("--toolchain", args_with(Some("nightly-2099-01-01"), None)),
+        ("--suite-version", args_with(None, Some("v0.3.0"))),
+    ] {
+        assert!(
+            refuse_skewed_source_build(&args, root, &toolchain).is_ok(),
+            "{label} must bypass the generation check"
+        );
+    }
+}
+
+/// Build from a clone that pins the installer's own toolchain.
+#[test]
+fn a_matching_clone_is_not_refused() {
+    let clone = clone_pinning(Some("nightly-2025-09-18"));
+    let root = Utf8Path::from_path(clone.path()).expect("UTF-8 temporary directory");
+    let toolchain = Toolchain::with_override(root, "nightly-2025-09-18");
+
+    assert!(
+        refuse_skewed_source_build(&args_with(None, None), root, &toolchain).is_ok(),
+        "a clone on the installer's generation must build"
+    );
 }

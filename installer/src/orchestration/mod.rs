@@ -17,7 +17,7 @@ mod finish;
 mod lock;
 
 use announce::{report_suite_source, report_workspace_action};
-use channel::{resolve_toolchain, warn_on_generation_skew};
+use channel::{refuse_skewed_source_build, resolve_toolchain};
 use dry_run::run_dry;
 pub use entry::{
     run_bootstrap_command,
@@ -208,6 +208,7 @@ pub(super) fn run_install(
         quiet: args.quiet,
     };
     // Step 4: Build and stage
+    refuse_skewed_source_build(args, &plan.workspace_root, &plan.toolchain)?;
     let build_results = perform_build(&context, &plan.requested_crates, stderr)?;
     let staging_path = stage_libraries(&context, &build_results, stderr)?;
     // Step 5: Generate wrapper scripts if requested
@@ -259,7 +260,6 @@ fn plan_install(
     // Step 3: Resolve crates and toolchain
     let requested_crates = resolve_requested_crates(args)?;
     let toolchain = resolve_toolchain(&workspace_root, args.toolchain.as_deref())?;
-    warn_on_generation_skew(args, &workspace_root, &toolchain, stderr);
     ensure_toolchain_installed(
         &toolchain,
         resolve_additional_components(args),
