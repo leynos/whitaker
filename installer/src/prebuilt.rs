@@ -14,12 +14,15 @@ use camino::{Utf8Path, Utf8PathBuf};
 use crate::{
     artefact::{
         download::{ArtefactDownloader, DownloadError, HttpDownloader},
+        error::ArtefactError,
         extraction::{ArtefactExtractor, ZstdExtractor},
         manifest::Manifest,
         manifest_parser::{ManifestParseError, parse_manifest},
         naming::ArtefactName,
         packaging::compute_sha256,
         packaging_error::PackagingError,
+        target::TargetTriple,
+        toolchain_channel::ToolchainChannel,
         verification::VerificationPolicy,
     },
     builder::{library_extension, library_prefix},
@@ -77,6 +80,9 @@ pub struct PrebuiltConfig<'a> {
 enum PrebuiltError {
     #[error("download failed: {0}")]
     Download(#[from] DownloadError),
+
+    #[error("invalid manifest request: {0}")]
+    InvalidRequest(#[from] ArtefactError),
 
     #[error("manifest parse failed: {0}")]
     ManifestParse(#[from] ManifestParseError),
@@ -152,7 +158,9 @@ fn run_pipeline(
             format!("Checking for prebuilt artefacts for {}...", config.target),
         );
     }
-    let manifest_json = downloader.download_manifest(config.toolchain, config.target)?;
+    let toolchain = ToolchainChannel::try_from(config.toolchain)?;
+    let target = TargetTriple::try_from(config.target)?;
+    let manifest_json = downloader.download_manifest(&toolchain, &target)?;
 
     // Step 2: Parse and validate manifest.
     let manifest = parse_manifest(&manifest_json)?;

@@ -6,9 +6,10 @@
 
 use std::{io::Write, time::Instant};
 
-use camino::{Utf8Path, Utf8PathBuf};
+use camino::Utf8PathBuf;
 
 mod announce;
+mod channel;
 mod dry_run;
 mod entry;
 mod exit;
@@ -16,6 +17,7 @@ mod finish;
 mod lock;
 
 use announce::{report_suite_source, report_workspace_action};
+use channel::{resolve_toolchain, warn_on_generation_skew};
 use dry_run::run_dry;
 pub use entry::{
     run_bootstrap_command,
@@ -30,7 +32,6 @@ pub use lock::with_install_lock;
 
 use crate::{
     cli::{Cli, Command, InstallArgs},
-    clippy_snapshot::embedded_manifest,
     crate_name::CrateName,
     deps::{SourcePolicy, SystemCommandExecutor, install_dylint_tools_with_output},
     dirs::{BaseDirs, SystemBaseDirs},
@@ -258,6 +259,7 @@ fn plan_install(
     // Step 3: Resolve crates and toolchain
     let requested_crates = resolve_requested_crates(args)?;
     let toolchain = resolve_toolchain(&workspace_root, args.toolchain.as_deref())?;
+    warn_on_generation_skew(args, &workspace_root, &toolchain, stderr);
     ensure_toolchain_installed(
         &toolchain,
         resolve_additional_components(args),
@@ -299,26 +301,6 @@ fn ensure_whitaker_workspace(
         report_workspace_action(dirs, &plan, stderr);
     }
     ensure_workspace(dirs, &plan)
-}
-
-/// Resolve the toolchain this installer release was built for.
-///
-/// The channel comes from the Clippy snapshot manifest compiled into the
-/// installer, not from `rust-toolchain.toml` in the clone of the default
-/// branch. The clone moves whenever the repository's pin does, so reading it
-/// made every installed installer follow the tip: a pin move on the default
-/// branch changed which toolchain, prebuilt manifest and Clippy snapshot each
-/// existing release asked for. An installer release now defines its
-/// generation. An explicit `--toolchain` still wins.
-pub(super) fn resolve_toolchain(
-    workspace_root: &Utf8Path,
-    override_channel: Option<&str>,
-) -> Result<Toolchain> {
-    let channel = match override_channel {
-        Some(channel) => channel,
-        None => embedded_manifest()?.toolchain.as_str(),
-    };
-    Ok(Toolchain::with_override(workspace_root, channel))
 }
 
 /// Install the toolchain and extra components when absent.

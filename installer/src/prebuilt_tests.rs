@@ -76,7 +76,7 @@ fn happy_path_returns_success() {
     // generation the rolling release happens to hold.
     downloader
         .expect_download_manifest()
-        .withf(|toolchain, target| toolchain == TOOLCHAIN && target == TARGET)
+        .withf(|toolchain, target| toolchain.as_str() == TOOLCHAIN && target.as_str() == TARGET)
         .times(1)
         .returning(move |_, _| Ok(manifest_json.clone()));
     downloader

@@ -23,6 +23,8 @@ use crate::{
     artefact::{
         download::{ArtefactDownloader, DownloadError},
         extraction::ZstdExtractor,
+        target::TargetTriple,
+        toolchain_channel::ToolchainChannel,
     },
     crate_name::CrateName,
     error::InstallerError,
@@ -54,7 +56,11 @@ struct FixtureDownloader {
 
 impl ArtefactDownloader for FixtureDownloader {
     /// Return the fixture manifest without contacting the network.
-    fn download_manifest(&self, _toolchain: &str, _target: &str) -> Result<String, DownloadError> {
+    fn download_manifest(
+        &self,
+        _toolchain: &ToolchainChannel,
+        _target: &TargetTriple,
+    ) -> Result<String, DownloadError> {
         Ok(self.manifest.clone())
     }
 

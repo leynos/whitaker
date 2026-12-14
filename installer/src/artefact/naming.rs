@@ -23,15 +23,21 @@ const ARTEFACT_EXTENSION: &str = ".tar.zst";
 /// # Examples
 ///
 /// ```
-/// use whitaker_installer::artefact::naming::manifest_filename;
+/// use whitaker_installer::artefact::{
+///     naming::manifest_filename,
+///     target::TargetTriple,
+///     toolchain_channel::ToolchainChannel,
+/// };
 ///
+/// let toolchain: ToolchainChannel = "nightly-2026-05-28".try_into().expect("valid");
+/// let target: TargetTriple = "x86_64-unknown-linux-gnu".try_into().expect("valid");
 /// assert_eq!(
-///     manifest_filename("nightly-2026-05-28", "x86_64-unknown-linux-gnu"),
+///     manifest_filename(&toolchain, &target),
 ///     "manifest-nightly-2026-05-28-x86_64-unknown-linux-gnu.json"
 /// );
 /// ```
 #[must_use]
-pub fn manifest_filename(toolchain: &str, target: &str) -> String {
+pub fn manifest_filename(toolchain: &ToolchainChannel, target: &TargetTriple) -> String {
     format!("manifest-{toolchain}-{target}.json")
 }
 
@@ -46,15 +52,18 @@ pub fn manifest_filename(toolchain: &str, target: &str) -> String {
 /// # Examples
 ///
 /// ```
-/// use whitaker_installer::artefact::naming::legacy_manifest_filename;
+/// use whitaker_installer::artefact::{naming::legacy_manifest_filename, target::TargetTriple};
 ///
+/// let target: TargetTriple = "x86_64-unknown-linux-gnu".try_into().expect("valid");
 /// assert_eq!(
-///     legacy_manifest_filename("x86_64-unknown-linux-gnu"),
+///     legacy_manifest_filename(&target),
 ///     "manifest-x86_64-unknown-linux-gnu.json"
 /// );
 /// ```
 #[must_use]
-pub fn legacy_manifest_filename(target: &str) -> String { format!("manifest-{target}.json") }
+pub fn legacy_manifest_filename(target: &TargetTriple) -> String {
+    format!("manifest-{target}.json")
+}
 
 /// A fully-qualified artefact archive name.
 ///
@@ -177,15 +186,21 @@ mod tests {
         assert_eq!(name.target().as_str(), "x86_64-unknown-linux-gnu");
     }
 
+    /// Map the toolchain-named and the legacy manifests to their filenames.
     #[rstest]
     fn manifest_names_carry_the_toolchain_and_the_legacy_name_does_not() {
+        let toolchain = ToolchainChannel::try_from("nightly-2026-05-28").expect("valid");
+        let target = TargetTriple::try_from("aarch64-apple-darwin").expect("valid");
+
         assert_eq!(
-            manifest_filename("nightly-2026-05-28", "aarch64-apple-darwin"),
-            "manifest-nightly-2026-05-28-aarch64-apple-darwin.json"
+            manifest_filename(&toolchain, &target),
+            "manifest-nightly-2026-05-28-aarch64-apple-darwin.json",
+            "the current name must carry the toolchain before the target"
         );
         assert_eq!(
-            legacy_manifest_filename("aarch64-apple-darwin"),
-            "manifest-aarch64-apple-darwin.json"
+            legacy_manifest_filename(&target),
+            "manifest-aarch64-apple-darwin.json",
+            "the legacy name must carry the target alone"
         );
     }
 

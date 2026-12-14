@@ -269,14 +269,28 @@ def test_invalid_utf8_in_tar_output_is_an_error(
     assert "Traceback" not in result.stderr
 
 
+@pytest.mark.parametrize(
+    "missing",
+    [
+        pytest.param(f"manifest-{TARGET}.json", id="legacy"),
+        pytest.param(
+            f"manifest-nightly-2026-05-28-{TARGET}.json", id="toolchain-named"
+        ),
+    ],
+)
 def test_archive_without_its_manifest_fails(
-    repository: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    repository: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    missing: str,
 ) -> None:
-    """A missing sidecar cannot let an archive skip the manifest checks."""
+    """A missing sidecar, under either name, cannot let an archive skip the checks."""
     _publish(tmp_path / "dist", [*OLD_CRATES, "whitaker_suite"])
-    (tmp_path / "dist" / f"manifest-{TARGET}.json").unlink()
+    (tmp_path / "dist" / missing).unlink()
     assert _check(repository, tmp_path / "dist") == 1
-    assert "sidecar" in capsys.readouterr().err
+    stderr = capsys.readouterr().err
+    assert "sidecar" in stderr, "the failure must name the missing sidecar"
+    assert missing in stderr, f"the failure must name {missing}"
 
 
 def test_archive_with_an_unrecognized_name_is_an_error(

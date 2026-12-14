@@ -10,6 +10,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use cap_std::{ambient_authority, fs::Dir};
 use clap::Parser;
 use thiserror::Error;
 use whitaker_installer::{
@@ -178,15 +179,14 @@ fn resolve_timestamp(generated_at: Option<String>) -> Result<String, PackageCliE
 /// Write both manifest names beside the archive and return the current one.
 fn write_manifest(output: &PackageOutput, out_dir: &Path) -> Result<PathBuf, PackageCliError> {
     let manifest_json = generate_manifest_json(&output.manifest)?;
-    let target = output.manifest.target().to_string();
-    let legacy_path = out_dir.join(legacy_manifest_filename(&target));
-    std::fs::write(&legacy_path, &manifest_json).map_err(PackagingError::from)?;
-    let manifest_path = out_dir.join(manifest_filename(
-        output.manifest.toolchain().as_str(),
-        &target,
-    ));
-    std::fs::write(&manifest_path, &manifest_json).map_err(PackagingError::from)?;
-    Ok(manifest_path)
+    let target = output.manifest.target();
+    let dir = Dir::open_ambient_dir(out_dir, ambient_authority()).map_err(PackagingError::from)?;
+    dir.write(legacy_manifest_filename(target), &manifest_json)
+        .map_err(PackagingError::from)?;
+    let manifest_name = manifest_filename(output.manifest.toolchain(), target);
+    dir.write(&manifest_name, &manifest_json)
+        .map_err(PackagingError::from)?;
+    Ok(out_dir.join(manifest_name))
 }
 
 /// Lint crates that the oldest installer a caller can still select can prune.

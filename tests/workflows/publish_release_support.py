@@ -58,6 +58,7 @@ class PublishOptions:
     extra_manifests: dict[str, str] | None = None
     local_manifests: dict[str, dict[str, Any]] | None = None
     tsv: str = DEFAULT_TSV
+    retained_generations: int | None = None
 
 
 @dataclass(frozen=True)
@@ -131,12 +132,38 @@ def _staged_manifest(name: str, local_assets: list[str]) -> dict[str, str]:
     generation and silently defeat the superseded-archive assertions.
     """
     named_toolchain, target = _manifest_parts(name)
+    if not _TOOLCHAIN_NAMED.match(name):
+        return _staged_legacy_manifest(target, local_assets) or _default_manifest(name)
     suffix = f"-{named_toolchain}-{target}.tar.zst"
     for asset in local_assets:
         if asset.startswith("whitaker-lints-") and asset.endswith(suffix):
             sha = asset.removeprefix("whitaker-lints-").removesuffix(suffix)
             return {"git_sha": sha, "toolchain": named_toolchain, "target": target}
     return _default_manifest(name)
+
+
+def _staged_legacy_manifest(
+    target: str, local_assets: list[str]
+) -> dict[str, str] | None:
+    """Return the body of the legacy manifest for the target's staged archive.
+
+    The legacy name carries no toolchain, so the producer's bytes come from the
+    archive staged for that target, whichever generation it belongs to. The
+    newest staged generation wins when several are present, as it does in the
+    producer, which writes the legacy manifest for the generation it builds.
+    """
+    pattern = re.compile(
+        rf"^whitaker-lints-(?P<sha>[0-9a-z]+)-(?P<toolchain>nightly-\d{{4}}-\d{{2}}-\d{{2}})-{re.escape(target)}\.tar\.zst$"
+    )
+    staged = [match for asset in local_assets if (match := pattern.match(asset))]
+    if not staged:
+        return None
+    newest = max(staged, key=lambda match: match["toolchain"])
+    return {
+        "git_sha": newest["sha"],
+        "toolchain": newest["toolchain"],
+        "target": target,
+    }
 
 
 def _manifest_content(
@@ -231,6 +258,8 @@ def _fake_env(paths: _FakePaths, options: PublishOptions) -> dict[str, str]:
         "RELEASE_SHA": RELEASE_SHA,
         "RELEASE_SHORT_SHA": RELEASE_SHORT_SHA,
     }
+    if options.retained_generations is not None:
+        env["RETAINED_GENERATIONS"] = str(options.retained_generations)
     # A non-interactive bash sources BASH_ENV before the script runs. An agent
     # session may point it at a file that prepends its own `gh` shim to PATH,
     # which would shadow the fake and let a real client into the test.

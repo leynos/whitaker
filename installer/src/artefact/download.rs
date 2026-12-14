@@ -6,7 +6,7 @@
 
 use std::{path::Path, sync::OnceLock, time::Duration};
 
-use super::naming::manifest_filename;
+use super::{naming::manifest_filename, target::TargetTriple, toolchain_channel::ToolchainChannel};
 
 /// The GitHub repository owner/name for URL construction.
 const GITHUB_REPO: &str = "leynos/whitaker";
@@ -26,8 +26,7 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30);
 /// use whitaker_installer::artefact::download::HttpDownloader;
 ///
 /// let downloader = HttpDownloader;
-/// // Use downloader.download_manifest("nightly-2026-05-28", "x86_64-unknown-linux-gnu")
-/// // in production
+/// // Use downloader.download_manifest(&toolchain, &target) in production
 /// ```
 #[cfg_attr(test, mockall::automock)]
 pub trait ArtefactDownloader {
@@ -39,7 +38,11 @@ pub trait ArtefactDownloader {
     /// # Errors
     ///
     /// Returns an error if the download fails or the asset is not found.
-    fn download_manifest(&self, toolchain: &str, target: &str) -> Result<String, DownloadError>;
+    fn download_manifest(
+        &self,
+        toolchain: &ToolchainChannel,
+        target: &TargetTriple,
+    ) -> Result<String, DownloadError>;
 
     /// Download the archive for the given filename into `dest`.
     ///
@@ -95,7 +98,11 @@ impl HttpDownloader {
 }
 
 impl ArtefactDownloader for HttpDownloader {
-    fn download_manifest(&self, toolchain: &str, target: &str) -> Result<String, DownloadError> {
+    fn download_manifest(
+        &self,
+        toolchain: &ToolchainChannel,
+        target: &TargetTriple,
+    ) -> Result<String, DownloadError> {
         let filename = manifest_filename(toolchain, target);
         let url = Self::asset_url(&filename);
         download_text(&url)
@@ -173,11 +180,17 @@ mod tests {
         assert!(url.ends_with("test.tar.zst"));
     }
 
+    /// Build the asset URL from the filename the downloader requests.
     #[test]
     fn asset_url_for_manifest() {
-        let name = manifest_filename("nightly-2026-05-28", "x86_64-unknown-linux-gnu");
+        let toolchain = ToolchainChannel::try_from("nightly-2026-05-28").expect("valid");
+        let target = TargetTriple::try_from("x86_64-unknown-linux-gnu").expect("valid");
+        let name = manifest_filename(&toolchain, &target);
         let url = HttpDownloader::asset_url(&name);
-        assert!(url.ends_with("manifest-nightly-2026-05-28-x86_64-unknown-linux-gnu.json"));
+        assert!(
+            url.ends_with("manifest-nightly-2026-05-28-x86_64-unknown-linux-gnu.json"),
+            "the manifest URL must end with the toolchain-named manifest, got {url}"
+        );
     }
 
     #[rstest]

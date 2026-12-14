@@ -125,7 +125,11 @@ This:
    libraries, Clippy snapshot, and driver directory; `whitaker-ls` runs
    `whitaker-installer run -- list` and filters that output to the installed
    Whitaker suite libraries
-6. Ensures the pinned Rust toolchain and components are installed via rustup
+6. Ensures the toolchain this installer release was built for, and its
+   components, are installed via rustup. The default comes from the Clippy
+   snapshot manifest compiled into the installer, not from the
+   `rust-toolchain.toml` of the cloned repository; see
+   [Choosing the toolchain](#choosing-the-toolchain)
 
 After installation, run `whitaker --all` in any Rust project to lint it. Use
 `whitaker-ls` to list the installed Whitaker suite libraries.
@@ -196,6 +200,29 @@ The installer scans `PATH` entries in order and uses the first regular
 executable candidate for `dylint-link`. It skips missing candidates and entries
 that cannot be represented as UTF-8 or opened, then continues searching later
 entries.
+
+### Choosing the toolchain
+
+Each installer release is built for one toolchain generation. By default the
+installer uses the toolchain named in the Clippy snapshot manifest compiled
+into it (`installer/clippy-snapshot.toml`), whatever the cloned repository's
+`rust-toolchain.toml` now pins. Moving the repository's pin therefore does not
+change which toolchain, prebuilt library or Clippy snapshot an installer that
+has already been released asks for; a new installer release does.
+
+Pass `--toolchain <channel>` to override the default, for example
+`whitaker-installer --toolchain nightly-2026-05-28`. The override outranks the
+embedded toolchain.
+
+The installer requests the prebuilt manifest for its own toolchain,
+`manifest-<toolchain>-<target>.json`, from the rolling release. Installers up
+to and including 0.3.0 request the legacy `manifest-<target>.json` instead and
+take their toolchain from the clone, so they follow the repository's pin.
+
+A source build of the default-branch tip uses the installer's own toolchain. If
+the clone has since moved to a newer pin, the installer prints a warning naming
+both channels before it builds. Pass `--suite-version` with a release that
+matches the installer, or install a newer `whitaker-installer`.
 
 ### The installed Dylint bootstrap
 
@@ -659,6 +686,15 @@ installer or an older action ref remains exposed when a standalone library for
 an unknown crate is already staged, or when an older archive delivers one: the
 prune leaves it beside the suite and the lint run fails with the duplicate
 registration.
+
+The rolling release names each target's manifest for the toolchain it was built
+with, `manifest-<toolchain>-<target>.json`, and keeps serving the current and
+the previous toolchain generation: it withdraws older toolchain-named manifests
+and the archives they name. The legacy `manifest-<target>.json`, which
+installers up to 0.3.0 request, is never withdrawn and always describes the
+current generation. A consumer that pins a toolchain generation has about one
+generation's worth of time to move before its prebuilt artefacts disappear and
+its installs fall back to a source build.
 
 Scripts or CI pipelines that consume rolling-release archives should verify
 that the required target archive exists before proceeding. Treat missing
