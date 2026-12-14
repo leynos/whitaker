@@ -299,3 +299,25 @@ lint distribution model deterministic. A rolling release tag keeps the latest
 artefacts discoverable without coupling every commit to a tagged release, while
 the download-first installer preserves a reliable local build path for
 unsupported platforms or transient failures.
+
+## Amendments
+
+2026-12-14: the manifest naming and the retention of older generations change;
+the download-first decision itself does not.
+
+- The per-target manifest is now published as
+  `manifest-<toolchain>-<target>.json`, so an installer built for one toolchain
+  generation requests that generation's manifest whichever generation the
+  rolling release holds. The same bytes are also published as
+  `manifest-<target>.json`, the name installers up to 0.3.0 request; see "The
+  installer release defines the toolchain generation" in the developers' guide.
+- The installer takes its default toolchain from the Clippy snapshot manifest
+  compiled into it, not from `rust-toolchain.toml` in the clone of the default
+  branch. `--toolchain` still overrides it.
+- The rolling release serves the current and the previous generation. Callers
+  repin to a new installer over days, so while a pin move rolls out, callers
+  still on the previous installer ask for the previous generation's manifest
+  and archive. Withdrawing them would turn each of those CI runs into a source
+  build of the suite. `scripts/publish-rolling-release.sh` therefore keeps the
+  two newest toolchain-named manifests per target (`RETAINED_GENERATIONS`,
+  default 2), and the archives they name, and withdraws older ones.

@@ -85,10 +85,14 @@ fn package_lints_binary_creates_archive_and_manifest() {
         .expect("run package-lints binary");
 
     assert_success(&output, "whitaker-package-lints");
-    assert!(
-        output_dir
-            .join("manifest-x86_64-unknown-linux-gnu.json")
-            .is_file()
+    let current = output_dir.join("manifest-nightly-2026-05-28-x86_64-unknown-linux-gnu.json");
+    let legacy = output_dir.join("manifest-x86_64-unknown-linux-gnu.json");
+    assert!(current.is_file(), "toolchain-named manifest is published");
+    assert!(legacy.is_file(), "legacy manifest is published");
+    assert_eq!(
+        fs::read(&current).expect("read the toolchain-named manifest"),
+        fs::read(&legacy).expect("read the legacy manifest"),
+        "the legacy name must carry the same bytes as the current one"
     );
     assert!(
         fs::read_dir(output_dir)

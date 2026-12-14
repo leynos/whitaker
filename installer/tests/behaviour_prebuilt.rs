@@ -21,6 +21,8 @@ use whitaker_installer::{
     artefact::{
         download::{ArtefactDownloader, DownloadError},
         extraction::{ArtefactExtractor, ExtractionError},
+        target::TargetTriple,
+        toolchain_channel::ToolchainChannel,
     },
     cli::{Cli, InstallArgs},
     prebuilt::{PrebuiltConfig, PrebuiltResult, attempt_prebuilt_with},
@@ -68,7 +70,11 @@ impl StubDownloader {
 }
 
 impl ArtefactDownloader for StubDownloader {
-    fn download_manifest(&self, _target: &str) -> Result<String, DownloadError> {
+    fn download_manifest(
+        &self,
+        _toolchain: &ToolchainChannel,
+        _target: &TargetTriple,
+    ) -> Result<String, DownloadError> {
         let behaviour = self
             .manifest
             .lock()

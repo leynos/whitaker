@@ -81,17 +81,19 @@ def _publish(
         (staging / name).unlink()
     staging.rmdir()
     files = names if manifest is None else manifest
-    (directory / f"manifest-{chosen.target}.json").write_text(
-        json.dumps(
-            {
-                "files": files,
-                "toolchain": chosen.toolchain,
-                "git_sha": "abc1234",
-                "target": chosen.target,
-            }
-        ),
-        encoding="utf-8",
+    record = json.dumps(
+        {
+            "files": files,
+            "toolchain": chosen.toolchain,
+            "git_sha": "abc1234",
+            "target": chosen.target,
+        }
     )
+    for manifest_name in (
+        f"manifest-{chosen.toolchain}-{chosen.target}.json",
+        f"manifest-{chosen.target}.json",
+    ):
+        (directory / manifest_name).write_text(record, encoding="utf-8")
 
 
 def _check(repository: Path, directory: Path, tag: str = "v0.0.1") -> int:

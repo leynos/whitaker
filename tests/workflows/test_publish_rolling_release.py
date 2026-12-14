@@ -354,3 +354,223 @@ def test_a_sidecar_derived_from_the_published_bundle_joins_it(
     assert run.returncode == 0, run.stdout
     assert run.matching("release upload", f"{SNAPSHOT}.sha256")
     assert not run.matching("delete-asset", SNAPSHOT)
+
+
+TARGET: str = "x86_64-unknown-linux-gnu"
+
+
+def _generation(toolchain: str, sha: str) -> tuple[str, str]:
+    """Return a generation's lint archive and toolchain-named manifest."""
+    return (
+        f"whitaker-lints-{sha}-{toolchain}-{TARGET}.tar.zst",
+        f"manifest-{toolchain}-{TARGET}.json",
+    )
+
+
+def _published_bodies(
+    *generations: tuple[str, str, str], retained: int | None = None
+) -> PublishOptions:
+    """Seed each published manifest with a body naming its own archive.
+
+    The default seeded body names a placeholder archive, which would leave the
+    generation's real archive unreferenced and so removable for the wrong
+    reason.
+    """
+    return PublishOptions(
+        release_manifests={
+            manifest: {"git_sha": sha, "toolchain": toolchain, "target": TARGET}
+            for toolchain, sha, manifest in generations
+        },
+        retained_generations=retained,
+    )
+
+
+def test_the_current_and_previous_generation_are_served(
+    publish: PublishFixture,
+) -> None:
+    """A third generation withdraws the oldest, and only the oldest.
+
+    Callers repin to a new installer over days, so every caller still on the
+    previous installer keeps asking for the previous generation. Withdrawing it
+    would turn each of their CI runs into a source build of the suite.
+    """
+    oldest_archive, oldest_manifest = _generation("nightly-2026-05-28", "aaa1111")
+    previous_archive, previous_manifest = _generation("nightly-2026-11-26", "bbb2222")
+    current_archive, current_manifest = _generation("nightly-2026-12-24", "ccc3333")
+
+    run = publish(
+        local_assets=[current_archive, current_manifest, MANIFEST],
+        published=[
+            oldest_archive,
+            oldest_manifest,
+            previous_archive,
+            previous_manifest,
+            MANIFEST,
+        ],
+        options=_published_bodies(
+            ("nightly-2026-05-28", "aaa1111", oldest_manifest),
+            ("nightly-2026-11-26", "bbb2222", previous_manifest),
+        ),
+    )
+
+    assert run.returncode == 0, run.stdout
+    served = set(run.release["assets"])
+    assert {current_archive, current_manifest} <= served
+    assert {previous_archive, previous_manifest} <= served, (
+        "the previous generation must stay served"
+    )
+    assert oldest_archive not in served
+    assert oldest_manifest not in served
+    assert MANIFEST in served, "the legacy manifest is never withdrawn"
+
+
+def test_two_generations_are_both_kept(publish: PublishFixture) -> None:
+    """Fewer generations than the retention count leaves everything alone."""
+    old_archive, old_manifest = _generation("nightly-2026-05-28", "aaa1111")
+    new_archive, new_manifest = _generation("nightly-2026-11-26", "bbb2222")
+
+    run = publish(
+        local_assets=[new_archive, new_manifest, MANIFEST],
+        published=[old_archive, old_manifest, MANIFEST],
+        options=_published_bodies(("nightly-2026-05-28", "aaa1111", old_manifest)),
+    )
+
+    assert run.returncode == 0, run.stdout
+    assert {old_archive, old_manifest, new_archive, new_manifest} <= set(
+        run.release["assets"]
+    )
+    assert not run.matching("delete-asset", old_manifest)
+
+
+def test_withdrawing_a_generation_never_precedes_the_uploads(
+    publish: PublishFixture,
+) -> None:
+    """The oldest manifest goes only after every new asset is on the release."""
+    oldest_archive, oldest_manifest = _generation("nightly-2026-05-28", "aaa1111")
+    previous_archive, previous_manifest = _generation("nightly-2026-11-26", "bbb2222")
+    current_archive, current_manifest = _generation("nightly-2026-12-24", "ccc3333")
+
+    run = publish(
+        local_assets=[current_archive, current_manifest, MANIFEST],
+        published=[
+            oldest_archive,
+            oldest_manifest,
+            previous_archive,
+            previous_manifest,
+            MANIFEST,
+        ],
+    )
+
+    withdrawal = run.commands.index(run.matching("delete-asset", oldest_manifest)[0])
+    uploads = [
+        index
+        for index, command in enumerate(run.commands)
+        if "release upload" in command
+    ]
+    assert max(uploads) < withdrawal
+
+
+def test_the_retention_count_is_named_and_defaults_to_two(repo_root: Path) -> None:
+    """The count is one named setting, and it means current plus previous."""
+    script = (repo_root / SCRIPT).read_text(encoding="utf-8")
+
+    assert "RETAINED_GENERATIONS=${RETAINED_GENERATIONS:-2}" in script
+
+
+def test_a_larger_retention_count_keeps_more_generations(
+    publish: PublishFixture,
+) -> None:
+    """Setting `RETAINED_GENERATIONS` to 3 keeps three toolchain generations."""
+    generations = [
+        ("nightly-2026-05-28", "aaa1111"),
+        ("nightly-2026-11-26", "bbb2222"),
+        ("nightly-2026-12-24", "ccc3333"),
+    ]
+    named = [_generation(toolchain, sha) for toolchain, sha in generations]
+    current_archive, current_manifest = named[2]
+
+    run = publish(
+        local_assets=[current_archive, current_manifest, MANIFEST],
+        published=[asset for pair in named[:2] for asset in pair] + [MANIFEST],
+        options=_published_bodies(
+            ("nightly-2026-05-28", "aaa1111", named[0][1]),
+            ("nightly-2026-11-26", "bbb2222", named[1][1]),
+            retained=3,
+        ),
+    )
+
+    assert run.returncode == 0, run.stdout
+    served = set(run.release["assets"])
+    for archive, manifest in named:
+        assert {archive, manifest} <= served, (
+            f"{manifest} must stay served when three generations are retained"
+        )
+
+
+def test_a_retention_count_of_one_serves_only_the_current_generation(
+    publish: PublishFixture,
+) -> None:
+    """Setting `RETAINED_GENERATIONS` to 1 withdraws the previous generation."""
+    previous_archive, previous_manifest = _generation("nightly-2026-11-26", "bbb2222")
+    current_archive, current_manifest = _generation("nightly-2026-12-24", "ccc3333")
+
+    run = publish(
+        local_assets=[current_archive, current_manifest, MANIFEST],
+        published=[previous_archive, previous_manifest, MANIFEST],
+        options=PublishOptions(retained_generations=1),
+    )
+
+    assert run.returncode == 0, run.stdout
+    served = set(run.release["assets"])
+    assert previous_manifest not in served, "the previous manifest must be withdrawn"
+    assert {current_archive, current_manifest, MANIFEST} <= served
+
+
+def test_generations_are_ranked_per_target(publish: PublishFixture) -> None:
+    """A target holding fewer generations than another keeps all of its own."""
+    other = "aarch64-apple-darwin"
+    old_linux = _generation("nightly-2026-05-28", "aaa1111")
+    mid_linux = _generation("nightly-2026-11-26", "bbb2222")
+    new_linux = _generation("nightly-2026-12-24", "ccc3333")
+    old_other = (
+        f"whitaker-lints-aaa1111-nightly-2026-05-28-{other}.tar.zst",
+        f"manifest-nightly-2026-05-28-{other}.json",
+    )
+    new_other = (
+        f"whitaker-lints-ccc3333-nightly-2026-12-24-{other}.tar.zst",
+        f"manifest-nightly-2026-12-24-{other}.json",
+    )
+
+    run = publish(
+        local_assets=[*new_linux, *new_other, MANIFEST],
+        published=[*old_linux, *mid_linux, *old_other, MANIFEST],
+    )
+
+    assert run.returncode == 0, run.stdout
+    served = set(run.release["assets"])
+    assert old_linux[1] not in served, "the third-newest Linux manifest must go"
+    assert {mid_linux[1], new_linux[1]} <= served
+    assert {old_other[1], new_other[1]} <= served, (
+        "a target with two generations must keep both"
+    )
+
+
+def test_a_legacy_manifest_describes_the_staged_archive_of_its_target() -> None:
+    """The legacy name takes its provenance from the staged archive, not a default."""
+    from tests.workflows.publish_release_support import _staged_manifest
+
+    archive = f"whitaker-lints-ccc3333-nightly-2026-12-24-{TARGET}.tar.zst"
+    named = f"manifest-nightly-2026-12-24-{TARGET}.json"
+    staged = [archive, named, MANIFEST]
+
+    expected = {
+        "git_sha": "ccc3333",
+        "toolchain": "nightly-2026-12-24",
+        "target": TARGET,
+    }
+    assert _staged_manifest(named, staged) == expected, (
+        "the toolchain-named manifest must describe the staged archive"
+    )
+    assert _staged_manifest(MANIFEST, staged) == expected, (
+        "the legacy manifest must describe the same staged archive"
+    )

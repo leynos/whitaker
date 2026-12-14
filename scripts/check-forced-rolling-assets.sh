@@ -44,6 +44,8 @@ targets=(
 )
 for target in "${targets[@]}"; do
     require_asset "$dist/whitaker-lints-${short_sha}-${toolchain}-${target}.tar.zst"
+    require_asset "$dist/manifest-${toolchain}-${target}.json"
+    # Installers up to 0.3.0 still request the legacy name.
     require_asset "$dist/manifest-${target}.json"
 
     extension=tgz

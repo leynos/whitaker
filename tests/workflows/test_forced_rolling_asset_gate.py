@@ -43,6 +43,7 @@ def _dependencies() -> tuple[tuple[str, str], ...]:
 ASSET_REMOVAL_CASES = (
     *(("lint", target, None, None) for target in TARGETS),
     *(("manifest", target, None, None) for target in TARGETS),
+    *(("toolchain_manifest", target, None, None) for target in TARGETS),
     *(
         (kind, target, package, version)
         for target in TARGETS
@@ -50,6 +51,11 @@ ASSET_REMOVAL_CASES = (
         for kind in ("archive", "checksum")
     ),
 )
+
+
+def _toolchain() -> str:
+    """Read the pinned lint toolchain the gate derives its asset names from."""
+    return (ROOT / "rust-toolchain.toml").read_text(encoding="utf-8").split('"')[1]
 
 
 def _run_gate(dist: Path, **overrides: str) -> subprocess.CompletedProcess[str]:
@@ -81,10 +87,13 @@ def complete_dist(tmp_path: Path) -> Path:
     short_sha = subprocess.check_output(
         ["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, text=True
     ).strip()
-    toolchain = (ROOT / "rust-toolchain.toml").read_text(encoding="utf-8").split('"')[1]
+    toolchain = _toolchain()
     for target in TARGETS:
         (dist / f"whitaker-lints-{short_sha}-{toolchain}-{target}.tar.zst").write_bytes(
             b"lint"
+        )
+        (dist / f"manifest-{toolchain}-{target}.json").write_text(
+            "{}", encoding="utf-8"
         )
         (dist / f"manifest-{target}.json").write_text("{}", encoding="utf-8")
         extension = "zip" if "windows" in target else "tgz"
@@ -144,6 +153,8 @@ def test_missing_forced_asset_blocks_publication(
         missing_path = next(complete_dist.glob(f"whitaker-lints-*-{target}.tar.zst"))
     elif missing_kind == "manifest":
         missing_path = complete_dist / f"manifest-{target}.json"
+    elif missing_kind == "toolchain_manifest":
+        missing_path = complete_dist / f"manifest-{_toolchain()}-{target}.json"
     else:
         assert package is not None and version is not None, (
             "dependency asset cases require a package and version"

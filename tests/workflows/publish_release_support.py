@@ -22,6 +22,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import shlex
 import stat
 import subprocess
@@ -57,6 +58,7 @@ class PublishOptions:
     extra_manifests: dict[str, str] | None = None
     local_manifests: dict[str, dict[str, Any]] | None = None
     tsv: str = DEFAULT_TSV
+    retained_generations: int | None = None
 
 
 @dataclass(frozen=True)
@@ -98,14 +100,27 @@ class PublishRun:
         return [record for record in self.records if record["kind"] in MUTATIONS]
 
 
+_TOOLCHAIN_NAMED = re.compile(
+    r"^manifest-(?P<toolchain>nightly-\d{4}-\d{2}-\d{2})-(?P<target>.+)\.json$"
+)
+
+
+def _manifest_parts(name: str) -> tuple[str, str]:
+    """Return the toolchain and target a manifest asset's name carries.
+
+    The legacy name `manifest-<target>.json` carries no toolchain, so it reports
+    the pinned default; a toolchain-named manifest reports its own.
+    """
+    named = _TOOLCHAIN_NAMED.match(name)
+    if named:
+        return named["toolchain"], named["target"]
+    return "nightly-2026-05-28", name.removeprefix("manifest-").removesuffix(".json")
+
+
 def _default_manifest(name: str) -> dict[str, str]:
     """Return a valid manifest body for a seeded manifest asset."""
-    target = name.removeprefix("manifest-").removesuffix(".json")
-    return {
-        "git_sha": "old1234",
-        "toolchain": "nightly-2026-05-28",
-        "target": target,
-    }
+    toolchain, target = _manifest_parts(name)
+    return {"git_sha": "old1234", "toolchain": toolchain, "target": target}
 
 
 def _staged_manifest(name: str, local_assets: list[str]) -> dict[str, str]:
@@ -116,14 +131,39 @@ def _staged_manifest(name: str, local_assets: list[str]) -> dict[str, str]:
     naming the old archive would make the old archive referenced by the new
     generation and silently defeat the superseded-archive assertions.
     """
-    target = name.removeprefix("manifest-").removesuffix(".json")
-    suffix = f"-{target}.tar.zst"
+    named_toolchain, target = _manifest_parts(name)
+    if not _TOOLCHAIN_NAMED.match(name):
+        return _staged_legacy_manifest(target, local_assets) or _default_manifest(name)
+    suffix = f"-{named_toolchain}-{target}.tar.zst"
     for asset in local_assets:
         if asset.startswith("whitaker-lints-") and asset.endswith(suffix):
-            middle = asset.removeprefix("whitaker-lints-").removesuffix(suffix)
-            sha, _, toolchain = middle.partition("-")
-            return {"git_sha": sha, "toolchain": toolchain, "target": target}
+            sha = asset.removeprefix("whitaker-lints-").removesuffix(suffix)
+            return {"git_sha": sha, "toolchain": named_toolchain, "target": target}
     return _default_manifest(name)
+
+
+def _staged_legacy_manifest(
+    target: str, local_assets: list[str]
+) -> dict[str, str] | None:
+    """Return the body of the legacy manifest for the target's staged archive.
+
+    The legacy name carries no toolchain, so the producer's bytes come from the
+    archive staged for that target, whichever generation it belongs to. The
+    newest staged generation wins when several are present, as it does in the
+    producer, which writes the legacy manifest for the generation it builds.
+    """
+    pattern = re.compile(
+        rf"^whitaker-lints-(?P<sha>[0-9a-z]+)-(?P<toolchain>nightly-\d{{4}}-\d{{2}}-\d{{2}})-{re.escape(target)}\.tar\.zst$"
+    )
+    staged = [match for asset in local_assets if (match := pattern.match(asset))]
+    if not staged:
+        return None
+    newest = max(staged, key=lambda match: match["toolchain"])
+    return {
+        "git_sha": newest["sha"],
+        "toolchain": newest["toolchain"],
+        "target": target,
+    }
 
 
 def _manifest_content(
@@ -218,6 +258,8 @@ def _fake_env(paths: _FakePaths, options: PublishOptions) -> dict[str, str]:
         "RELEASE_SHA": RELEASE_SHA,
         "RELEASE_SHORT_SHA": RELEASE_SHORT_SHA,
     }
+    if options.retained_generations is not None:
+        env["RETAINED_GENERATIONS"] = str(options.retained_generations)
     # A non-interactive bash sources BASH_ENV before the script runs. An agent
     # session may point it at a file that prepends its own `gh` shim to PATH,
     # which would shadow the fake and let a real client into the test.

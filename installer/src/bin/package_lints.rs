@@ -10,6 +10,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use cap_std::{ambient_authority, fs::Dir};
 use clap::Parser;
 use thiserror::Error;
 use whitaker_installer::{
@@ -17,6 +18,7 @@ use whitaker_installer::{
         error::ArtefactError,
         git_sha::GitSha,
         manifest::GeneratedAt,
+        naming::{legacy_manifest_filename, manifest_filename},
         packaging::{PackageOutput, PackageParams, generate_manifest_json, package_artefact},
         packaging_error::PackagingError,
         target::TargetTriple,
@@ -28,7 +30,8 @@ use whitaker_installer::{
 
 /// Package prebuilt lint libraries into `.tar.zst` archives following
 /// the ADR-001 naming convention and write a sidecar
-/// `manifest-<target>.json`.
+/// `manifest-<toolchain>-<target>.json`, plus the same bytes as the legacy
+/// `manifest-<target>.json` that installers up to 0.3.0 request.
 #[derive(Parser, Debug)]
 #[command(name = "whitaker-package-lints", version)]
 #[command(about = "Package prebuilt lint libraries into .tar.zst archives")]
@@ -173,13 +176,17 @@ fn resolve_timestamp(generated_at: Option<String>) -> Result<String, PackageCliE
     }
 }
 
-/// Write the manifest JSON beside the archive and return its path.
+/// Write both manifest names beside the archive and return the current one.
 fn write_manifest(output: &PackageOutput, out_dir: &Path) -> Result<PathBuf, PackageCliError> {
     let manifest_json = generate_manifest_json(&output.manifest)?;
-    let manifest_filename = format!("manifest-{}.json", output.manifest.target());
-    let manifest_path = out_dir.join(manifest_filename);
-    std::fs::write(&manifest_path, &manifest_json).map_err(PackagingError::from)?;
-    Ok(manifest_path)
+    let target = output.manifest.target();
+    let dir = Dir::open_ambient_dir(out_dir, ambient_authority()).map_err(PackagingError::from)?;
+    dir.write(legacy_manifest_filename(target), &manifest_json)
+        .map_err(PackagingError::from)?;
+    let manifest_name = manifest_filename(output.manifest.toolchain(), target);
+    dir.write(&manifest_name, &manifest_json)
+        .map_err(PackagingError::from)?;
+    Ok(out_dir.join(manifest_name))
 }
 
 /// Lint crates that the oldest installer a caller can still select can prune.

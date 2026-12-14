@@ -6,9 +6,10 @@
 
 use std::{io::Write, time::Instant};
 
-use camino::{Utf8Path, Utf8PathBuf};
+use camino::Utf8PathBuf;
 
 mod announce;
+mod channel;
 mod dry_run;
 mod entry;
 mod exit;
@@ -16,6 +17,7 @@ mod finish;
 mod lock;
 
 use announce::{report_suite_source, report_workspace_action};
+use channel::{SourceBuild, build_from_source, resolve_toolchain};
 use dry_run::run_dry;
 pub use entry::{
     run_bootstrap_command,
@@ -43,7 +45,6 @@ use crate::{
     install_metrics::InstallMode,
     list::{determine_target_dir, run_list},
     output::write_stderr_line,
-    pipeline::{PipelineContext, perform_build, stage_libraries},
     resolution::{CrateResolutionOptions, resolve_crates, validate_crate_names},
     staged_suite,
     toolchain::Toolchain,
@@ -196,18 +197,17 @@ pub(super) fn run_install(
         };
         return finish_install_and_record_metrics(&finish_context, stderr);
     }
-    let context = PipelineContext {
-        workspace_root: &plan.workspace_root,
-        toolchain: &plan.toolchain,
-        target_dir: &plan.target_dir,
-        jobs: args.jobs,
-        verbosity: args.verbosity,
-        experimental: args.lint_selection.experimental,
-        quiet: args.quiet,
-    };
     // Step 4: Build and stage
-    let build_results = perform_build(&context, &plan.requested_crates, stderr)?;
-    let staging_path = stage_libraries(&context, &build_results, stderr)?;
+    let staging_path = build_from_source(
+        args,
+        &SourceBuild {
+            workspace_root: &plan.workspace_root,
+            toolchain: &plan.toolchain,
+            target_dir: &plan.target_dir,
+            requested_crates: &plan.requested_crates,
+        },
+        stderr,
+    )?;
     // Step 5: Generate wrapper scripts if requested
     report_suite_source(InstallMode::Build, stdout)?;
     let finish_context = FinishInstallContext {
@@ -300,17 +300,6 @@ fn ensure_whitaker_workspace(
     ensure_workspace(dirs, &plan)
 }
 
-/// Detect the workspace toolchain or apply an explicit channel override.
-pub(super) fn resolve_toolchain(
-    workspace_root: &Utf8Path,
-    override_channel: Option<&str>,
-) -> Result<Toolchain> {
-    override_channel.map_or_else(
-        || Toolchain::detect(workspace_root),
-        |channel| Ok(Toolchain::with_override(workspace_root, channel)),
-    )
-}
-
 /// Install the toolchain and extra components when absent.
 fn ensure_toolchain_installed(
     toolchain: &Toolchain,
@@ -367,3 +356,6 @@ pub(super) fn resolve_requested_crates(args: &InstallArgs) -> Result<Vec<CrateNa
 #[cfg(test)]
 #[path = "../tests/mod.rs"]
 mod tests;
+
+#[cfg(test)]
+mod toolchain_tests;
