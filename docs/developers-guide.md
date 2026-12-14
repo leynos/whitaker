@@ -3959,6 +3959,34 @@ the pin only after every caller has been repinned to an installer that names
 its own toolchain. Both names are checked by
 `scripts/check-forced-rolling-assets.sh` and `scripts/check_prune_safety.py`.
 
+#### Who meets the source-build refusal after a pin move
+
+An installer that falls back to a source build compiles the clone of the
+default branch. Once the clone's `rust-toolchain.toml` names a different
+channel from the installer's embedded snapshot, that build would pair one
+generation's toolchain with another's sources. The installer refuses it with
+`InstallerError::ToolchainDetection`: "the Whitaker clone pins X, but this
+installer builds with Y". The message offers three remedies: pass
+`--suite-version` with a release that matches the installer, pass
+`--toolchain X` to build with the clone's toolchain, or install a newer
+`whitaker-installer`. Upgrading the installer is the one that fixes the cause.
+
+Only a caller that reaches a source build can meet the refusal, which means a
+target for which the release holds no prebuilt library for the installer's own
+generation. After the move to `nightly-2026-11-26` that is:
+
+- a caller on an installer built before the move, on a target whose previous
+  generation (`nightly-2026-05-28`) is not served, which is a target the
+  rolling release has never published or whose archives were withdrawn; and
+- a caller on any installer that passes `--build-only` or `--experimental`,
+  since both force a source build regardless of what is published.
+
+A caller on a target the release serves finds its previous-generation manifest
+and installs the prebuilt library, so it never sees the refusal. It still has
+to repin before the release retires that generation, which happens when a third
+generation is published. Callers that set `--no-source-fallback` fail earlier,
+with `SourceFallbackForbidden`, and do not reach this check.
+
 ### Which libraries the rolling archive ships
 
 `whitaker-package-lints --release-dir` ships `libwhitaker_suite` and the crates
