@@ -3887,6 +3887,39 @@ Without explicit declarations, Cargo would infer fallback names such as
 workflow invocations, so release and rolling-release builds would fail even
 though the source files exist.
 
+### The installer release defines the toolchain generation
+
+An installer takes its toolchain from the Clippy snapshot manifest compiled
+into it (`installer/clippy-snapshot.toml`, field `toolchain`), not from
+`rust-toolchain.toml` in the clone of the default branch. `--toolchain` still
+overrides it. A pin move on the default branch therefore no longer changes
+which toolchain, prebuilt library or Clippy snapshot an already released
+installer asks for. A unit test keeps the embedded `toolchain` equal to the
+channel in `rust-toolchain.toml`, so a pin move changes both in one commit.
+
+The rolling release names its per-target manifests accordingly:
+
+- `manifest-<toolchain>-<target>.json` is what an installer built for that
+  generation requests, for example
+  `manifest-nightly-2026-05-28-x86_64-unknown-linux-gnu.json`.
+- `manifest-<target>.json` is the legacy name that installers up to and
+  including 0.3.0 request. `whitaker-package-lints` writes it with the same
+  bytes as the toolchain-named manifest, so those installers keep working for
+  as long as the rolling release is on the generation their callers expect. It
+  exists only for them; do not request it from new code.
+
+The release serves the current and the previous generation:
+`scripts/publish-rolling-release.sh` keeps the two newest toolchain-named
+manifests per target (`RETAINED_GENERATIONS`) and the archives they name, and
+withdraws older ones. That window is what lets callers repin over days after a
+pin move without a source build of the suite on every CI run.
+
+Because the legacy name always carries the current generation, a toolchain move
+on the default branch breaks any caller still on a legacy-name installer. Move
+the pin only after every caller has been repinned to an installer that names
+its own toolchain. Both names are checked by
+`scripts/check-forced-rolling-assets.sh` and `scripts/check_prune_safety.py`.
+
 ### Which libraries the rolling archive ships
 
 `whitaker-package-lints --release-dir` ships `libwhitaker_suite` and the crates

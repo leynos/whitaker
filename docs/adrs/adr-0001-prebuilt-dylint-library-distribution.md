@@ -283,8 +283,19 @@ from source directly. The prebuilt attempt is inserted between toolchain
 resolution and local compilation in `run_install()`.
 
 The CI workflow now uploads target-specific manifests as
-`manifest-<target>.json` alongside the `.tar.zst` archives, preventing filename
-collisions across the five-target build matrix.
+`manifest-<toolchain>-<target>.json` alongside the `.tar.zst` archives,
+preventing filename collisions across the five-target build matrix. The same
+bytes are also published as `manifest-<target>.json`, the name installers up to
+0.3.0 request; see "The installer release defines the toolchain generation" in
+the developers' guide.
+
+The rolling release serves the current and the previous generation. Callers
+repin to a new installer over days, so while a pin move rolls out, callers
+still on the previous installer ask for the previous generation's manifest and
+archive. Withdrawing them would turn each of those CI runs into a source build
+of the suite. `scripts/publish-rolling-release.sh` therefore keeps the two
+newest toolchain-named manifests per target (`RETAINED_GENERATIONS`, default
+2), and the archives they name, and withdraws older ones.
 
 Custom `Deserialize` implementations were added to all artefact newtypes
 (`GitSha`, `ToolchainChannel`, `TargetTriple`, `Sha256Digest`, `SchemaVersion`)

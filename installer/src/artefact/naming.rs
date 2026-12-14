@@ -13,6 +13,49 @@ const ARTEFACT_PREFIX: &str = "whitaker-lints";
 /// The fixed file extension for artefact archives.
 const ARTEFACT_EXTENSION: &str = ".tar.zst";
 
+/// Name the per-target manifest for one toolchain generation.
+///
+/// This is the name current installers request:
+/// `manifest-<toolchain>-<target>.json`. It carries the toolchain so an
+/// installer built for one generation can never be handed another
+/// generation's manifest by a rolling release that has since moved on.
+///
+/// # Examples
+///
+/// ```
+/// use whitaker_installer::artefact::naming::manifest_filename;
+///
+/// assert_eq!(
+///     manifest_filename("nightly-2026-05-28", "x86_64-unknown-linux-gnu"),
+///     "manifest-nightly-2026-05-28-x86_64-unknown-linux-gnu.json"
+/// );
+/// ```
+#[must_use]
+pub fn manifest_filename(toolchain: &str, target: &str) -> String {
+    format!("manifest-{toolchain}-{target}.json")
+}
+
+/// Name the legacy per-target manifest, `manifest-<target>.json`.
+///
+/// Installers up to and including 0.3.0 request this name and take their
+/// toolchain from the clone of the default branch. The rolling release keeps
+/// publishing it, with the same bytes as the current generation's
+/// [`manifest_filename`], so those installers keep working until every caller
+/// has moved to an installer that names its own toolchain.
+///
+/// # Examples
+///
+/// ```
+/// use whitaker_installer::artefact::naming::legacy_manifest_filename;
+///
+/// assert_eq!(
+///     legacy_manifest_filename("x86_64-unknown-linux-gnu"),
+///     "manifest-x86_64-unknown-linux-gnu.json"
+/// );
+/// ```
+#[must_use]
+pub fn legacy_manifest_filename(target: &str) -> String { format!("manifest-{target}.json") }
+
 /// A fully-qualified artefact archive name.
 ///
 /// Constructed from a git SHA, toolchain channel, and target triple, this
@@ -132,6 +175,18 @@ mod tests {
         assert_eq!(name.git_sha().as_str(), "abc1234");
         assert_eq!(name.toolchain().as_str(), "nightly-2026-05-28");
         assert_eq!(name.target().as_str(), "x86_64-unknown-linux-gnu");
+    }
+
+    #[rstest]
+    fn manifest_names_carry_the_toolchain_and_the_legacy_name_does_not() {
+        assert_eq!(
+            manifest_filename("nightly-2026-05-28", "aarch64-apple-darwin"),
+            "manifest-nightly-2026-05-28-aarch64-apple-darwin.json"
+        );
+        assert_eq!(
+            legacy_manifest_filename("aarch64-apple-darwin"),
+            "manifest-aarch64-apple-darwin.json"
+        );
     }
 
     #[rstest]

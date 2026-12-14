@@ -17,6 +17,7 @@ use whitaker_installer::{
         error::ArtefactError,
         git_sha::GitSha,
         manifest::GeneratedAt,
+        naming::{legacy_manifest_filename, manifest_filename},
         packaging::{PackageOutput, PackageParams, generate_manifest_json, package_artefact},
         packaging_error::PackagingError,
         target::TargetTriple,
@@ -28,7 +29,8 @@ use whitaker_installer::{
 
 /// Package prebuilt lint libraries into `.tar.zst` archives following
 /// the ADR-001 naming convention and write a sidecar
-/// `manifest-<target>.json`.
+/// `manifest-<toolchain>-<target>.json`, plus the same bytes as the legacy
+/// `manifest-<target>.json` that installers up to 0.3.0 request.
 #[derive(Parser, Debug)]
 #[command(name = "whitaker-package-lints", version)]
 #[command(about = "Package prebuilt lint libraries into .tar.zst archives")]
@@ -173,11 +175,16 @@ fn resolve_timestamp(generated_at: Option<String>) -> Result<String, PackageCliE
     }
 }
 
-/// Write the manifest JSON beside the archive and return its path.
+/// Write both manifest names beside the archive and return the current one.
 fn write_manifest(output: &PackageOutput, out_dir: &Path) -> Result<PathBuf, PackageCliError> {
     let manifest_json = generate_manifest_json(&output.manifest)?;
-    let manifest_filename = format!("manifest-{}.json", output.manifest.target());
-    let manifest_path = out_dir.join(manifest_filename);
+    let target = output.manifest.target().to_string();
+    let legacy_path = out_dir.join(legacy_manifest_filename(&target));
+    std::fs::write(&legacy_path, &manifest_json).map_err(PackagingError::from)?;
+    let manifest_path = out_dir.join(manifest_filename(
+        output.manifest.toolchain().as_str(),
+        &target,
+    ));
     std::fs::write(&manifest_path, &manifest_json).map_err(PackagingError::from)?;
     Ok(manifest_path)
 }

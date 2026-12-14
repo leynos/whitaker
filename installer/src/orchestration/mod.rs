@@ -30,6 +30,7 @@ pub use lock::with_install_lock;
 
 use crate::{
     cli::{Cli, Command, InstallArgs},
+    clippy_snapshot::embedded_manifest,
     crate_name::CrateName,
     deps::{SourcePolicy, SystemCommandExecutor, install_dylint_tools_with_output},
     dirs::{BaseDirs, SystemBaseDirs},
@@ -300,15 +301,24 @@ fn ensure_whitaker_workspace(
     ensure_workspace(dirs, &plan)
 }
 
-/// Detect the workspace toolchain or apply an explicit channel override.
+/// Resolve the toolchain this installer release was built for.
+///
+/// The channel comes from the Clippy snapshot manifest compiled into the
+/// installer, not from `rust-toolchain.toml` in the clone of the default
+/// branch. The clone moves whenever the repository's pin does, so reading it
+/// made every installed installer follow the tip: a pin move on the default
+/// branch changed which toolchain, prebuilt manifest and Clippy snapshot each
+/// existing release asked for. An installer release now defines its
+/// generation. An explicit `--toolchain` still wins.
 pub(super) fn resolve_toolchain(
     workspace_root: &Utf8Path,
     override_channel: Option<&str>,
 ) -> Result<Toolchain> {
-    override_channel.map_or_else(
-        || Toolchain::detect(workspace_root),
-        |channel| Ok(Toolchain::with_override(workspace_root, channel)),
-    )
+    let channel = match override_channel {
+        Some(channel) => channel,
+        None => embedded_manifest()?.toolchain.as_str(),
+    };
+    Ok(Toolchain::with_override(workspace_root, channel))
 }
 
 /// Install the toolchain and extra components when absent.
@@ -367,3 +377,6 @@ pub(super) fn resolve_requested_crates(args: &InstallArgs) -> Result<Vec<CrateNa
 #[cfg(test)]
 #[path = "../tests/mod.rs"]
 mod tests;
+
+#[cfg(test)]
+mod toolchain_tests;

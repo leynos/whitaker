@@ -54,7 +54,7 @@ struct FixtureDownloader {
 
 impl ArtefactDownloader for FixtureDownloader {
     /// Return the fixture manifest without contacting the network.
-    fn download_manifest(&self, _target: &str) -> Result<String, DownloadError> {
+    fn download_manifest(&self, _toolchain: &str, _target: &str) -> Result<String, DownloadError> {
         Ok(self.manifest.clone())
     }
 

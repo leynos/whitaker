@@ -68,7 +68,7 @@ impl StubDownloader {
 }
 
 impl ArtefactDownloader for StubDownloader {
-    fn download_manifest(&self, _target: &str) -> Result<String, DownloadError> {
+    fn download_manifest(&self, _toolchain: &str, _target: &str) -> Result<String, DownloadError> {
         let behaviour = self
             .manifest
             .lock()

@@ -152,7 +152,7 @@ fn run_pipeline(
             format!("Checking for prebuilt artefacts for {}...", config.target),
         );
     }
-    let manifest_json = downloader.download_manifest(config.target)?;
+    let manifest_json = downloader.download_manifest(config.toolchain, config.target)?;
 
     // Step 2: Parse and validate manifest.
     let manifest = parse_manifest(&manifest_json)?;

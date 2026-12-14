@@ -50,6 +50,16 @@ repository=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must be set}
 tag=${ROLLING_TAG:-rolling}
 asset_list=${RELEASE_ASSET_LIST:-dist/release-assets.txt}
 
+# How many toolchain generations the release serves: the current one and the
+# one before it. An installer names its own toolchain in the manifest it
+# requests (`manifest-<toolchain>-<target>.json`), and callers repin to a new
+# installer over days. While a pin move on the default branch is rolling out,
+# every caller still on the previous installer asks for the previous
+# generation; a missing manifest there means a source build of the suite on
+# every CI run. The legacy `manifest-<target>.json` always names the newest
+# generation and is never counted or removed here.
+RETAINED_GENERATIONS=${RETAINED_GENERATIONS:-2}
+
 [[ -f "${asset_list}" ]] || {
     echo "::error::${asset_list} is missing; nothing to publish." >&2
     exit 1
@@ -206,14 +216,58 @@ gh release edit "${tag}" --title "${title}" --notes "${notes}" >/dev/null
 # is the partial-matrix failure mode: a target whose leg failed keeps its old
 # manifest, and losing that manifest from the download must stop the run rather
 # than strand the target on an archive this same run deletes.
+# Toolchain-named manifests beyond `RETAINED_GENERATIONS` per target are
+# withdrawn first, so the archives only they name fall out of the reference set
+# and are removed by the clean-up below. Generations are ordered by the date in
+# the nightly channel. The legacy per-target manifest does not match the
+# pattern and is never touched.
+superseded_generation_manifests() {
+    {
+        for name in ${published_names+"${published_names[@]}"}; do
+            printf '%s\n' "${name}"
+        done
+        for path in ${manifest_assets+"${manifest_assets[@]}"}; do
+            basename -- "${path}"
+        done
+    } | sort -u \
+        | sed -nE 's/^manifest-(nightly-[0-9]{4}-[0-9]{2}-[0-9]{2})-(.+)\.json$/\2\t\1\t&/p' \
+        | sort -t "$(printf '\t')" -k1,1 -k2,2r \
+        | awk -F '\t' -v keep="${RETAINED_GENERATIONS}" '
+            $1 != target { target = $1; rank = 0 }
+            { rank++ }
+            rank > keep { print $3 }'
+}
+
+superseded_output=$(superseded_generation_manifests)
+superseded_manifests=()
+if [[ -n "${superseded_output}" ]]; then
+    mapfile -t superseded_manifests <<<"${superseded_output}"
+fi
+
+is_superseded_manifest() {
+    local needle=$1 name
+    for name in ${superseded_manifests+"${superseded_manifests[@]}"}; do
+        [[ "${name}" == "${needle}" ]] && return 0
+    done
+    return 1
+}
+
+for name in ${superseded_manifests+"${superseded_manifests[@]}"}; do
+    echo "Withdrawing ${name}: older than the ${RETAINED_GENERATIONS} generations served."
+    gh release delete-asset "${tag}" "${name}" --yes
+done
+
 expected_manifests=()
 for name in ${published_names+"${published_names[@]}"}; do
     case "${name}" in
-        manifest-*.json) expected_manifests+=("${name}") ;;
+        manifest-*.json)
+            is_superseded_manifest "${name}" || expected_manifests+=("${name}")
+            ;;
     esac
 done
 for path in ${manifest_assets+"${manifest_assets[@]}"}; do
-    expected_manifests+=("$(basename -- "${path}")")
+    name=$(basename -- "${path}")
+    is_superseded_manifest "${name}" || expected_manifests+=("${name}")
 done
 
 is_expected_manifest() {

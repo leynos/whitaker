@@ -230,19 +230,26 @@ def check_toolchain(directory: Path, expected: str) -> list[str]:
     ]
 
 
-def sidecar_manifest(archive: Path) -> Path:
-    """Return the manifest path that pairs with ``archive``.
+def sidecar_manifests(archive: Path) -> list[Path]:
+    """Return the manifest paths that pair with ``archive``.
+
+    Both names are published: the toolchain-named manifest that current
+    installers request, and the legacy ``manifest-<target>.json`` that
+    installers up to 0.3.0 request.
 
     >>> name = (
     ...     "whitaker-lints-abc1234-nightly-2026-05-28"
     ...     "-x86_64-unknown-linux-gnu.tar.zst"
     ... )
-    >>> sidecar_manifest(Path("d") / name).name
-    'manifest-x86_64-unknown-linux-gnu.json'
+    >>> [path.name for path in sidecar_manifests(Path("d") / name)]
+    ['manifest-nightly-2026-05-28-x86_64-unknown-linux-gnu.json', \
+'manifest-x86_64-unknown-linux-gnu.json']
     """
-    return archive.with_name(
-        f"manifest-{parse_archive_name(archive.name)['target']}.json"
-    )
+    parts = parse_archive_name(archive.name)
+    return [
+        archive.with_name(f"manifest-{parts['toolchain']}-{parts['target']}.json"),
+        archive.with_name(f"manifest-{parts['target']}.json"),
+    ]
 
 
 def check_directory(directory: Path, known: Sequence[str]) -> list[str]:
@@ -253,11 +260,13 @@ def check_directory(directory: Path, known: Sequence[str]) -> list[str]:
     problems: list[str] = []
     for archive in archives:
         problems.extend(check_archive(archive, known))
-        manifest = sidecar_manifest(archive)
-        if not manifest.is_file():
-            problems.append(f"{archive.name}: its sidecar {manifest.name} is missing")
-        else:
-            problems.extend(check_manifest(manifest, archive))
+        for manifest in sidecar_manifests(archive):
+            if not manifest.is_file():
+                problems.append(
+                    f"{archive.name}: its sidecar {manifest.name} is missing"
+                )
+            else:
+                problems.extend(check_manifest(manifest, archive))
     return problems
 
 

@@ -72,9 +72,13 @@ fn happy_path_returns_success() {
     let manifest_json = prebuilt_manifest_json(TOOLCHAIN, TARGET, &fake_sha);
 
     let mut downloader = MockArtefactDownloader::new();
+    // The installer names its own toolchain: it must not be handed whichever
+    // generation the rolling release happens to hold.
     downloader
         .expect_download_manifest()
-        .returning(move |_| Ok(manifest_json.clone()));
+        .withf(|toolchain, target| toolchain == TOOLCHAIN && target == TARGET)
+        .times(1)
+        .returning(move |_, _| Ok(manifest_json.clone()));
     downloader
         .expect_download_archive()
         .returning(|_filename, dest| std::fs::write(dest, FAKE_ARCHIVE).map_err(DownloadError::Io));
@@ -105,7 +109,7 @@ fn manifest_download_errors_return_fallback(
         |downloader, _extractor| {
             downloader
                 .expect_download_manifest()
-                .returning(move |_| Err(make_error()));
+                .returning(move |_, _| Err(make_error()));
         },
         expected_substring,
     );
@@ -137,7 +141,7 @@ fn manifest_validation_errors_return_fallback() {
                 let manifest_json = prebuilt_manifest_json(toolchain, target, "a".repeat(64));
                 downloader
                     .expect_download_manifest()
-                    .returning(move |_| Ok(manifest_json.clone()));
+                    .returning(move |_, _| Ok(manifest_json.clone()));
             },
             expected_reason_substring,
         );
@@ -152,7 +156,7 @@ fn checksum_mismatch_returns_fallback() {
             let manifest_json = prebuilt_manifest_json(TOOLCHAIN, TARGET, "a".repeat(64));
             downloader
                 .expect_download_manifest()
-                .returning(move |_| Ok(manifest_json.clone()));
+                .returning(move |_, _| Ok(manifest_json.clone()));
             downloader
                 .expect_download_archive()
                 .returning(|_filename, dest| {
@@ -171,7 +175,7 @@ fn extraction_failure_returns_fallback() {
             let manifest_json = prebuilt_manifest_json(TOOLCHAIN, TARGET, &fake_sha);
             downloader
                 .expect_download_manifest()
-                .returning(move |_| Ok(manifest_json.clone()));
+                .returning(move |_, _| Ok(manifest_json.clone()));
             downloader
                 .expect_download_archive()
                 .returning(|_filename, dest| {
@@ -200,7 +204,7 @@ fn destination_creation_failure_returns_fallback() {
     let mut downloader = MockArtefactDownloader::new();
     downloader
         .expect_download_manifest()
-        .returning(move |_| Ok(manifest_json.clone()));
+        .returning(move |_, _| Ok(manifest_json.clone()));
     downloader
         .expect_download_archive()
         .returning(|_filename, dest| std::fs::write(dest, FAKE_ARCHIVE).map_err(DownloadError::Io));
@@ -236,7 +240,7 @@ fn a_quiet_forbidden_run_returns_the_reason_without_writing_to_stderr() {
     };
 
     let mut downloader = MockArtefactDownloader::new();
-    downloader.expect_download_manifest().returning(|_| {
+    downloader.expect_download_manifest().returning(|_, _| {
         Err(DownloadError::NotFound {
             url: "https://example.invalid/manifest.json".to_owned(),
         })
@@ -278,7 +282,7 @@ fn a_loud_forbidden_run_reports_the_absence_without_promising_a_fallback() {
     };
 
     let mut downloader = MockArtefactDownloader::new();
-    downloader.expect_download_manifest().returning(|_| {
+    downloader.expect_download_manifest().returning(|_, _| {
         Err(DownloadError::NotFound {
             url: "https://example.invalid/manifest.json".to_owned(),
         })

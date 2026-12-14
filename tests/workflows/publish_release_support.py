@@ -22,6 +22,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import shlex
 import stat
 import subprocess
@@ -98,14 +99,27 @@ class PublishRun:
         return [record for record in self.records if record["kind"] in MUTATIONS]
 
 
+_TOOLCHAIN_NAMED = re.compile(
+    r"^manifest-(?P<toolchain>nightly-\d{4}-\d{2}-\d{2})-(?P<target>.+)\.json$"
+)
+
+
+def _manifest_parts(name: str) -> tuple[str, str]:
+    """Return the toolchain and target a manifest asset's name carries.
+
+    The legacy name `manifest-<target>.json` carries no toolchain, so it reports
+    the pinned default; a toolchain-named manifest reports its own.
+    """
+    named = _TOOLCHAIN_NAMED.match(name)
+    if named:
+        return named["toolchain"], named["target"]
+    return "nightly-2026-05-28", name.removeprefix("manifest-").removesuffix(".json")
+
+
 def _default_manifest(name: str) -> dict[str, str]:
     """Return a valid manifest body for a seeded manifest asset."""
-    target = name.removeprefix("manifest-").removesuffix(".json")
-    return {
-        "git_sha": "old1234",
-        "toolchain": "nightly-2026-05-28",
-        "target": target,
-    }
+    toolchain, target = _manifest_parts(name)
+    return {"git_sha": "old1234", "toolchain": toolchain, "target": target}
 
 
 def _staged_manifest(name: str, local_assets: list[str]) -> dict[str, str]:
@@ -116,13 +130,12 @@ def _staged_manifest(name: str, local_assets: list[str]) -> dict[str, str]:
     naming the old archive would make the old archive referenced by the new
     generation and silently defeat the superseded-archive assertions.
     """
-    target = name.removeprefix("manifest-").removesuffix(".json")
-    suffix = f"-{target}.tar.zst"
+    named_toolchain, target = _manifest_parts(name)
+    suffix = f"-{named_toolchain}-{target}.tar.zst"
     for asset in local_assets:
         if asset.startswith("whitaker-lints-") and asset.endswith(suffix):
-            middle = asset.removeprefix("whitaker-lints-").removesuffix(suffix)
-            sha, _, toolchain = middle.partition("-")
-            return {"git_sha": sha, "toolchain": toolchain, "target": target}
+            sha = asset.removeprefix("whitaker-lints-").removesuffix(suffix)
+            return {"git_sha": sha, "toolchain": named_toolchain, "target": target}
     return _default_manifest(name)
 
 
