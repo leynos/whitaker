@@ -69,11 +69,12 @@ impl Toolchain {
     ///
     /// # Errors
     ///
-    /// Returns an error if the toolchain file is not found or cannot be parsed.
+    /// Returns an error if the toolchain file is not found, cannot be
+    /// inspected (a metadata error is not absence), or cannot be parsed.
     pub fn detect(workspace_root: &Utf8Path) -> Result<Self> {
         let toolchain_path = workspace_root.join("rust-toolchain.toml");
 
-        if !toolchain_path.exists() {
+        if !toolchain_path.try_exists()? {
             return Err(InstallerError::ToolchainFileNotFound {
                 path: toolchain_path,
             });

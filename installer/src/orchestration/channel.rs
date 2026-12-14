@@ -6,6 +6,7 @@ use crate::{
     cli::InstallArgs,
     clippy_snapshot::embedded_manifest,
     error::{InstallerError, Result},
+    pipeline::PipelineContext,
     toolchain::Toolchain,
 };
 
@@ -66,7 +67,7 @@ pub(super) fn clone_pin_differing_from(
 ///
 /// Returns [`InstallerError::ToolchainDetection`] when the clone pins
 /// another channel, or the detection error when its pin cannot be read.
-pub(super) fn refuse_skewed_source_build(
+fn refuse_skewed_source_build(
     args: &InstallArgs,
     workspace_root: &Utf8Path,
     toolchain: &Toolchain,
@@ -84,6 +85,32 @@ pub(super) fn refuse_skewed_source_build(
                 installer = toolchain.channel(),
             ),
         })
+    })
+}
+
+/// Describe the source build, once nothing stands in its way.
+///
+/// This is the only door to `perform_build`: the guard runs before the context
+/// that the build needs can exist, so no caller can compile a skewed clone.
+///
+/// # Errors
+///
+/// Returns the error [`refuse_skewed_source_build`] raises.
+pub(super) fn source_build_context<'a>(
+    args: &InstallArgs,
+    workspace_root: &'a Utf8Path,
+    toolchain: &'a Toolchain,
+    target_dir: &'a Utf8Path,
+) -> Result<PipelineContext<'a>> {
+    refuse_skewed_source_build(args, workspace_root, toolchain)?;
+    Ok(PipelineContext {
+        workspace_root,
+        toolchain,
+        target_dir,
+        jobs: args.jobs,
+        verbosity: args.verbosity,
+        experimental: args.lint_selection.experimental,
+        quiet: args.quiet,
     })
 }
 
