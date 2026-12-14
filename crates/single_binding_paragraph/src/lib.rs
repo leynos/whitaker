@@ -4,6 +4,7 @@
 //! The pass is deliberately diagnostic-silent in this milestone: the backward
 //! slice arrives in 8.3.2 and diagnostics in 8.3.3.
 #![cfg_attr(feature = "dylint-driver", feature(rustc_private))]
+#![cfg_attr(feature = "dylint-driver", feature(default_field_values))]
 
 #[cfg(feature = "dylint-driver")]
 mod driver;

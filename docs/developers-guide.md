@@ -274,7 +274,7 @@ The driver's observable surface is deliberately small: prepared metadata bytes
 on stdout, its own operation-named error on stderr when a failure happens
 before a child exists, and the child's inherited diagnostics and exit status
 otherwise. It adds no `tracing` or `metrics` instrumentation. The crate is a
-patched vendored copy of `dylint_testing` 6.3.0, so new instrumentation
+patched vendored copy of `dylint_testing` 6.5.0, so new instrumentation
 dependencies would widen a vendored dependency surface that exists only to
 carry a few local patches, and a library cannot install the subscriber those
 events would need. The process boundary is asserted by the integration tests
@@ -672,11 +672,11 @@ To debug, override the profile for one invocation rather than editing it. Pass
 in the environment. Never change the committed profile to get debug information
 back.
 
-The `[unstable] no-embed-metadata = true` key in `.cargo/config.toml` is a
+The `[unstable] embed-metadata = false` key in `.cargo/config.toml` is a
 nightly-only Cargo setting tied to the dated nightly pinned in
-`rust-toolchain.toml`. Whoever changes that pin to a nightly from 2026-07-31
-onward must replace the key with `embed-metadata = false`. Stable and beta
-toolchains ignore it.
+`rust-toolchain.toml`. Pins through 2026-07-18 need `no-embed-metadata = true`
+instead; whoever moves the pin across that boundary must swap the key. Stable
+and beta toolchains ignore it.
 
 ### Build standard
 
@@ -702,7 +702,7 @@ the Makefile needs `mold` on the `PATH` (for example
 `sudo apt-get install mold`, or your distribution's package) and a GCC driver
 of 12.1 or newer; with an older GCC, upgrade it or select clang as the linker
 driver with `CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=clang`. The Dylint
-lint-library toolchain (`nightly-2026-05-28` today) is the pinned channel
+lint-library toolchain (`nightly-2026-11-26` today) is the pinned channel
 itself, so the application pin and the lint-library toolchain are one.
 
 #### Cranelift backend support
@@ -710,7 +710,7 @@ itself, so the application pin and the lint-library toolchain are one.
 Exception: Cranelift is not the development-profile backend. The Dylint lint
 crates and the root `whitaker` crate are coupled to one nightly's
 `rustc_private` APIs, and the suite has not been measured under the Cranelift
-backend. Recorded state: the pin is `nightly-2026-05-28`; no measurement has
+backend. Recorded state: the pin is `nightly-2026-11-26`; no measurement has
 been taken on it, and the review is deferred to 1 April 2027.
 
 ### Test profiles
@@ -1217,7 +1217,7 @@ The pinned Dylint host tools follow the same rule.
 `scripts/install-dylint-tools.sh` once ran `cargo install --locked` for
 `cargo-dylint` and `dylint-link` into a `mktemp -d` root, so both were
 recompiled on every run and never cached. It now downloads the upstream
-`trailofbits/dylint` v6.3.0 prebuilt Linux release archives, verifies each
+`trailofbits/dylint` v6.5.0 prebuilt Linux release archives, verifies each
 against a SHA-256 digest pinned in the script, and installs the executables
 into the caller's root. Only a version with a pinned digest can be installed;
 any other version is a hard error rather than an unverified download or a
@@ -3563,7 +3563,7 @@ parser APIs, snapshots, and proof tooling.
 The estate's `rust-toolchain-policy` rule (RT-023, RT-024, RT-025) expects a
 pinned nightly to be at most 56 days old and moved by Dependabot's
 `rust-toolchain` entry. Whitaker is the recorded exception: the pinned channel,
-`nightly-2026-05-28`, is coupled to the `ra_ap_syntax` parser snapshot and to
+`nightly-2026-11-26`, is coupled to the `ra_ap_syntax` parser snapshot and to
 the vendored `clippy_utils`, which track `rustc_private` APIs of one specific
 nightly. A bare date bump breaks both, so the pin moves only through the
 runbooks below, never through an automated bump or to satisfy the freshness
@@ -3959,6 +3959,34 @@ the pin only after every caller has been repinned to an installer that names
 its own toolchain. Both names are checked by
 `scripts/check-forced-rolling-assets.sh` and `scripts/check_prune_safety.py`.
 
+#### Who meets the source-build refusal after a pin move
+
+An installer that falls back to a source build compiles the clone of the
+default branch. Once the clone's `rust-toolchain.toml` names a different
+channel from the installer's embedded snapshot, that build would pair one
+generation's toolchain with another's sources. The installer refuses it with
+`InstallerError::ToolchainDetection`: "the Whitaker clone pins X, but this
+installer builds with Y". The message offers three remedies: pass
+`--suite-version` with a release that matches the installer, pass
+`--toolchain X` to build with the clone's toolchain, or install a newer
+`whitaker-installer`. Upgrading the installer is the one that fixes the cause.
+
+Only a caller that reaches a source build can meet the refusal, which means a
+target for which the release holds no prebuilt library for the installer's own
+generation. After the move to `nightly-2026-11-26` that is:
+
+- a caller on an installer built before the move, on a target whose previous
+  generation (`nightly-2026-05-28`) is not served, which is a target the
+  rolling release has never published or whose archives were withdrawn; and
+- a caller on any installer that passes `--build-only` or `--experimental`,
+  since both force a source build regardless of what is published.
+
+A caller on a target the release serves finds its previous-generation manifest
+and installs the prebuilt library, so it never sees the refusal. It still has
+to repin before the release retires that generation, which happens when a third
+generation is published. Callers that set `--no-source-fallback` fail earlier,
+with `SourceFallbackForbidden`, and do not reach this check.
+
 ### Which libraries the rolling archive ships
 
 `whitaker-package-lints --release-dir` ships `libwhitaker_suite` and the crates
@@ -4225,7 +4253,7 @@ Example entry:
 [[dependency_binaries]]
 package = "cargo-dylint"
 binary = "cargo-dylint"
-version = "6.3.0"
+version = "6.5.0"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/trailofbits/dylint"
 ```
@@ -4751,7 +4779,22 @@ shared helpers, both in `crates/function_attrs_follow_docs/src/driver.rs`:
   or ends at or before the item's start (outer attributes on current
   nightlies). Dummy item spans are treated as vacuously in-bounds.
 
-Unit coverage for both rules lives in
+- **Hidden attribute-macro attributes.** From `nightly-2026-10-30` rustc
+  consumes an attribute macro such as `#[fixture]` or `#[rstest]` before HIR,
+  so no HIR attribute stands for it. Neither does a parsed kind outside the
+  whitelist above, such as `#[cold]`. `recover_hidden_attributes`
+  (`crates/function_attrs_follow_docs/src/driver_hidden_attrs.rs`) reads the
+  source text above each doc comment with `SourceMap::span_to_prev_source` and
+  walks backwards over `#[...]` attributes that no HIR span accounts for. The
+  walk steps over attributes HIR does report, and stops at anything else (the
+  previous item, a comment, an inner attribute), so a doc comment never borrows
+  an attribute that belongs to an earlier item. The bracket match counts `[` and
+  `]` only: a `]` inside a string in the attribute's arguments can defeat it,
+  and the attribute is then missed rather than misreported.
+  `ui/fail_doc_after_fixture` and `ui/pass_macro_attribute_of_earlier_item` pin
+  the behaviour.
+
+Unit coverage for the first two rules lives in
 `crates/function_attrs_follow_docs/src/tests/order_detection.rs`
 (`parsed_attribute_span_recovers_whitelisted_kinds` and
 `attribute_within_item_span_boundaries`).
@@ -6992,15 +7035,17 @@ not use it for other symbol exports.
 
 The entry point, `register_suite_entry`, initializes Dylint's configuration,
 loads the repository's experimental opt-in, and calls
-`register_suite_lints(store, &ExperimentalSelection)`. That function always
-declares every suite lint, registers the fused pass of the always-on lints, and
-registers one pass per experimental lint whose name the selection contains.
-Each experimental lint is one `ExperimentalPass` entry of
-`experimental_passes()` (name, phase, registration function, declared lints),
-built from one pass type by `late_pass::<P>`, `early_pass::<P>`, or
-`pre_expansion_pass::<P>`, so the name a repository lists and the pass it gets
-are bound in one place and a test can check, without a `TyCtxt`, that an entry
-declares the lint it is named for. See
+`register_suite_lints(store, &ExperimentalSelection)`, a thin wrapper over
+`register_suite(registry, selection)`, which registers into any `SuiteRegistry`
+(rustc keeps the `LintStore` pass lists private, so tests register into a
+recording registry). That function always declares every suite lint, registers
+the fused pass of the always-on lints, and registers one pass per experimental
+lint whose name the selection contains. Each experimental lint is one
+`ExperimentalPass` entry of `experimental_passes()` (name, phase, registration
+function, declared lints), built from one pass type by `late_pass::<P>`,
+`early_pass::<P>`, or `pre_expansion_pass::<P>`, so the name a repository lists
+and the pass it gets are bound in one place and a test can check, without a
+`TyCtxt`, that an entry declares the lint it is named for. See
 [ADR 0014](adrs/adr-0014-per-lint-experimental-opt-in.md) and
 [Experimental opt-in APIs](#experimental-opt-in-apis).
 
@@ -7925,7 +7970,7 @@ that agrees with them and with nothing else.
 
 ## Toolchain updates
 
-`rust-toolchain.toml` pins `nightly-2026-05-28`. Dependabot's `rust-toolchain`
+`rust-toolchain.toml` pins `nightly-2026-11-26`. Dependabot's `rust-toolchain`
 entry in `.github/dependabot.yml` (directory `/`, daily, the `rust-toolchain`
 label alone, one `minor-and-patch` catch-all group) opens a pull request when a
 newer toolchain exists. Review it like any other change: CI builds and tests
@@ -7936,7 +7981,7 @@ Dependabot's toolchain fetcher publishes no release date, so a cooldown would
 delay nothing.
 
 The whitaker pin is coupled to more than the toolchain file.
-`nightly-2026-05-28` goes with the `ra_ap_syntax` parser snapshot, the Dylint
+`nightly-2026-11-26` goes with the `ra_ap_syntax` parser snapshot, the Dylint
 and `clippy_utils` revisions, `installer/clippy-snapshot.toml` and the
 documents that name it. A bare Dependabot bump therefore will not build on its
 own: when the pull request appears, move those revisions and files in the same

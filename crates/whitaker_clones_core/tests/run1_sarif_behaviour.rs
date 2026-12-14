@@ -150,16 +150,13 @@ fn when_refined(world: &Run1World) { refine_and_emit(world); }
 /// Return every result whose rule is `WHK003`.
 fn type3_results(world: &Run1World) -> Vec<whitaker_sarif::SarifResult> {
     let borrowed = world.run.borrow();
-    borrowed
-        .as_ref()
-        .map(|run| {
-            run.results
-                .iter()
-                .filter(|result| result.rule_id == WHK003_ID)
-                .cloned()
-                .collect()
-        })
-        .unwrap_or_default()
+    borrowed.as_ref().map_or_default(|run| {
+        run.results
+            .iter()
+            .filter(|result| result.rule_id == WHK003_ID)
+            .cloned()
+            .collect()
+    })
 }
 
 #[then("Run 1 contains a WHK003 result with baseline state {state}")]

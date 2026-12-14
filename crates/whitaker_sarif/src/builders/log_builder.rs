@@ -97,7 +97,7 @@ mod tests {
     fn builds_empty_log() {
         let log = SarifLogBuilder::new().build();
         assert_eq!(log.version, "2.1.0");
-        assert!(log.runs.is_empty());
+        assert_eq!(log.runs, [] as [crate::model::run::Run; 0]);
     }
 
     /// Build a log containing a run.

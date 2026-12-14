@@ -6,9 +6,11 @@
 //! trace entries and reorder expanded attributes, so the records are sorted by
 //! span before the first one is classified.
 
+use rustc_attr_ir::{Attribute as HirAttribute, AttributeKind as HirAttributeKind};
 use rustc_hir as hir;
 use rustc_lint::LateContext;
 use rustc_span::Span;
+use whitaker_lint_core::hir::{attribute_doc_str, lint_check_spans};
 
 use super::ModuleDocDisposition;
 
@@ -42,22 +44,28 @@ pub(super) fn module_attrs(
     cx.tcx
         .hir_attrs(item.hir_id())
         .iter()
-        .filter_map(|attr| module_attr(attr, inner_span))
+        .flat_map(|attr| module_attrs_of(attr, inner_span))
         .collect()
 }
 
-/// Convert one HIR attribute into a record, or drop it when unusable.
-fn module_attr(attr: &hir::Attribute, inner_span: Span) -> Option<ModuleAttr> {
-    let (is_doc, span) = match attr {
-        hir::Attribute::Unparsed(attr_item) => (attr.doc_str().is_some(), attr_item.span),
-        hir::Attribute::Parsed(kind) => (attr.doc_str().is_some(), parsed_attribute_span(kind)?),
+/// Convert one HIR attribute into the records it stands for.
+///
+/// rustc folds every lint-level attribute on an item into one parsed
+/// `LintCheck`, so that kind yields one record per distinct attribute span;
+/// every other attribute yields at most one record.
+fn module_attrs_of(attr: &HirAttribute, inner_span: Span) -> Vec<ModuleAttr> {
+    let is_doc = attribute_doc_str(attr).is_some();
+    let spans = match attr {
+        HirAttribute::Tool { item, .. } | HirAttribute::DeriveHelper(item) => vec![item.span],
+        HirAttribute::Parsed(HirAttributeKind::LintCheck(checks)) => lint_check_spans(checks),
+        HirAttribute::Parsed(kind) => parsed_attribute_span(kind).into_iter().collect(),
     };
 
-    if !is_reportable_span(span) || !span_inside(inner_span, span) {
-        return None;
-    }
-
-    Some(ModuleAttr { is_doc, span })
+    spans
+        .into_iter()
+        .filter(|span| is_reportable_span(*span) && span_inside(inner_span, *span))
+        .map(|span| ModuleAttr { is_doc, span })
+        .collect()
 }
 
 /// Report whether a span can stand in for something the user wrote.
@@ -72,11 +80,12 @@ fn is_reportable_span(span: Span) -> bool { !span.is_dummy() && !span.from_expan
 /// span; other parsed kinds likewise store no source location, and
 /// `Attribute::span()` panics for them. Only the kinds below have a span that
 /// points at the attribute the user wrote.
-fn parsed_attribute_span(kind: &hir::attrs::AttributeKind) -> Option<Span> {
+fn parsed_attribute_span(kind: &HirAttributeKind) -> Option<Span> {
     match kind {
-        hir::attrs::AttributeKind::DocComment { span, .. }
-        | hir::attrs::AttributeKind::Deprecated { span, .. } => Some(*span),
-        hir::attrs::AttributeKind::Doc(doc) => Some(doc.first_span),
+        HirAttributeKind::DocComment { span, .. } | HirAttributeKind::Deprecated { span, .. } => {
+            Some(*span)
+        }
+        HirAttributeKind::Doc(doc) => Some(doc.first_span),
         _ => None,
     }
 }

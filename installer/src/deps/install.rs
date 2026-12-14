@@ -112,13 +112,8 @@ pub(super) fn cargo_fallback_mode(executor: &dyn CommandExecutor) -> Result<Inst
 }
 
 pub(super) fn should_install_tool(status: DylintToolStatus, tool: &DependencyTool) -> bool {
-    if tool == &CARGO_DYLINT_TOOL {
-        !status.cargo_dylint
-    } else if tool == &DYLINT_LINK_TOOL {
-        !status.dylint_link
-    } else {
-        false
-    }
+    (tool == &CARGO_DYLINT_TOOL && !status.cargo_dylint)
+        || (tool == &DYLINT_LINK_TOOL && !status.dylint_link)
 }
 
 /// Install one dependency, preferring its repository release when configured.

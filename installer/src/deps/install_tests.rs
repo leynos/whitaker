@@ -151,7 +151,7 @@ const MSRV_REFUSAL: &str = concat!(
     "the required rustc version should survive, because the advice rests on it"
 )]
 #[case::pinned_install_command(
-    "cargo +stable install --locked --version 6.3.0 cargo-dylint",
+    "cargo +stable install --locked --version 6.5.0 cargo-dylint",
     "the advice should carry the full pinned install command so it stays copy-pasteable"
 )]
 #[case::skip_deps_escape_hatch(
@@ -170,7 +170,7 @@ fn source_install_failure_message_advises_on_a_version_refusal(
     let message = source_install_failure_message(
         &failure_output(MSRV_REFUSAL),
         &CARGO_DYLINT_TOOL,
-        Some("6.3.0"),
+        Some("6.5.0"),
     );
 
     assert!(message.contains(fragment), "{why}; got: {message}");
@@ -187,7 +187,7 @@ fn source_install_failure_message_omits_the_toolchain_flag() {
     let message = source_install_failure_message(
         &failure_output(MSRV_REFUSAL),
         &CARGO_DYLINT_TOOL,
-        Some("6.3.0"),
+        Some("6.5.0"),
     );
 
     assert!(
@@ -202,7 +202,7 @@ fn source_install_failure_message_passes_unrelated_failures_through() {
     let message = source_install_failure_message(
         &failure_output("cargo install failed"),
         &CARGO_DYLINT_TOOL,
-        Some("6.3.0"),
+        Some("6.5.0"),
     );
 
     assert_eq!(message, "cargo install failed");
@@ -229,10 +229,10 @@ fn is_rust_version_refusal_rejects_other_failures(#[case] message: &str) {
 fn run_cargo_install_reports_toolchain_advice_for_a_version_refusal() {
     let executor = crate::test_utils::StubExecutor::new(vec![crate::test_utils::ExpectedCall {
         cmd: "cargo",
-        args: vec!["install", "--locked", "--version", "6.3.0", "cargo-dylint"],
+        args: vec!["install", "--locked", "--version", "6.5.0", "cargo-dylint"],
         result: Ok(failure_output(MSRV_REFUSAL)),
     }]);
-    let plan = CargoInstallPlan::new(&CARGO_DYLINT_TOOL).with_version("6.3.0");
+    let plan = CargoInstallPlan::new(&CARGO_DYLINT_TOOL).with_version("6.5.0");
 
     let error = run_cargo_install(&executor, plan).expect_err("a refused source build should fail");
 
@@ -258,17 +258,17 @@ fn run_cargo_install_succeeds_without_advice_when_cargo_succeeds() {
         let executor = crate::test_utils::StubExecutor::new(vec![
             crate::test_utils::ExpectedCall {
                 cmd: "cargo",
-                args: vec!["install", "--locked", "--version", "6.3.0", "dylint-link"],
+                args: vec!["install", "--locked", "--version", "6.5.0", "dylint-link"],
                 result: Ok(success_output()),
             },
             crate::test_utils::ExpectedCall {
                 cmd: "cargo",
                 args: vec!["install", "--list"],
-                result: Ok(stdout_output("dylint-link v6.3.0:\n")),
+                result: Ok(stdout_output("dylint-link v6.5.0:\n")),
             },
         ])
         .with_env_var("PATH", path);
-        let plan = CargoInstallPlan::new(&DYLINT_LINK_TOOL).with_version("6.3.0");
+        let plan = CargoInstallPlan::new(&DYLINT_LINK_TOOL).with_version("6.5.0");
 
         let outcome = run_cargo_install(&executor, plan).expect("the source build should succeed");
 

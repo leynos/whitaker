@@ -11,6 +11,8 @@ use dylint_testing::ui::Test;
 use rstest::rstest;
 use whitaker_common::test_support::{prepare_fixture, run_test_runner};
 
+use crate::build_layout::{layout_out_directories, layout_search_flags};
+
 /// Describes a single example-based regression to run under the test harness.
 ///
 /// `name` is the example target name, `label` is the human-readable case name
@@ -170,6 +172,7 @@ fn test_harness_flags(extra_flags: &[&str], extern_crates: &[&str]) -> Result<Ve
         "-L".to_owned(),
         format!("dependency={}", deps_dir.display()),
     ]);
+    flags.extend(layout_search_flags(&deps_dir));
     for crate_name in extern_crates {
         let dependency_rlib = dependency_rlib(&deps_dir, crate_name)?;
         flags.extend([
@@ -201,6 +204,9 @@ fn dependency_directory() -> Result<PathBuf, String> {
 fn dependency_rlib(deps_dir: &Path, crate_name: &str) -> Result<PathBuf, String> {
     let prefix = format!("lib{crate_name}-");
     let mut matches = dependency_rlib_matches(deps_dir, &prefix)?;
+    for directory in layout_out_directories(deps_dir) {
+        matches.extend(dependency_rlib_matches(&directory, &prefix)?);
+    }
     matches.sort_by(|left, right| {
         // Prefer the artefact produced most recently by the current build, then
         // fall back to a stable path ordering when timestamps tie.

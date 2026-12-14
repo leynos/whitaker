@@ -73,10 +73,9 @@ fn installed_paths_ignore_stale_records_and_missing_files() {
     let staging = temporary.path().join("staging");
     std::fs::create_dir_all(&staging).expect("staging directory should be created");
     let dirs = mock_dirs(temporary.path().join("data"));
-    assert!(
-        installed_paths(&dirs)
-            .expect("a missing record should be an empty inventory")
-            .is_empty()
+    assert_eq!(
+        installed_paths(&dirs).expect("a missing record should be an empty inventory"),
+        [] as [camino::Utf8PathBuf; 0]
     );
     record_installation(
         &dirs,
@@ -85,10 +84,9 @@ fn installed_paths_ignore_stale_records_and_missing_files() {
     )
     .expect("existing staging directory should be recorded");
     std::fs::remove_dir(&staging).expect("staging directory should be removed");
-    assert!(
-        installed_paths(&dirs)
-            .expect("stale records should be ignored")
-            .is_empty()
+    assert_eq!(
+        installed_paths(&dirs).expect("stale records should be ignored"),
+        [] as [camino::Utf8PathBuf; 0]
     );
 }
 

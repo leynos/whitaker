@@ -172,6 +172,6 @@ fn install_tool_errors_when_dependency_manifest_entry_is_missing() {
         other => panic!("unexpected error: {other}"),
     }
 
-    assert!(stderr.is_empty());
+    assert_eq!(stderr, [] as [u8; 0]);
     executor.assert_finished();
 }

@@ -87,6 +87,10 @@ impl ForeignReferenceSet {
     /// refs.record_reference("tokio::fs", false);
     /// assert_eq!(refs.count(), 1);
     /// ```
+    #[expect(
+        clippy::missing_const_for_fn,
+        reason = "BTreeSet::len is not yet stable as a const fn"
+    )]
     #[must_use]
     pub fn count(&self) -> usize { self.references.len() }
 
@@ -100,6 +104,10 @@ impl ForeignReferenceSet {
     /// let refs = ForeignReferenceSet::new();
     /// assert!(refs.is_empty());
     /// ```
+    #[expect(
+        clippy::missing_const_for_fn,
+        reason = "BTreeSet::is_empty is not yet stable as a const fn"
+    )]
     #[must_use]
     pub fn is_empty(&self) -> bool { self.references.is_empty() }
 

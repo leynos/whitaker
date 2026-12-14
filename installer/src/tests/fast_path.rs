@@ -77,7 +77,7 @@ fn fast_path_context_holds_supplied_values(fast_path_fixture: FastPathFixture) {
     assert_eq!(ctx.dirs.home(), Some(PathBuf::from("/tmp")));
     assert_eq!(ctx.toolchain.channel(), "nightly-2026-05-28");
     assert_eq!(ctx.target_dir, &Utf8PathBuf::from("/tmp/target"));
-    assert!(ctx.requested_crates.is_empty());
+    assert_eq!(ctx.requested_crates, []);
 }
 
 #[rstest]

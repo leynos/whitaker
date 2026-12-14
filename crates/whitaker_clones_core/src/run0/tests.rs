@@ -130,7 +130,7 @@ fn just_below_threshold_is_rejected() {
     )
     .expect("candidate acceptance should succeed");
 
-    assert!(accepted.is_empty());
+    assert_eq!(accepted, [] as [AcceptedPair; 0]);
 }
 
 #[test]

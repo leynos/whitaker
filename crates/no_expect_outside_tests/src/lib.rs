@@ -7,12 +7,17 @@
 //! cleanly in non-driver configurations.
 
 #![cfg_attr(feature = "dylint-driver", feature(rustc_private))]
+#![cfg_attr(feature = "dylint-driver", feature(default_field_values))]
 
+#[cfg(all(feature = "dylint-driver", test))]
+extern crate rustc_lint_defs;
 #[cfg(all(feature = "dylint-driver", test))]
 extern crate thin_vec;
 
 #[cfg(all(feature = "dylint-driver", test))]
 mod behaviour;
+#[cfg(all(feature = "dylint-driver", test))]
+mod build_layout;
 #[cfg(feature = "dylint-driver")]
 mod context;
 #[cfg(feature = "dylint-driver")]

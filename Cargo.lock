@@ -640,7 +640,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users 0.5.3",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -685,27 +685,31 @@ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
 name = "dylint"
-version = "6.3.0"
+version = "6.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a34a586a3d22e87c5cd6b0b45158c4d4ec3a7fc2ea49800c8f3127eea239538b"
+checksum = "a3f842278e294fe77614c240e3b0ef392693fce11c6f98f8887274218772bff6"
 dependencies = [
  "anstyle",
  "anyhow",
  "cargo_metadata",
+ "dunce",
  "dylint_internal",
+ "libc",
  "log",
  "once_cell",
  "semver",
  "serde",
  "serde_json",
  "tempfile",
+ "toml 1.2.2+spec-1.1.0",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
 name = "dylint_internal"
-version = "6.3.0"
+version = "6.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7bc061f49eb5a4d2a440a8b40a65e3d8860f92516d118090573cfadf8c0d2fa4"
+checksum = "317c73c95c35a205eb061e0635fd93b3f5d7fef283423a62be4c307c5d0892e7"
 dependencies = [
  "anstyle",
  "anyhow",
@@ -728,9 +732,9 @@ dependencies = [
 
 [[package]]
 name = "dylint_linting"
-version = "6.3.0"
+version = "6.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1d190d4d3c83bd2e7a9ed94eaf98d58dbb89afbabd2bf4ad2d75c76a0c383718"
+checksum = "638edbb4b06f954562187cc92030c24b1bfef8889c664b79ff61fbf676acd720"
 dependencies = [
  "cargo_metadata",
  "dylint_internal",
@@ -743,7 +747,7 @@ dependencies = [
 
 [[package]]
 name = "dylint_testing"
-version = "6.3.0"
+version = "6.5.0"
 dependencies = [
  "anyhow",
  "cargo_metadata",
@@ -813,7 +817,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1014,6 +1018,7 @@ dependencies = [
  "rstest-bdd-macros",
  "rustc_ast",
  "rustc_attr_data_structures",
+ "rustc_attr_ir",
  "rustc_hir",
  "rustc_lint",
  "rustc_session",
@@ -1775,6 +1780,7 @@ dependencies = [
  "rstest",
  "rstest-bdd",
  "rstest-bdd-macros",
+ "rustc_attr_ir",
  "rustc_hir",
  "rustc_lint",
  "rustc_span",
@@ -1812,6 +1818,7 @@ dependencies = [
  "rstest-bdd",
  "rstest-bdd-macros",
  "rustc_ast",
+ "rustc_attr_ir",
  "rustc_hir",
  "rustc_lint",
  "rustc_middle",
@@ -1870,6 +1877,7 @@ dependencies = [
  "rstest-bdd",
  "rstest-bdd-macros",
  "rustc_ast",
+ "rustc_attr_ir",
  "rustc_hir",
  "rustc_lint",
  "rustc_middle",
@@ -1886,7 +1894,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2027,7 +2035,7 @@ dependencies = [
  "libc",
  "redox_syscall",
  "smallvec",
- "windows-link",
+ "windows-link 0.2.1",
 ]
 
 [[package]]
@@ -2643,6 +2651,7 @@ dependencies = [
  "proptest",
  "rstest",
  "rustc_ast",
+ "rustc_attr_ir",
  "rustc_hir",
  "rustc_lint",
  "rustc_session",
@@ -2735,6 +2744,10 @@ name = "rustc_attr_data_structures"
 version = "0.3.0"
 
 [[package]]
+name = "rustc_attr_ir"
+version = "0.3.0"
+
+[[package]]
 name = "rustc_hir"
 version = "0.3.0"
 
@@ -2798,7 +2811,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3181,10 +3194,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3224,6 +3237,8 @@ dependencies = [
  "rstest",
  "rstest-bdd",
  "rstest-bdd-macros",
+ "rustc_ast",
+ "rustc_attr_ir",
  "rustc_hir",
  "rustc_lint",
  "rustc_span",
@@ -3995,6 +4010,7 @@ dependencies = [
  "rstest-bdd",
  "rstest-bdd-macros",
  "rustc_ast",
+ "rustc_attr_ir",
  "rustc_hir",
  "rustc_lint",
  "rustc_span",
@@ -4061,6 +4077,7 @@ dependencies = [
  "rstest-bdd",
  "rstest-bdd-macros",
  "rstest_helper_should_be_fixture",
+ "rustc_attr_ir",
  "rustc_hir",
  "rustc_lint",
  "rustc_session",
@@ -4108,7 +4125,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4122,6 +4139,12 @@ name = "windows-link"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "windows-link"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
 
 [[package]]
 name = "windows-sys"
@@ -4147,7 +4170,16 @@ version = "0.61.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
 dependencies = [
- "windows-link",
+ "windows-link 0.2.1",
+]
+
+[[package]]
+name = "windows-sys"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eed2df9f5f458664c87437f6758f0d93085b06433bf66b2b84c23c19f3d2012c"
+dependencies = [
+ "windows-link 0.101.0",
 ]
 
 [[package]]

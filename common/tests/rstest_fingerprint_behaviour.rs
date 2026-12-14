@@ -119,10 +119,7 @@ fn then_paragraphs_match(world: &FingerprintWorld) {
 #[then("the unsupported argument is still present")]
 fn then_unsupported_argument_is_present(world: &FingerprintWorld) {
     let fingerprint = world.first_args.borrow();
-    let atoms = fingerprint
-        .as_ref()
-        .map(ArgFingerprint::atoms)
-        .unwrap_or_default();
+    let atoms = fingerprint.as_ref().map_or_default(ArgFingerprint::atoms);
 
     assert!(atoms.contains(&ArgAtom::unsupported()));
 }
@@ -137,8 +134,7 @@ fn then_slots_follow_first_appearance(world: &FingerprintWorld) {
     let fingerprint = world.first_paragraph.borrow();
     let shapes = fingerprint
         .as_ref()
-        .map(ParagraphFingerprint::shapes)
-        .unwrap_or_default();
+        .map_or_default(ParagraphFingerprint::shapes);
 
     assert_eq!(
         shapes,

@@ -106,7 +106,7 @@ fn empty_argument_fingerprint_equals_another_empty() {
     let first = ArgFingerprint::new([]);
     let second = ArgFingerprint::new([]);
     assert_eq!(first, second);
-    assert!(first.atoms().is_empty());
+    assert_eq!(first.atoms(), []);
 }
 
 #[rstest]
@@ -114,7 +114,7 @@ fn empty_paragraph_fingerprint_equals_another_empty() {
     let first = ParagraphFingerprint::new([]);
     let second = ParagraphFingerprint::new([]);
     assert_eq!(first, second);
-    assert!(first.shapes().is_empty());
+    assert_eq!(first.shapes(), []);
 }
 
 #[rstest]

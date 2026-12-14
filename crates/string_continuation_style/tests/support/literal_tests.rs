@@ -51,6 +51,7 @@ fn format_args(body: &str, is_source_literal: bool, arguments: Vec<FormatArgumen
 
 fn captured(name: &str) -> FormatArgument {
     FormatArgument {
+        original_span: DUMMY_SP,
         kind: FormatArgumentKind::Captured(Ident::with_dummy_span(Symbol::intern(name))),
         expr: Box::new(dummy_expr()),
     }
@@ -58,6 +59,7 @@ fn captured(name: &str) -> FormatArgument {
 
 fn normal() -> FormatArgument {
     FormatArgument {
+        original_span: DUMMY_SP,
         kind: FormatArgumentKind::Normal,
         expr: Box::new(dummy_expr()),
     }

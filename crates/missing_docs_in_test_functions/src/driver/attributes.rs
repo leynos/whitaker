@@ -19,13 +19,16 @@ pub(super) fn doc_attribute_shape(attribute: &Attribute) -> DocAttributeShape {
     match &attribute.kind {
         AttrKind::DocComment(..) => DocAttributeShape::DocComment,
         AttrKind::Normal(normal) => normal_attribute_shape(&normal.item),
+        // Attributes the compiler inserts or a builtin macro generates are not
+        // something the user wrote, so they never document a function.
+        AttrKind::Synthetic(_) | AttrKind::Generated(_) => DocAttributeShape::Other,
     }
 }
 
 /// Classifies a `#[...]` attribute by its path and argument shape.
 fn normal_attribute_shape(item: &AttrItem) -> DocAttributeShape {
     if item.path == sym::doc {
-        return doc_attribute_args_shape(item.args.unparsed_ref());
+        return doc_attribute_args_shape(Some(&item.args));
     }
     if item.path == sym::cfg_attr && cfg_attr_args_carry_doc(item) {
         return DocAttributeShape::CfgAttrDoc;
@@ -87,7 +90,7 @@ fn is_documentation_entry(entries: &[&TokenTree], index: usize) -> bool {
 
 /// Returns the attribute's argument tokens as a flat entry list, if it has any.
 fn meta_entries(item: &AttrItem) -> Option<Vec<&TokenTree>> {
-    let AttrArgs::Delimited(args) = item.args.unparsed_ref()? else {
+    let AttrArgs::Delimited(args) = &item.args else {
         return None;
     };
     Some(args.tokens.iter().collect())

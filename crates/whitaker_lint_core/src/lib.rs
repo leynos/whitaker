@@ -24,6 +24,7 @@ pub use async_trait_hygiene::{HirAsyncTraitFamilyFacts, HirAsyncTraitFamilyIndex
 pub use config::{ModuleMaxLinesConfig, SharedConfig};
 #[cfg(feature = "dylint-driver")]
 pub use hir::{
+    attributes_from_hir,
     module_body_span,
     module_header_span,
     node_origin::{is_generated, node_origin},

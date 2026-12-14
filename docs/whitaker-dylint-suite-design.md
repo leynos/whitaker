@@ -97,7 +97,7 @@ libraries = [ { git = "https://example.com/your/repo.git", pattern = "crates/*" 
   `camino`, `serde`, `thiserror`, `toml`, and proxy crates such as
   `rustc_attr_data_structures` so lint crates can opt into shared versions via
   `workspace = true`.
-- The workspace pins `nightly-2026-05-28` in `rust-toolchain.toml` and
+- The workspace pins `nightly-2026-10-30` in `rust-toolchain.toml` and
   forces `-C prefer-dynamic` via `.cargo/config.toml`. Preferring dynamic
   std/core keeps `rustc_private` consumers (for example `rustc_driver` in
   Dylint) from pulling mixed static and dynamic runtimes, eliminating the
@@ -1328,17 +1328,20 @@ A late lint omitted from `late_lint_methods!` fails to compile. An early lint
 whose `register_early_pass` call is deleted compiles cleanly, still appears in
 every descriptor-alignment assertion, and simply never runs. The registration
 behaviour test therefore asserts *which* pass was registered:
-`suite/tests/registration.rs` invokes each stored `early_passes` factory and
-compares the lint names it reports against
-`suite_lint_names_for_pass( PassKind::Early)`. A count would also pass if the
-wrong pass had been wired, and adding a second early lint without registering
-it now fails that comparison.
+`suite/tests/registration.rs` compares the lint names each registered early
+pass declares against `suite_lint_names_for_pass( PassKind::Early)`. A count
+would also pass if the wrong pass had been wired, and adding a second early
+lint without registering it now fails that comparison.
 
-`EarlyLintPassObject` is `pub(crate)` in `rustc_lint`, so the test cannot build
-a pass directly. Invoking the stored factories is the supported way to see what
-the store will run. The factories execute once per crate during a real
-compilation (`rustc_lint/src/early.rs`), so calling one from a test has no side
-effects beyond producing a fresh pass value.
+From `nightly-2026-10-30` the `LintStore`'s pass lists are private, so a test
+can neither count the passes in a store nor invoke the stored factories. The
+suite therefore registers through the `SuiteRegistry` trait
+(`register_suite(registry, selection)`). `LintStore` implements it by
+forwarding to rustc, and the tests use a recording registry
+(`suite/tests/support/recording.rs`) that forwards to a real store and records
+each experimental pass's phase and declared lints. The store keys its lints by
+interned symbols, so the recording registry owns a `SessionGlobals` and runs
+every call into the store inside it.
 
 Any later early lint should follow the same shape: a `PassKind::Early`
 descriptor, its own `register_early_pass` call, and no addition to `SuitePass`.

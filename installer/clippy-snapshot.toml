@@ -12,11 +12,15 @@
 schema_version = 1
 upstream = "https://github.com/rust-lang/rust-clippy"
 branch = "main"
-# Tip of Clippy `main` on 2026-10-28, after the `master` to `main` rename.
-commit = "e4608a25c2e20116fbc1e97a51a73f094a1db7a1"
+# The first-parent commit on Clippy `main` that merged `nightly-2026-11-26`
+# ("Rustc pull update (#18155)", 2026-11-26). Its second parent carries
+# 5bf87480, which changed Clippy's toolchain file to that nightly; a side-branch
+# commit is not on `main`'s first-parent history, so the merge is what pins.
+commit = "3bbf2dbd0461a63759b37057cd2ebdd772a4b5ae"
 # The nightly pinned in `rust-toolchain.toml`.
-toolchain = "nightly-2026-05-28"
-# The revision Dylint 6.3.0 selects for `toolchain` from `commit`'s history:
-# "Rustup (#17109)", the commit that moved Clippy to `nightly-2026-05-28`.
-selected_revision = "9fca3bc9fc2bc83c60bde26d18ed68f11564b228"
-dylint_version = "6.3.0"
+toolchain = "nightly-2026-11-26"
+# The revision Dylint 6.5.0 selects for `toolchain` from `commit`'s history:
+# the pinned commit itself, which moved Clippy's sources to
+# `nightly-2026-11-26`.
+selected_revision = "3bbf2dbd0461a63759b37057cd2ebdd772a4b5ae"
+dylint_version = "6.5.0"

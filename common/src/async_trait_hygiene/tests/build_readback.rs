@@ -170,8 +170,7 @@ fn assert_impls_read_back(facts: &[Fact], index: &AsyncTraitFamilyIndex<u32, u32
         let bounds: BTreeSet<u32> = info
             .self_ty()
             .type_param_bounds()
-            .map(|bounds| bounds.iter().copied().collect())
-            .unwrap_or_default();
+            .map_or_default(|bounds| bounds.iter().copied().collect());
         assert_eq!(bounds, BTreeSet::from([*bound]), "impl {key} bounds differ");
         assert_eq!(info.def_path(), "crate::impls", "impl {key} path differs");
         assert_eq!(

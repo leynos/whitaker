@@ -1,5 +1,5 @@
 error: test function `private_library_helper` has no documentation comment
-  --> $DIR/fail_library_source_interim.rs:14:4
+  --> $DIR/fail_library_source_interim.rs:12:4
    |
 LL | fn private_library_helper() {}
    |    ^^^^^^^^^^^^^^^^^^^^^^

@@ -138,9 +138,6 @@ fn capture_warnings<T>(action: impl FnOnce() -> T) -> (T, Vec<String>) {
 
     let value = action();
 
-    let warnings = WARNINGS
-        .lock()
-        .map(|warnings| warnings.clone())
-        .unwrap_or_default();
+    let warnings = WARNINGS.lock().map_or_default(|warnings| warnings.clone());
     (value, warnings)
 }

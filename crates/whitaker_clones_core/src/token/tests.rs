@@ -105,7 +105,7 @@ fn shorter_than_k_yields_no_hashes() {
     let tokens = normalize("fn demo() {}", NormProfile::T2).expect("normalization should succeed");
     let hashes = hash_shingles(&tokens, ShingleSize::try_from(32).expect("validated size"));
 
-    assert!(hashes.is_empty());
+    assert_eq!(hashes, [] as [Fingerprint; 0]);
 }
 
 /// Check that exactly one shingle is produced when input length equals `k`.

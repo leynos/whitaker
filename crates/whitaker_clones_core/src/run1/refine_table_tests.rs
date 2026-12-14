@@ -202,7 +202,6 @@ fn fragments_are_lowered_once_per_pass() {
 
 /// Check that the feature-vector metric increments once per physical fragment.
 #[test]
-
 fn empty_fingerprint_sets_are_rejected_for_added_results() {
     let fragments = vec![
         fragment("left", NormProfile::T2, 0..10, &[1]),

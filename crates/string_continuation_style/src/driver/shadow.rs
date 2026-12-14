@@ -111,8 +111,8 @@ impl ShadowDetector {
                 self.record_name(bound.name);
             }
             UseTreeKind::Nested { items, .. } => {
-                for (nested, _) in items {
-                    self.record_use_tree(nested);
+                for nested in items {
+                    self.record_use_tree(&nested.inner);
                 }
             }
             // `use module::*` has no segment to inspect, and it can bind

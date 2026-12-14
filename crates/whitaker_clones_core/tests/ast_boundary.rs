@@ -289,7 +289,7 @@ fn aliased_extern_crate_is_rejected() {
 #[case::comment("// use ra_ap_syntax::SyntaxNode;")]
 #[case::string("const EXAMPLE: &str = \"use ra_ap_syntax::SyntaxNode;\";")]
 fn non_import_text_does_not_trigger_the_boundary_guard(#[case] source: &str) {
-    assert!(use_trees(source).is_empty());
+    assert_eq!(use_trees(source), [] as [Vec<&str>; 0]);
 }
 
 #[test]

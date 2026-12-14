@@ -42,5 +42,5 @@ fn query_failures_do_not_start_tool_installation(#[case] query_error: InstallerE
         expected_message,
     );
     assert!(!install_started.get());
-    assert!(stderr.is_empty());
+    assert_eq!(stderr, [] as [u8; 0]);
 }

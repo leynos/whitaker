@@ -10,6 +10,7 @@
 //! can be exercised without linking rustc.
 
 #![cfg_attr(feature = "dylint-driver", feature(rustc_private))]
+#![cfg_attr(feature = "dylint-driver", feature(default_field_values))]
 
 pub mod policy;
 

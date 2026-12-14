@@ -51,8 +51,11 @@ fn identifier_keywords_split_on_non_alphanumeric_separators() {
 /// Remove stop words and handle empty identifiers.
 #[test]
 fn identifier_keywords_only_stop_words_or_empty_input_yield_empty() {
-    assert!(identifier_keywords("build_render").is_empty());
-    assert!(identifier_keywords("").is_empty());
+    assert_eq!(
+        identifier_keywords("build_render"),
+        [] as [std::string::String; 0]
+    );
+    assert_eq!(identifier_keywords(""), [] as [std::string::String; 0]);
 }
 
 /// Prefix feature keys with their category names.

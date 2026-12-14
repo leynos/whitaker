@@ -10,9 +10,7 @@ use rustc_ast::ast::{Path, PathSegment};
 #[cfg(feature = "dylint-driver")]
 use rustc_ast::attr::data_structures::CfgEntry;
 #[cfg(feature = "dylint-driver")]
-use rustc_hir as hir;
-#[cfg(feature = "dylint-driver")]
-use rustc_hir::attrs::AttributeKind as HirAttributeKind;
+use rustc_attr_ir::{Attribute as HirAttribute, AttributeKind as HirAttributeKind};
 #[cfg(feature = "dylint-driver")]
 use rustc_span::symbol::Ident;
 #[cfg(feature = "dylint-driver")]
@@ -144,7 +142,6 @@ fn path_from_segments(segments: PathSegments) -> Path {
     Path {
         span: DUMMY_SP,
         segments: path_segments,
-        tokens: None,
     }
 }
 
@@ -294,7 +291,7 @@ fn meta_contains_test_cfg_attr_test_allow() {
 #[cfg(feature = "dylint-driver")]
 #[test]
 fn convert_attribute_handles_parsed_must_use() {
-    let parsed_attr = hir::Attribute::Parsed(HirAttributeKind::MustUse {
+    let parsed_attr = HirAttribute::Parsed(HirAttributeKind::MustUse {
         span: DUMMY_SP,
         reason: None,
     });
@@ -313,7 +310,7 @@ fn convert_attribute_handles_parsed_must_use() {
 #[cfg(feature = "dylint-driver")]
 #[test]
 fn is_cfg_test_attribute_handles_parsed_must_use() {
-    let parsed_attr = hir::Attribute::Parsed(HirAttributeKind::MustUse {
+    let parsed_attr = HirAttribute::Parsed(HirAttributeKind::MustUse {
         span: DUMMY_SP,
         reason: None,
     });
@@ -326,10 +323,10 @@ fn is_cfg_test_attribute_handles_parsed_must_use() {
 ///
 /// Must be called within `create_default_session_globals_then`.
 #[cfg(feature = "dylint-driver")]
-fn cfg_trace_attribute(entry: CfgEntry) -> hir::Attribute {
+fn cfg_trace_attribute(entry: CfgEntry) -> HirAttribute {
     let mut entries = thin_vec::ThinVec::new();
     entries.push((entry, DUMMY_SP));
-    hir::Attribute::Parsed(HirAttributeKind::CfgTrace(entries))
+    HirAttribute::Parsed(HirAttributeKind::CfgTrace(entries))
 }
 
 /// Build a bare `cfg` name predicate such as `test`.

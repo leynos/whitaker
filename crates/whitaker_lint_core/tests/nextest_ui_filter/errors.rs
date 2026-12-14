@@ -153,8 +153,7 @@ fn an_unmodelled_operator_is_reported(#[case] expression: &str) {
 
     let expected = expression
         .split_once('(')
-        .map(|(operator, _)| operator.to_owned())
-        .unwrap_or_default();
+        .map_or_default(|(operator, _)| operator.to_owned());
     assert_eq!(
         error,
         FilterError::UnsupportedOperator {

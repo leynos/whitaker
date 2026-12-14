@@ -31,7 +31,7 @@ fn empty_edges_yield_empty_neighbour_lists() {
 
     assert_eq!(adjacency.len(), 3);
     for bucket in &adjacency {
-        assert!(bucket.is_empty());
+        assert_eq!(bucket.as_slice(), []);
     }
 }
 

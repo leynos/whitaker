@@ -69,7 +69,7 @@ toolchain=${5:-}
 
 # The single release whose archive digests are pinned below. Bumping the
 # tool versions means bumping this constant and every digest with it.
-pinned_release_version=6.3.0
+pinned_release_version=6.5.0
 release_base_url=https://github.com/trailofbits/dylint/releases/download
 
 fail() {
@@ -92,20 +92,21 @@ resolve_target() {
     esac
 }
 
-# Digests for the v6.3.0 archives, verified by download on 2026-10-28.
+# Digests for the v6.5.0 archives, verified by download on 2026-12-11 and
+# matching the digests GitHub publishes for the release assets.
 pinned_sha256() {
     case "$1:$2" in
         cargo-dylint:x86_64-unknown-linux-gnu)
-            echo 2932ea7e589a47236ec92681b9b5e41af42266c6fa2b8a16f03f53b601a09127
+            echo e4e625e2f1758f374b7f84f4ec37292d5d5e7029a370de9aa799e39e8153e78f
             ;;
         cargo-dylint:aarch64-unknown-linux-gnu)
-            echo b2c4effa8c884b1a27deed850fc710cda50f299a531a98ad41e561ff5e65b247
+            echo 6321efd85229462ef9d5ad1bf58e1bf831152acc7a82b83927691b38419f7491
             ;;
         dylint-link:x86_64-unknown-linux-gnu)
-            echo a5d3268ff24269cdb7da42126720f13c24869098bd4b152f6a95ed9e9f8e82f4
+            echo f45f453978f720bdb7b06faa73b896bd16a0192482e65811ffaf1c911dc60f9b
             ;;
         dylint-link:aarch64-unknown-linux-gnu)
-            echo dbd74ce8824008b46bc6d3813619216bbba3b9d712a5ced31a15e0fb2653f1f3
+            echo a66233e651478c4559e812e40da45acc9a1be1c013df7709cbe445c5c6f288df
             ;;
     esac
 }

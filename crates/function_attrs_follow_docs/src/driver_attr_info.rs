@@ -1,10 +1,12 @@
 //! Source-order information for the attributes attached to one function item.
 
 use rustc_ast::{AttrStyle, attr::AttributeExt};
-use rustc_hir as hir;
-use rustc_hir::attrs::AttributeKind;
+use rustc_attr_ir::{Attribute as HirAttribute, AttributeKind};
 use rustc_span::Span;
-use whitaker_lint_core::recover_user_editable_hir_span;
+use whitaker_lint_core::{
+    hir::{attribute_doc_str, lint_check_spans},
+    recover_user_editable_hir_span,
+};
 
 use super::OrderedAttribute;
 
@@ -17,38 +19,50 @@ pub(super) struct AttrInfo {
 }
 
 impl AttrInfo {
-    /// Try to create attribute info from an HIR attribute.
+    /// Create attribute info for each user-written attribute an HIR attribute
+    /// stands for.
     ///
-    /// Returns `None` for compiler-generated attributes that don't correspond
+    /// Returns nothing for compiler-generated attributes that don't correspond
     /// to user-written code (e.g., inline hints from derive macros).
     ///
     /// # Behaviour
     ///
-    /// User-written attributes are represented as `Unparsed` (regular attributes
-    /// like `#[inline]` or `#[allow(...)]`) or `DocComment` (doc comments like
-    /// `///` or `//!`). These have source spans pointing to actual code locations
-    /// and are processed by this lint.
+    /// User-written attributes are represented as tool or derive-helper
+    /// attributes (regular attributes like `#[inline]`) or `DocComment` (doc
+    /// comments like `///` or `//!`). These have source spans pointing to
+    /// actual code locations and are processed by this lint.
     ///
     /// `Parsed` variants with a recoverable user-written span (for example
     /// `Inline` and `MustUse`; see `parsed_attribute_span` for the full
     /// whitelist) are processed like their unparsed equivalents, so
     /// attributes the compiler eagerly parses still participate in
-    /// ordering. Parsed kinds without a recoverable span return `None`
+    /// ordering. Parsed kinds without a recoverable span yield nothing
     /// and are excluded: they are compiler-internal summaries whose
     /// locations would produce misleading diagnostics.
     ///
     /// See `ui/pass_derive_macro_generated.rs` for the regression test covering
     /// compiler-generated attribute handling.
-    pub(super) fn try_from_hir(attr: &hir::Attribute) -> Option<Self> {
-        // User-written attributes are Unparsed, or a parsed AttributeKind
-        // (including DocComment) whose original attribute span is
-        // recoverable. Parsed kinds without a recoverable span (for
-        // example `#[cold]`) cannot participate in ordering.
-        let span = match attr {
-            hir::Attribute::Unparsed(item) => item.span,
-            hir::Attribute::Parsed(kind) => parsed_attribute_span(kind)?,
+    pub(super) fn all_from_hir(attr: &HirAttribute) -> Vec<Self> {
+        // User-written attributes are tool or derive-helper attributes, or a
+        // parsed AttributeKind (including DocComment) whose original attribute
+        // span is recoverable. Parsed kinds without a recoverable span (for
+        // example `#[cold]`) cannot participate in ordering. rustc folds every
+        // lint-level attribute on an item into one parsed `LintCheck`, so that
+        // kind stands for one attribute per distinct attribute span.
+        let spans = match attr {
+            HirAttribute::Tool { item, .. } | HirAttribute::DeriveHelper(item) => vec![item.span],
+            HirAttribute::Parsed(AttributeKind::LintCheck(checks)) => lint_check_spans(checks),
+            HirAttribute::Parsed(kind) => parsed_attribute_span(kind).into_iter().collect(),
         };
 
+        spans
+            .into_iter()
+            .filter_map(|span| Self::from_span(attr, span))
+            .collect()
+    }
+
+    /// Build attribute info for the attribute written at `span`.
+    fn from_span(attr: &HirAttribute, span: Span) -> Option<Self> {
         // Dummy spans indicate compiler-generated code without source location.
         if span.is_dummy() {
             return None;
@@ -63,7 +77,7 @@ impl AttrInfo {
             return None;
         }
 
-        let is_doc = attr.doc_str().is_some();
+        let is_doc = attribute_doc_str(attr).is_some();
         let is_outer = attr
             .doc_resolution_scope()
             .is_none_or(|style| matches!(style, AttrStyle::Outer));
@@ -75,6 +89,20 @@ impl AttrInfo {
             is_doc,
             is_outer,
         })
+    }
+
+    /// Build the record of an outer attribute recovered from source text.
+    ///
+    /// Such an attribute is an attribute-macro invocation that rustc consumed
+    /// before HIR, so it is never documentation and its span is the one the
+    /// user wrote.
+    pub(super) const fn hidden(span: Span) -> Self {
+        Self {
+            span,
+            user_editable_span: Some(span),
+            is_doc: false,
+            is_outer: true,
+        }
     }
 
     /// Returns a source-order key using callsite spans for macro expansions.

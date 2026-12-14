@@ -101,12 +101,12 @@ fn a_grouped_short_option_reaches_the_subcommand(
     };
 
     assert_eq!(
-        check.cargo.packages.as_slice().first().map(String::as_str),
+        check.cargo.packages.first().map(String::as_str),
         expected_package,
         "the grouped package selector must parse"
     );
     assert_eq!(
-        check.cargo.features.as_slice().first().map(String::as_str),
+        check.cargo.features.first().map(String::as_str),
         expected_feature,
         "the grouped feature selector must parse"
     );

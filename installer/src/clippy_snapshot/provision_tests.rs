@@ -164,7 +164,10 @@ fn release_source_requests_the_pinned_asset_and_installs_it(release: Release) {
     );
     assert_eq!(generation, release.root.join(release.repo.tip()));
     check_installed(&generation, release.repo.tip()).expect("the generation verifies");
-    assert!(release.entries_starting_with(".download-").is_empty());
+    assert_eq!(
+        release.entries_starting_with(".download-"),
+        [] as [std::string::String; 0]
+    );
 }
 
 #[rstest]
@@ -194,8 +197,14 @@ fn a_download_failure_leaves_no_generation_or_temporary_directory(release: Relea
     );
     assert_eq!(downloader.requests().len(), 1);
     assert!(!release.root.join(release.repo.tip()).exists());
-    assert!(release.entries_starting_with(".download-").is_empty());
-    assert!(release.entries_starting_with(".incoming-").is_empty());
+    assert_eq!(
+        release.entries_starting_with(".download-"),
+        [] as [std::string::String; 0]
+    );
+    assert_eq!(
+        release.entries_starting_with(".incoming-"),
+        [] as [std::string::String; 0]
+    );
 }
 
 #[rstest]
@@ -222,7 +231,10 @@ fn a_mismatched_sidecar_fails_with_the_digest_error_and_installs_nothing(release
         "{error}"
     );
     assert!(!release.root.join(release.repo.tip()).exists());
-    assert!(release.entries_starting_with(".download-").is_empty());
+    assert_eq!(
+        release.entries_starting_with(".download-"),
+        [] as [std::string::String; 0]
+    );
 }
 
 #[rstest]

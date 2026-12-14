@@ -305,5 +305,5 @@ fn self_pairs_are_not_emitted(
     index.insert(&fragment_ids.alpha, &signature);
     index.insert(&fragment_ids.alpha, &signature);
 
-    assert!(index.candidate_pairs().is_empty());
+    assert_eq!(index.candidate_pairs(), [] as [CandidatePair; 0]);
 }

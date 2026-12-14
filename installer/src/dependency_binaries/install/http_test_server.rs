@@ -179,16 +179,16 @@ fn serve_connection(
     // Resolve the route first — the returned references borrow `routes`, not
     // `path` — so the owned `path` can then move into the request log.
     let not_found: &[u8] = b"not found";
-    let (status_line, body, declared_len) = routes.get(&path).map_or_else(
-        || ("404 Not Found", not_found, not_found.len()),
-        |response| {
-            (
-                response.status_line,
-                response.body.as_slice(),
-                response.declared_len,
-            )
-        },
-    );
+    let (status_line, body, declared_len) =
+        routes
+            .get(&path)
+            .map_or(("404 Not Found", not_found, not_found.len()), |response| {
+                (
+                    response.status_line,
+                    response.body.as_slice(),
+                    response.declared_len,
+                )
+            });
     // See `LocalServer::requested_paths` for why poisoning is recovered here.
     requested
         .lock()

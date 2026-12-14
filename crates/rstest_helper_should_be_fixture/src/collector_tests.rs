@@ -104,8 +104,7 @@ fn collector_orders_large_single_callee_bucket_by_span() {
     let ordered_los = collector
         .iter()
         .next()
-        .map(|(_, records)| records.iter().map(|r| r.span.lo().0).collect::<Vec<_>>())
-        .unwrap_or_default();
+        .map_or_default(|(_, records)| records.iter().map(|r| r.span.lo().0).collect::<Vec<_>>());
 
     let expected = (0..CALL_COUNT).map(|index| index * 10).collect::<Vec<_>>();
     assert_eq!(collector.record_count(), CALL_COUNT as usize);
@@ -257,16 +256,12 @@ fn collect_equal_span_calls(calls: &[(u32, u32)]) -> Vec<(u32, ArgFingerprint)> 
     }
     collector.finalize();
 
-    collector
-        .iter()
-        .next()
-        .map(|(_, records)| {
-            records
-                .iter()
-                .map(|record| (record.hir_local_id.as_u32(), record.fingerprint.clone()))
-                .collect()
-        })
-        .unwrap_or_default()
+    collector.iter().next().map_or_default(|(_, records)| {
+        records
+            .iter()
+            .map(|record| (record.hir_local_id.as_u32(), record.fingerprint.clone()))
+            .collect()
+    })
 }
 
 fn span_specs() -> impl Strategy<Value = Vec<(u32, u32, u32)>> {

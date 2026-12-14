@@ -16,7 +16,7 @@
 //! ```rust,ignore
 //! #[test]
 //! fn ui() {
-//!     dylint_testing::ui_test(env!("CARGO_PKG_NAME"), "ui");
+//!     dylint_testing::ui_test(env!("CARGO_CRATE_NAME"), "ui");
 //! }
 //! ```
 //!
@@ -200,7 +200,6 @@ fn initialize(name: &str) -> &Result<PathBuf> {
         // the process environment, so the patch sets nothing on this process.
         dylint_internal::cargo::build(&format!("library `{name}`"))
             .build()
-            .env(env::DYLINT_BUILDING_LIBRARIES, "1")
             .envs(build_env::vcpkg_root(
                 |key| var_os(key).is_some(),
                 build_env::vcpkg_directory_exists(),

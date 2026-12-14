@@ -106,7 +106,7 @@ fn build(cx: &EarlyContext<'_>, item: ItemFacts<'_>) -> CandidateFacts {
 }
 
 /// Reports whether the session is compiling a test harness.
-const fn harness_status(session: &Session) -> HarnessStatus {
+fn harness_status(session: &Session) -> HarnessStatus {
     if session.opts.test {
         HarnessStatus::TestHarness
     } else {

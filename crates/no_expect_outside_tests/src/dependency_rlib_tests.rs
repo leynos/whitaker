@@ -140,6 +140,11 @@ impl TemporaryDirectory {
 
 /// Sets the last-modified time of `path` to `seconds_since_epoch` seconds
 /// after the Unix epoch.
+#[expect(
+    deprecated,
+    reason = "std::fs::set_times bypasses the capability-based filesystem policy and cap-std has \
+              no equivalent"
+)]
 fn set_modified_time(path: &Path, seconds_since_epoch: u64) {
     let modified = SystemTime::UNIX_EPOCH + Duration::from_secs(seconds_since_epoch);
     filetime::set_file_mtime(path, filetime::FileTime::from_system_time(modified))
