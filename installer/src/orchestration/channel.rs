@@ -1,12 +1,15 @@
 //! Choosing the toolchain an installer release builds with.
 
-use camino::Utf8Path;
+use std::io::Write;
+
+use camino::{Utf8Path, Utf8PathBuf};
 
 use crate::{
     cli::InstallArgs,
     clippy_snapshot::embedded_manifest,
+    crate_name::CrateName,
     error::{InstallerError, Result},
-    pipeline::PipelineContext,
+    pipeline::{PipelineContext, perform_build, stage_libraries},
     toolchain::Toolchain,
 };
 
@@ -88,25 +91,44 @@ fn refuse_skewed_source_build(
     })
 }
 
-/// Describe the source build, once nothing stands in its way.
+/// Build the requested crates from source and stage them.
 ///
-/// This is the only door to `perform_build`: the guard runs before the context
-/// that the build needs can exist, so no caller can compile a skewed clone.
+/// The generation guard runs before the context that `perform_build` needs can
+/// exist, and this function is the only place that builds one, so no source
+/// build can compile a skewed clone.
 ///
 /// # Errors
 ///
-/// Returns the error [`refuse_skewed_source_build`] raises.
+/// Returns the error [`refuse_skewed_source_build`] raises, or any build or
+/// staging error.
+pub(super) fn build_from_source(
+    args: &InstallArgs,
+    inputs: &SourceBuild<'_>,
+    stderr: &mut dyn Write,
+) -> Result<Utf8PathBuf> {
+    let context = source_build_context(args, inputs)?;
+    let results = perform_build(&context, inputs.requested_crates, stderr)?;
+    stage_libraries(&context, &results, stderr)
+}
+
+/// What a source build compiles and where it stages the result.
+pub(super) struct SourceBuild<'a> {
+    pub(super) workspace_root: &'a Utf8Path,
+    pub(super) toolchain: &'a Toolchain,
+    pub(super) target_dir: &'a Utf8Path,
+    pub(super) requested_crates: &'a [CrateName],
+}
+
+/// Describe the source build, once nothing stands in its way.
 pub(super) fn source_build_context<'a>(
     args: &InstallArgs,
-    workspace_root: &'a Utf8Path,
-    toolchain: &'a Toolchain,
-    target_dir: &'a Utf8Path,
+    inputs: &SourceBuild<'a>,
 ) -> Result<PipelineContext<'a>> {
-    refuse_skewed_source_build(args, workspace_root, toolchain)?;
+    refuse_skewed_source_build(args, inputs.workspace_root, inputs.toolchain)?;
     Ok(PipelineContext {
-        workspace_root,
-        toolchain,
-        target_dir,
+        workspace_root: inputs.workspace_root,
+        toolchain: inputs.toolchain,
+        target_dir: inputs.target_dir,
         jobs: args.jobs,
         verbosity: args.verbosity,
         experimental: args.lint_selection.experimental,

@@ -3,11 +3,18 @@
 use camino::Utf8Path;
 use cap_std::{ambient_authority, fs::Dir};
 
-use super::channel::{clone_pin_differing_from, resolve_toolchain, source_build_context};
+use super::channel::{
+    SourceBuild,
+    build_from_source,
+    clone_pin_differing_from,
+    resolve_toolchain,
+    source_build_context,
+};
 use crate::{
     artefact::suite_ref::SuiteRef,
     cli::InstallArgs,
     clippy_snapshot::embedded_manifest,
+    crate_name::CrateName,
     error::InstallerError,
     toolchain::Toolchain,
 };
@@ -140,6 +147,20 @@ fn args_with(toolchain: Option<&str>, suite_version: Option<&str>) -> InstallArg
     }
 }
 
+/// Describe a source build of `root` with `toolchain`, staging into `root`.
+fn inputs<'a>(
+    root: &'a Utf8Path,
+    toolchain: &'a Toolchain,
+    requested_crates: &'a [CrateName],
+) -> SourceBuild<'a> {
+    SourceBuild {
+        workspace_root: root,
+        toolchain,
+        target_dir: root,
+        requested_crates,
+    }
+}
+
 /// Refuse a default-branch source build whose clone pins another toolchain.
 #[test]
 fn the_default_branch_build_is_refused_when_the_clone_has_moved_on() {
@@ -147,8 +168,11 @@ fn the_default_branch_build_is_refused_when_the_clone_has_moved_on() {
     let root = Utf8Path::from_path(clone.path()).expect("UTF-8 temporary directory");
     let toolchain = Toolchain::with_override(root, "nightly-2025-09-18");
 
-    let outcome =
-        source_build_context(&args_with(None, None), root, &toolchain, root).map(|_context| ());
+    let outcome = build_from_source(
+        &args_with(None, None),
+        &inputs(root, &toolchain, &[]),
+        &mut Vec::new(),
+    );
 
     assert!(
         matches!(
@@ -172,7 +196,7 @@ fn an_explicit_toolchain_or_a_suite_pin_is_never_refused() {
         ("--suite-version", args_with(None, Some("v0.3.0"))),
     ] {
         assert!(
-            source_build_context(&args, root, &toolchain, root).is_ok(),
+            source_build_context(&args, &inputs(root, &toolchain, &[])).is_ok(),
             "{label} must bypass the generation check"
         );
     }
@@ -186,23 +210,18 @@ fn a_matching_clone_is_not_refused() {
     let toolchain = Toolchain::with_override(root, "nightly-2025-09-18");
 
     assert!(
-        source_build_context(&args_with(None, None), root, &toolchain, root).is_ok(),
+        source_build_context(&args_with(None, None), &inputs(root, &toolchain, &[])).is_ok(),
         "a clone on the installer's generation must build"
     );
 }
 
-/// Treat a clone path that cannot be inspected as an error, not as no pin.
+/// A path no platform can inspect: an interior NUL is invalid input everywhere.
+const UNINSPECTABLE: &str = "uninspectable\0path";
+
+/// Treat a clone path that cannot be inspected as an error, not as absence.
 #[test]
 fn a_clone_path_that_cannot_be_inspected_is_an_error_not_absence() {
-    let scratch = tempfile::tempdir().expect("temporary directory");
-    let dir = Dir::open_ambient_dir(scratch.path(), ambient_authority())
-        .expect("open the temporary directory as a capability");
-    dir.write("not-a-directory", "a file where the clone should be")
-        .expect("write a regular file");
-    let file = scratch.path().join("not-a-directory");
-    let root = Utf8Path::from_path(&file).expect("UTF-8 temporary path");
-
-    let outcome = clone_pin_differing_from(root, "nightly-2025-09-18");
+    let outcome = clone_pin_differing_from(Utf8Path::new(UNINSPECTABLE), "nightly-2025-09-18");
 
     assert!(
         outcome.is_err(),

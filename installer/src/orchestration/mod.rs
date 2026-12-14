@@ -17,7 +17,7 @@ mod finish;
 mod lock;
 
 use announce::{report_suite_source, report_workspace_action};
-use channel::{resolve_toolchain, source_build_context};
+use channel::{SourceBuild, build_from_source, resolve_toolchain};
 use dry_run::run_dry;
 pub use entry::{
     run_bootstrap_command,
@@ -45,7 +45,6 @@ use crate::{
     install_metrics::InstallMode,
     list::{determine_target_dir, run_list},
     output::write_stderr_line,
-    pipeline::{perform_build, stage_libraries},
     resolution::{CrateResolutionOptions, resolve_crates, validate_crate_names},
     staged_suite,
     toolchain::Toolchain,
@@ -199,14 +198,16 @@ pub(super) fn run_install(
         return finish_install_and_record_metrics(&finish_context, stderr);
     }
     // Step 4: Build and stage
-    let context = source_build_context(
+    let staging_path = build_from_source(
         args,
-        &plan.workspace_root,
-        &plan.toolchain,
-        &plan.target_dir,
+        &SourceBuild {
+            workspace_root: &plan.workspace_root,
+            toolchain: &plan.toolchain,
+            target_dir: &plan.target_dir,
+            requested_crates: &plan.requested_crates,
+        },
+        stderr,
     )?;
-    let build_results = perform_build(&context, &plan.requested_crates, stderr)?;
-    let staging_path = stage_libraries(&context, &build_results, stderr)?;
     // Step 5: Generate wrapper scripts if requested
     report_suite_source(InstallMode::Build, stdout)?;
     let finish_context = FinishInstallContext {
