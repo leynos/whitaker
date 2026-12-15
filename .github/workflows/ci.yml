@@ -521,7 +521,12 @@ jobs:
         run: |
           set -euxo pipefail
           bun install --no-progress --global @mermaid-js/mermaid-cli@11.9.0
-          bun x @puppeteer/browsers browsers install chrome-headless-shell
+          # `bun x <pkg>` runs the package's default binary, here `browsers`,
+          # so the subcommand is `install <browser>` with no leading `browsers`
+          # token. The previous `browsers install ...` form broke when a newer
+          # `@puppeteer/browsers` resolved and read `browsers` as an unknown
+          # subcommand. Pin the version so the CLI surface is fixed.
+          bun x @puppeteer/browsers@3.3.3 install chrome-headless-shell
           mmdc --version
 
       - name: GLIBC baseline checker
