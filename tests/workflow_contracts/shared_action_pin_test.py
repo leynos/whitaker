@@ -40,6 +40,9 @@ PINNED_WORKFLOWS: Final[frozenset[str]] = frozenset(
         "nextest-split-benchmark.yml",
         "release.yml",
         "rolling-release.yml",
+        # The local binstall check builds the packager in a pull request, so it
+        # calls `setup-rust` and is held to the same pin.
+        "verify-binstall.yml",
     }
 )
 

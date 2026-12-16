@@ -17,8 +17,8 @@ use crate::{
     error::InstallerError,
     install_flow::{MetricsWriteContext, write_install_metrics},
     install_metrics::InstallMode,
-    installer_packaging::TargetTriple,
     orchestration::{exit_code_for_run_result, report_suite_source, resolve_requested_crates},
+    release_packaging::TargetTriple,
 };
 
 fn dependency_install_options<'a>(

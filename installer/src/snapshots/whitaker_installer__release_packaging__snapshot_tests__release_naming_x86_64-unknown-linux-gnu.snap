@@ -1,0 +1,8 @@
+---
+source: installer/src/release_packaging_snapshot_tests.rs
+expression: observed
+---
+archive=whitaker-installer-x86_64-unknown-linux-gnu-v0.3.0.tgz
+dir=whitaker-installer-x86_64-unknown-linux-gnu-v0.3.0
+binary=whitaker-installer
+format=tgz

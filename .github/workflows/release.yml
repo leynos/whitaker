@@ -50,25 +50,51 @@ jobs:
       - name: Add target
         run: rustup target add "${{ matrix.target }}"
 
+      # The three published crates share one version and one tag (REQ-LOCKSTEP).
+      # Reading all three through `cargo metadata` makes a half-bumped manifest
+      # fail here, before a binary is built.
       - name: Read version from Cargo.toml
         id: version
         run: |
-          version=$(cargo metadata --manifest-path installer/Cargo.toml \
-            --no-deps --format-version 1 | \
-            jq -r '.packages[] | select(.name == "whitaker-installer") | .version')
-          if [[ -z "$version" ]]; then
-            echo "::error::Failed to extract version from Cargo.toml"
+          set -euo pipefail
+          metadata=$(cargo metadata --no-deps --format-version 1)
+          version=""
+          for package in "whitaker-common" "whitaker-installer" "whitaker"; do
+            package_version=$(jq -r --arg name "$package" \
+              '.packages[] | select(.name == $name) | .version' <<<"$metadata")
+            if [[ -z "$package_version" ]]; then
+              echo "::error::Failed to read the version of $package"
+              exit 1
+            fi
+            if [[ -z "$version" ]]; then
+              version="$package_version"
+            elif [[ "$package_version" != "$version" ]]; then
+              echo "::error::$package is at $package_version but the others are at $version"
+              exit 1
+            fi
+          done
+          if [[ "$version" != "${RELEASE_TAG#v}" ]]; then
+            echo "::error::Tag ${RELEASE_TAG} does not match the workspace version $version"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      # The installer is built on its own, never with `-p whitaker`: resolver 2
+      # unifies features across one command, and a combined build adds clap
+      # `env`/`string`, `toml_edit` `serde`, and others to the installer's
+      # dependency set (Constraint 2, D-1). The root CLI follows in its own
+      # command, then each is packaged by the same packager.
       - name: Build installer binary
         run: |
-          cargo build -p whitaker-installer --release --target "${{ matrix.target }}"
+          cargo build --locked -p whitaker-installer --release --target "${{ matrix.target }}"
 
       - name: Build packaging tool
         run: |
           cargo build --release -p whitaker-installer --features release-tools --bin whitaker-package-installer
+
+      - name: Build CLI binary
+        run: |
+          cargo build --locked -p whitaker --release --target "${{ matrix.target }}"
 
       - name: Determine binary path
         id: binary
@@ -77,12 +103,15 @@ jobs:
           TARGET="${{ matrix.target }}"
           if [[ "$TARGET" == *windows* ]]; then
             BIN="target/${TARGET}/release/whitaker-installer.exe"
+            CLI_BIN="target/${TARGET}/release/whitaker.exe"
           else
             BIN="target/${TARGET}/release/whitaker-installer"
+            CLI_BIN="target/${TARGET}/release/whitaker"
           fi
           echo "path=$BIN" >> "$GITHUB_OUTPUT"
+          echo "cli_path=$CLI_BIN" >> "$GITHUB_OUTPUT"
 
-      - name: Package archive
+      - name: Package archives
         run: |
           set -euxo pipefail
           mkdir -p dist
@@ -92,18 +121,26 @@ jobs:
           else
             PACKAGER="./target/release/whitaker-package-installer"
           fi
-          "$PACKAGER" \
-            --crate-version "${{ steps.version.outputs.version }}" \
-            --target "${{ matrix.target }}" \
-            --binary-path "${{ steps.binary.outputs.path }}" \
-            --output-dir dist
+          for package in "whitaker-installer" "whitaker"; do
+            if [[ "$package" == whitaker ]]; then
+              binary="${{ steps.binary.outputs.cli_path }}"
+            else
+              binary="${{ steps.binary.outputs.path }}"
+            fi
+            "$PACKAGER" \
+              --package "$package" \
+              --crate-version "${{ steps.version.outputs.version }}" \
+              --target "${{ matrix.target }}" \
+              --binary-path "$binary" \
+              --output-dir dist
+          done
 
       - name: Check glibc baseline
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         run: |
           set -euxo pipefail
           scripts/check_glibc_baseline.py --maximum-glibc GLIBC_2.35 \
-            "${{ steps.binary.outputs.path }}"
+            "${{ steps.binary.outputs.path }}" "${{ steps.binary.outputs.cli_path }}"
 
       - name: Generate SHA-256 checksum
         run: |
@@ -271,6 +308,7 @@ jobs:
           set -euxo pipefail
           shopt -s nullglob
           installer_archives=(dist/whitaker-installer-x86_64-unknown-linux-gnu-v*.tgz)
+          cli_archives=(dist/whitaker-x86_64-unknown-linux-gnu-v*.tgz)
           installer/scripts/dependency_binaries_manifest.py --output /tmp/dependency-binaries.tsv
           dependency_archives=()
           dependency_binaries=()
@@ -278,20 +316,30 @@ jobs:
             dependency_archives+=(dist/"${package}"-x86_64-unknown-linux-gnu-v*.tgz)
             dependency_binaries+=("${binary}")
           done < /tmp/dependency-binaries.tsv
-          if [[ "${#installer_archives[@]}" -eq 0 && "${#dependency_archives[@]}" -eq 0 ]]; then
+          if [[ "${#installer_archives[@]}" -eq 0 && "${#cli_archives[@]}" -eq 0 && "${#dependency_archives[@]}" -eq 0 ]]; then
             echo "No x86_64 Linux artefacts were produced; skipping compatibility verification."
             exit 0
           fi
-          if [[ "${#installer_archives[@]}" -ne 1 || "${#dependency_archives[@]}" -ne "${#dependency_binaries[@]}" ]]; then
+          # A release from 0.4.0 carries a CLI archive; one before it does not.
+          version=$(scripts/release_assets.py manifest-version Cargo.toml | cut -d= -f2)
+          expected=$(scripts/release_assets.py cli-archives-expected "$version" | cut -d= -f2)
+          if [[ "$expected" == "true" && "${#cli_archives[@]}" -ne 1 ]]; then
+            echo "::error::The x86_64 Linux CLI archive is missing."
+            exit 1
+          fi
+          if [[ "${#installer_archives[@]}" -ne 1 || "${#cli_archives[@]}" -ne 1 || "${#dependency_archives[@]}" -ne "${#dependency_binaries[@]}" ]]; then
             echo "::error::The x86_64 Linux artefact set is incomplete."
             exit 1
           fi
+          scripts/release_assets.py check-archive "${cli_archives[0]}" \
+            --member "whitaker-x86_64-unknown-linux-gnu-v${version}/whitaker"
           VERIFY_DIR=$(mktemp -d)
           trap 'rm -rf -- "$VERIFY_DIR"' EXIT INT TERM HUP
-          for archive in "${installer_archives[@]}" "${dependency_archives[@]}"; do
+          for archive in "${installer_archives[@]}" "${cli_archives[@]}" "${dependency_archives[@]}"; do
             tar -xzf "$archive" -C "$VERIFY_DIR"
           done
           installer=$(find "$VERIFY_DIR" -type f -name whitaker-installer -print -quit)
+          cli=$(find "$VERIFY_DIR" -type f -name whitaker -print -quit)
           binaries=()
           for binary in "${dependency_binaries[@]}"; do
             executable=$(find "$VERIFY_DIR" -type f -name "$binary" -print -quit)
@@ -300,10 +348,11 @@ jobs:
           done
           cargo_dylint=$(find "$VERIFY_DIR" -type f -name cargo-dylint -print -quit)
           dylint_link=$(find "$VERIFY_DIR" -type f -name dylint-link -print -quit)
-          [[ -n "$installer" && -n "$cargo_dylint" && -n "$dylint_link" ]]
+          [[ -n "$installer" && -n "$cli" && -n "$cargo_dylint" && -n "$dylint_link" ]]
           scripts/check_glibc_baseline.py --maximum-glibc GLIBC_2.35 \
-            "$installer" "${binaries[@]}"
-          "$installer" --version
+            "$installer" "$cli" "${binaries[@]}"
+          [[ "$("$installer" --version)" == "whitaker-installer $version" ]]
+          [[ "$("$cli" --version)" == "whitaker $version" ]]
           "$cargo_dylint" dylint --version
           RUSTUP_TOOLCHAIN="${{ steps.toolchain.outputs.channel }}" \
             "$dylint_link" --version
@@ -371,25 +420,27 @@ jobs:
       - name: Build dependency packaging tool
         run: cargo build --release -p whitaker-installer --features release-tools --bin whitaker-package-dependency-binary
 
-      - name: Verify tag matches Cargo.toml version
+      - name: Verify tag matches every crate version
         run: |
           set -euxo pipefail
           if [[ "$RELEASE_TAG" != v* ]]; then
-            echo "::error::Tag '$RELEASE_TAG' must start with 'v' (e.g. v0.2.1)"
+            echo "::error::Tag '$RELEASE_TAG' must start with 'v' (e.g. v0.4.0)"
             exit 1
           fi
-          CARGO_VERSION=$(cargo metadata --manifest-path installer/Cargo.toml \
-            --no-deps --format-version 1 | \
-            jq -r '.packages[] | select(.name == "whitaker-installer") | .version')
-          if [[ -z "$CARGO_VERSION" ]]; then
-            echo "::error::Failed to extract version from Cargo.toml"
-            exit 1
-          fi
+          metadata=$(cargo metadata --no-deps --format-version 1)
           TAG="${RELEASE_TAG#v}"
-          if [[ "$TAG" != "$CARGO_VERSION" ]]; then
-            echo "::error::Tag version ($TAG) does not match Cargo.toml version ($CARGO_VERSION)"
-            exit 1
-          fi
+          for package in "whitaker-common" "whitaker-installer" "whitaker"; do
+            package_version=$(jq -r --arg name "$package" \
+              '.packages[] | select(.name == $name) | .version' <<<"$metadata")
+            if [[ -z "$package_version" ]]; then
+              echo "::error::Failed to read the version of $package"
+              exit 1
+            fi
+            if [[ "$TAG" != "$package_version" ]]; then
+              echo "::error::Tag version ($TAG) does not match $package version ($package_version)"
+              exit 1
+            fi
+          done
 
       - name: Download all artefacts
         continue-on-error: true
@@ -469,6 +520,13 @@ jobs:
             exit 1
           fi
 
+      # Every target that produced any archive must carry both executables and
+      # both checksums; a half-built target fails here before upload.
+      - name: Verify the release set is complete
+        run: |
+          set -euo pipefail
+          scripts/release_assets.py check-complete dist --version "${RELEASE_TAG#v}"
+
       - name: Generate dependency provenance asset
         run: |
           set -euxo pipefail
@@ -517,12 +575,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+      # One verified, re-runnable publication (D-4). The script skips any crate
+      # the registry already has, then publishes the rest in one `cargo
+      # publish`, which verifies every named crate before uploading any, so a
+      # re-run completes a partial publication instead of failing on it.
       - name: Publish to crates.io
         if: env.CARGO_REGISTRY_TOKEN != ''
         run: |
           set -euxo pipefail
-          cargo publish -p whitaker-common
-          cargo publish -p whitaker-installer
+          scripts/publish_crates.py \
+            --package whitaker-common \
+            --package whitaker-installer \
+            --package whitaker \
+            --version "${RELEASE_TAG#v}"
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
@@ -543,6 +608,19 @@ jobs:
     uses: ./.github/workflows/verify-binstall.yml
     with:
       tag: ${{ github.event.inputs.tag || github.ref_name }}
+
+  verify-binstall-cli:
+    # The root CLI's own post-publication proof: binstall installs
+    # `whitaker@<tag>` from its GitHub archive rather than compiling it. It is
+    # a separate call so the installer's verified shape stays untouched.
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/verify-binstall.yml
+    with:
+      tag: ${{ github.event.inputs.tag || github.ref_name }}
+      verify: cli
 
   verify-published-bootstrap:
     # Fresh hosted runner, published assets only: install the released suite,

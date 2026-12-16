@@ -26,10 +26,20 @@ fn whitaker_package_metadata_matches_binstall_templates() {
         .get("name")
         .and_then(Value::as_str)
         .expect("package name");
+    // The root package inherits `version.workspace = true` (D-3a), so the
+    // version lives under `[workspace.package]`; a literal string is still
+    // accepted for a crate that does not inherit.
     let version = package
         .get("version")
         .and_then(Value::as_str)
-        .expect("package version");
+        .or_else(|| {
+            manifest
+                .get("workspace")
+                .and_then(|workspace| workspace.get("package"))
+                .and_then(|package| package.get("version"))
+                .and_then(Value::as_str)
+        })
+        .expect("root package or workspace version");
     assert_eq!(package_name, "whitaker");
 
     let binstall = metadata::extract_binstall_table(&manifest).expect("root binstall table");

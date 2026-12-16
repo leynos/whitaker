@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: APPROVED 2026-12-16. Implementation authorised for `EP-M0` to `EP-M4`.
+Status: APPROVED 2026-12-16. Implementation authorized for `EP-M0` to `EP-M4`.
 The expert review is applied; D-4, D-5, D-11 and the D-12 API break were
 accepted by the user on 2026-12-03, and pinned-binstall, naming, and workflow
 parity were verified on 2026-12-03.
@@ -333,18 +333,41 @@ breaching them.
 - [x] (2026-12-03T02:45Z) Verification of pinned `cargo-binstall` 1.16.6,
   artefact naming, and release-workflow parity (`Artefacts and notes`).
   Discharges `EP-M0` question 1 and the `AXIOM-BINSTALL-*` observations.
-- [x] (2026-12-16) Plan approved; implementation authorised. Branch rebased
+- [x] (2026-12-16) Plan approved; implementation authorized. Branch rebased
   onto `main` at `9df74365` (12 commits ahead of the `6dfc244e` inspection
   base). None of those commits changes the packaging modules, the binstall
   tables, or the release-job structure the plan cites; they repin the shared
   actions, route `cargo-binstall` through the shared `install-binstall` action,
   and move `ortho_config` to 0.12.
-- [ ] `EP-M0` remainder: runtime `whitaker --version` and the verified
-  multi-package `cargo package` timing.
-- [ ] `EP-M1` the packaging library and packager package either executable.
-- [ ] `EP-M2` the release pipeline builds, checks, and publishes `whitaker`.
-- [ ] `EP-M3` binstall resolution verified before and after publication.
-- [ ] `EP-M4` documentation, migration guide, ADR note, and roadmap closure.
+- [x] (2026-12-16) `EP-M0` remainder. `cargo run -p whitaker -- --version`
+  prints `whitaker 0.3.0` on the pinned nightly, so the release comparison
+  `whitaker <version>` is correct. The timed multi-package `cargo package` is
+  deferred to the committed tree (`EP-M2`), because `cargo package` refuses a
+  dirty working tree and the implementation edits are in flight.
+- [ ] `EP-M1` the packaging library and packager package either executable
+  (code written; awaiting the focused test build and snapshot).
+- [x] (2026-12-16) `EP-M2` code and `EP-M3` code written, with
+  `make test-workflow-contracts` green (1,188 passed, including the new
+  `release_assets_test`, `publish_crates_test`, `verify_binstall_local_test`,
+  and `release_cli_artefacts_contract_test` refusal cases). `make check-fmt`,
+  `make markdownlint` (including `make spelling`), and `make interrogate`
+  (100%) pass.
+- [x] (2026-12-16) Focused Rust tests pass: installer behaviour 17/17,
+  packaging 38/38, `release_version`/`release_binary` 25/25, root naming
+  (including the 256-case proptest) and `behaviour_binstall` 10/10, installer
+  lib 949/950. The one lib failure is
+  `clippy_snapshot::tests::installs_a_bundle_named_by_a_relative_path`, which
+  trips its "must not climb six levels" guard only because the run used a deep
+  `CARGO_TARGET_DIR`; it is unrelated to this change and passes in the
+  repository's own `target/`. `behaviour_binstall` needed the same inherited
+  version read as the workflow (D-3a).
+- [ ] `EP-M1`/`EP-M2`/`EP-M3` remaining Rust gates (`make test` under nextest,
+  `make lint-clippy`, `make test-doc`, `make release-installer-dry-run`,
+  `make package-root-cli`) pending the shared compile pool and, for the two
+  packaging targets, a committed (clean) tree.
+- [x] (2026-12-16) `EP-M4` documentation, migration guide, ADR note, and
+  roadmap closure written; follow-up issues #745–#748 opened and linked from
+  the design document.
 
 ## Surprises & discoveries
 
@@ -381,6 +404,66 @@ breaching them.
   (literal `.tgz` instead of `{archive-format}`, native ARM runners, later
   gates), and record none of it. Impact: this plan describes the current
   workflow from source, not from those plans.
+
+- Observation: the BDD feature renames two Gherkin `Given`/`When` phrasings
+  (for example "a fake installer binary exists" and "a fake binary exists"),
+  and stacking `#[given]` attributes on one function is not an established
+  pattern in this repository. Each phrase is its own step function delegating
+  to a shared helper, so the macro's generated wrappers stay one per function.
+- Observation: the first compile of the focused test set surfaced four Rust
+  errors the reviewer's eye missed: two missing `ReleaseBinary` arguments and
+  one dropped-temporary borrow in `release_packaging_tests.rs`, and a missing
+  lifetime on `pkg_url_for` in `release_naming_properties.rs` (both branches
+  borrow from `facts`). After the fixes, `cargo nextest run -p
+  whitaker-installer --lib --all-features` reports 949/950, and the installer
+  behaviour tests 17/17. The single lib failure is
+  `clippy_snapshot::tests::installs_a_bundle_named_by_a_relative_path`, which
+  asserts a relative path does not climb six levels; the run used
+  `CARGO_TARGET_DIR=/tmp/whitaker-353-target`, deep enough to climb eight, so
+  the failure is the target directory's depth, not this change. It passes in
+  the worktree's own `target/`. Evidence: the assertion text and the scratch
+  path. Impact: none for the milestone, but the clean signal wants the default
+  target.
+- Observation: `ruff format` 0.17.6 (the pinned formatter) rewrites a bare
+  `except (A, B):` to the invalid `except A, B:` in a `.py` file. `make fmt`
+  therefore corrupts any file that uses the bare tuple form, and
+  `make check-fmt` then passes because the corrupt result is what the
+  formatter wants; only importing the module reveals the syntax error. The
+  `except (A, B) as e:` form is left alone. `verify_binstall_local.py` now uses
+  two separate `except` clauses, so the file survives `make fmt`. Evidence: a
+  three-line reproducer, `ruff format` versus `ruff format --check`, and
+  `python3 -m py_compile` before and after `make fmt`. Impact: any new script
+  must use the `as`-bound tuple form or separate clauses, and every script edit
+  should be followed by `py_compile`.
+- Observation: `scripts/verify_binstall_local.py` reached the built tree with
+  its `except (BrokenPipeError, ConnectionResetError):` written as
+  `except BrokenPipeError, ConnectionResetError:`, which is a Python 3 syntax
+  error. It compiled cleanly under a later `py_compile` after the fix, so the
+  corruption happened in an intermediate edit, not in the initial write. The
+  lesson: after every script edit, run `python3 -m py_compile` on it, not only
+  the pytest suite (which imports the module and would also have caught it, but
+  only once the full suite ran). Impact: a broken script would fail the
+  `verify-binstall-local` job on its first pull request.
+- Observation: a member manifest cannot derive its own inherited version. When
+  the package sets `version.workspace = true` and carries no version of its own,
+  `release_assets.py manifest-version installer/Cargo.toml` initially failed,
+  because the member has no `[workspace.package]` table; the version lives in
+  the workspace root. `manifest_version` now walks parent directories for the
+  nearest manifest that declares the workspace version, which is how a normal
+  checkout resolves it, and the workflow's installer cell reads it that way.
+  Evidence: the smoke test of the script's shebang against the real manifests.
+  Impact: without the fix, `verify-binstall-manifest`'s `whitaker-installer`
+  cell would fail on every pull request.
+- Observation: the shared `target/` build lock in this worktree is held for
+  long stretches by the editor's `rust-analyzer` `cargo check --workspace`, and
+  the shared compile-admission pool stayed saturated (three to four hundred
+  queued compiler groups) through the session. A warm-tree `cargo test` in the
+  shared `target/` therefore spent most of its time waiting for that lock. The
+  milestone Rust gates were run in an isolated `CARGO_TARGET_DIR` under `/tmp`
+  so verification did not depend on the editor's check finishing; the cost is
+  one from-scratch build. Evidence: `build-limits-status` and
+  `lsof target/debug/.cargo-lock` during the run. Impact: Rust gate wall time,
+  not correctness.
 
 ## Decision log
 
@@ -561,7 +644,36 @@ breaching them.
 
 ## Outcomes & retrospective
 
-Not started. Populate at each milestone boundary and at completion.
+In progress (2026-12-16).
+
+Delivered:
+
+- The packager packages either executable (`EP-M1`), with the `release_binary`
+  and `release_version` modules and the `release_packaging` rename.
+- The release pipeline builds, checks, and publishes both executables and all
+  three crates (`EP-M2`).
+- binstall resolution is verified before publication (local HTTPS check with a
+  negative control) and wired after publication (`EP-M3`).
+- Documentation, the migration guide, the ADR note, the roadmap closure, and
+  four follow-up issues (#745–#748) (`EP-M4`).
+
+Verified locally so far: `make check-fmt`, `make markdownlint` (including
+`make spelling`), `make nixie`, `make interrogate` (100%), `make lint-python`,
+and `make test-workflow-contracts` (1,188 passed), plus Ruff on every new
+Python file.
+
+Retrospective observations:
+
+- The `manifest-version` bug (a member cannot read its inherited version from
+  its own file) was caught by smoke-testing the script's own shebang against
+  the real manifests, not by a unit test. Running each new script once against
+  the real tree, as the workflow will, is worth doing before the gates.
+- Shared-host contention, not the candidate, dominates the Rust gate wall time
+  (see `Surprises & discoveries`). Verification in an isolated target directory
+  decouples the milestone from the editor's language-server builds.
+
+Remaining: the Rust gates and the hosted pull-request checks. `INV-PUBLISHED`
+stays post-release.
 
 ## Context and orientation
 
@@ -2005,6 +2117,34 @@ at `:253`, the tag check at `:374-392`, `--clobber` at `:509`, and the
 publication at `:520-527`. `ci.yml` now calls `make package-root-cli` at line
 613, `publish-check` at 616, `install-smoke` at 839, and
 `release-installer-dry-run` at 842.
+
+### Implementation notes (2026-12-16)
+
+- `EP-M1` code: `installer/src/release_binary.rs` (closed `ReleaseBinary`),
+  `installer/src/release_version.rs` (validated `ReleaseVersion`), and
+  `installer/src/release_packaging.rs` (renamed from `installer_packaging.rs`,
+  D-12). The packager gained a required `--package` and a `CliError::Version`
+  arm. `release_packaging_snapshot_tests.rs` is the pre-refactor guard; its
+  snapshot is generated by
+  `INSTA_UPDATE=always cargo test -p whitaker-installer --lib release_naming`.
+- `EP-M2` scripts: `release_assets.py`, `publish_crates.py`, and
+  `verify_binstall_local.py`. `release.yml` now builds `-p whitaker` separately
+  and packages both executables, checks three-package lockstep in the leg and
+  the tag, runs `check-complete` before upload, and publishes through
+  `publish_crates.py`. `release-compatibility` selects, checks, runs, and
+  version-compares the CLI archive (`$cli --version`).
+- `EP-M3`: `verify-binstall.yml` gained `verify-binstall-cli` (with a `verify`
+  input so one reusable workflow serves both callers), a `package` matrix
+  dimension on `verify-binstall-manifest`, and `verify-binstall-local` with its
+  negative control. `release.yml` calls `verify-binstall-cli` after `publish`.
+- The local binstall check passes the release version explicitly into
+  `synthesize_manifest`, because a member manifest inherits its version from
+  the workspace and cannot derive it.
+- `INV-NAME`/`INV-NAMESPACE` tests are `tests/release_naming_properties.rs`;
+  the workflow contract tests are `release_cli_artefacts_contract_test.py`,
+  `release_assets_test.py`, `publish_crates_test.py`, and
+  `verify_binstall_local_test.py`. `root_package_contract_test.py` moved to the
+  verified three-crate `package-root-cli` (D-11).
 
 ## Interfaces and dependencies
 

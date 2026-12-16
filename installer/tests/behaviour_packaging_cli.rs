@@ -246,6 +246,8 @@ fn package_installer_binary_creates_release_archive() {
 
     let output = Command::new(env!("CARGO_BIN_EXE_whitaker-package-installer"))
         .args([
+            "--package",
+            "whitaker-installer",
             "--crate-version",
             "0.2.9",
             "--target",
@@ -262,7 +264,78 @@ fn package_installer_binary_creates_release_archive() {
     assert!(
         output_dir
             .join("whitaker-installer-x86_64-unknown-linux-gnu-v0.2.9.tgz")
-            .is_file()
+            .is_file(),
+        "the installer archive must be named exactly as before"
+    );
+}
+
+#[test]
+fn package_installer_binary_packages_the_root_cli() {
+    let temp_dir = tempdir().expect("temporary directory");
+    let binary = temp_dir.path().join("whitaker.exe");
+    let output_dir = temp_dir.path().join("dist");
+    fs::write(&binary, b"fixture cli executable").expect("write fixture binary");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_whitaker-package-installer"))
+        .args([
+            "--package",
+            "whitaker",
+            "--crate-version",
+            "0.4.0",
+            "--target",
+            "x86_64-pc-windows-msvc",
+            "--binary-path",
+        ])
+        .arg(&binary)
+        .arg("--output-dir")
+        .arg(&output_dir)
+        .output()
+        .expect("run package-installer binary");
+
+    assert_success(&output, "whitaker-package-installer");
+    assert!(
+        output_dir
+            .join("whitaker-x86_64-pc-windows-msvc-v0.4.0.zip")
+            .is_file(),
+        "the root CLI archive must use its own package name and the zip format"
+    );
+}
+
+#[test]
+fn package_installer_binary_refuses_an_escaping_version() {
+    let temp_dir = tempdir().expect("temporary directory");
+    let binary = temp_dir.path().join("whitaker");
+    let output_dir = temp_dir.path().join("dist");
+    fs::write(&binary, b"fixture cli executable").expect("write fixture binary");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_whitaker-package-installer"))
+        .args([
+            "--package",
+            "whitaker",
+            "--crate-version",
+            "../0.4.0",
+            "--target",
+            "x86_64-unknown-linux-gnu",
+            "--binary-path",
+        ])
+        .arg(&binary)
+        .arg("--output-dir")
+        .arg(&output_dir)
+        .output()
+        .expect("run package-installer binary");
+
+    assert!(
+        !output.status.success(),
+        "an escaping version must exit non-zero"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("invalid release version"),
+        "the diagnostic must name the invalid version, got: {stderr}"
+    );
+    assert!(
+        !output_dir.exists(),
+        "the output directory must not be created for a rejected version"
     );
 }
 

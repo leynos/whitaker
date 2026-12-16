@@ -147,10 +147,11 @@ forwarded invocation honours the same flags even though it never reaches the
 clap parser.
 
 The root package carries cargo-binstall metadata. Publishing the crate reserves
-the name `whitaker`, but GitHub release archives for that executable are not
-published until roadmap item 3.5.3. Until those archives exist,
-`cargo binstall` falls back to a source build. This decision does not claim
-that the GitHub release workflow already packages the root executable.
+the name `whitaker`. At the time of this decision GitHub release archives for
+that executable were not published; roadmap item 3.5.3 later added them, so
+from release 0.4.0 the release workflow packages and uploads a `whitaker`
+archive for every supported target (see the implementation note below). The
+0.3.0 release predates that and still builds from source under `cargo binstall`.
 
 ## Goals and non-goals
 
@@ -210,3 +211,11 @@ The router also records one exception to the forwarding rule: a first
 significant `check` token dispatches the built-in command instead of
 forwarding. Every other legacy invocation, including `whitaker --all -- ...`,
 forwards unchanged, so `CLI-REQ-FWD` still holds.
+
+2026-12-16, roadmap 3.5.3. GitHub release archives for the root executable now
+exist, closing the limitation this record's §Decision outcome and §Known risks
+recorded. From release 0.4.0 the release publishes, for each supported target, a
+`whitaker` archive beside the installer's, and `cargo binstall whitaker`
+installs it rather than compiling the crate. The version 0.3.0 is not
+backfilled; its archive is a post-release gap that the binstall version floor
+names. This note records the implementation; the decision above is unchanged.

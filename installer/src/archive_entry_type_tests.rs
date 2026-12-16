@@ -27,7 +27,9 @@ use crate::{
     artefact::packaging::create_archive,
     dependency_binaries::find_dependency_binary,
     dependency_packaging::{DependencyPackageParams, package_dependency_binary},
-    installer_packaging::{InstallerPackageParams, TargetTriple, Version, package_installer},
+    release_binary::ReleaseBinary,
+    release_packaging::{ReleasePackageParams, TargetTriple, package_release_binary},
+    release_version::ReleaseVersion,
 };
 
 /// The hole's length: large enough that every Linux filesystem allocates no
@@ -125,14 +127,20 @@ fn the_fixture_is_stored_sparse_by_a_default_builder(holey_binary: HoleyBinary) 
 }
 
 #[rstest]
-fn the_installer_archive_holds_regular_entries(holey_binary: HoleyBinary) {
-    let output = package_installer(&InstallerPackageParams {
-        version: Version::new("0.2.9"),
+#[case::installer(ReleaseBinary::WhitakerInstaller)]
+#[case::root_cli(ReleaseBinary::Whitaker)]
+fn a_release_archive_holds_regular_entries(
+    holey_binary: HoleyBinary,
+    #[case] binary: ReleaseBinary,
+) {
+    let output = package_release_binary(&ReleasePackageParams {
+        binary,
+        version: ReleaseVersion::try_from("0.4.0").expect("valid version"),
         target: TargetTriple::try_from("x86_64-unknown-linux-gnu").expect("valid target"),
         binary_path: holey_binary.path.clone(),
         output_dir: holey_binary.temp.path().join("dist"),
     })
-    .expect("package installer");
+    .expect("package release binary");
     assert_regular_entries(&tgz_entry_types(&output.archive_path));
 }
 

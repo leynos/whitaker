@@ -4074,10 +4074,60 @@ Workflow validation in `tests/workflows/` protects this contract from drift:
 When modifying release helpers, keep the workflow YAML, `installer/Cargo.toml`,
 and the metadata-based tests in lock-step.
 
+### The release packager packages either executable
+
+`whitaker-package-installer` (`installer/src/bin/package_installer_bin.rs`)
+packages one release executable per invocation. A required
+`--package <whitaker|whitaker-installer>` argument selects it from the closed
+`ReleaseBinary` enum in `installer/src/release_binary.rs`; `--crate-version` is
+parsed into the path-safe `ReleaseVersion` in
+`installer/src/release_version.rs`, and an inadmissible version fails before
+any output directory is created. The packaging library is
+`whitaker_installer::release_packaging` (`installer/src/release_packaging.rs`).
+The crate name comes from `ReleaseBinary::package_name()`, so no hard-coded
+crate name remains. The release workflow and `release-installer-dry-run` pass
+`--package` explicitly for each executable.
+
+Ownership is split so that each module has one job: `release_binary` owns the
+identity of the two executables, `release_version` owns version validation,
+`release_packaging` owns archive naming and layout, and `binstall_metadata`
+takes its identity from `release_binary`. The workflow and Makefile reach
+packaging only through the packager binary; tests may call the library
+directly. No workflow step computes an archive name by hand, except the
+`release-compatibility` selection globs (pinned by
+`release_cli_artefacts_contract_test.py`) and `scripts/release_assets.py`,
+whose naming scheme the contract tests hold to the Rust library.
+
+`tests/release_naming_properties.rs` in the root package is the naming oracle:
+it renders each manifest's `pkg-url` and `bin-dir` by literal substitution and
+compares the result with the packager's names for both executables across every
+target. It reads the real manifests rather than the constants, so a manifest
+edit and a code edit that drift together still fail.
+
+### Release verification scripts
+
+Three standard-library-only scripts under `scripts/` support the release, each
+with a contract test in `tests/workflow_contracts/`:
+
+- `release_assets.py` holds the naming scheme and the checks that depend on it:
+  `check-archive` (one regular-file member and a verifying sidecar),
+  `check-complete` (every target with any archive carries both packages and
+  both sidecars), `cli-archives-expected` (the 0.4.0 CLI-archive floor), and
+  `manifest-version` (a member's inherited workspace version).
+- `publish_crates.py` publishes the three crates through one re-runnable,
+  verified `cargo publish`, skipping any version the registry already has.
+- `verify_binstall_local.py` runs the real `cargo binstall` against archives the
+  real packager produced, served over local HTTPS, before a release exists. The
+  `verify-binstall-local` job runs it, then runs its `--negative-control` to
+  prove the check can fail.
+
+These scripts use `uv run --script` with `dependencies = []`, so a release
+never installs a Python package, and each passes Ruff under `ruff.toml`.
+
 ### Archive entries are regular files
 
 Every `tar::Builder` that produces a published archive calls
-`archive.sparse(false)`: `create_tgz_archive` in `installer_packaging.rs` and
+`archive.sparse(false)`: `create_tgz_archive` in `release_packaging.rs` and
 `dependency_packaging.rs`, and `create_archive` in `artefact/packaging.rs`. The
 `tar` crate stores a file with holes as a GNU sparse entry (typeflag `S`) by
 default, and a linked release binary often has holes on the build runner's
@@ -4102,6 +4152,20 @@ rate limited, with `cargo binstall --disable-strategies compile,quick-install`,
 so an archive binstall cannot use fails the release run rather than compiling
 quietly. `tests/workflow_contracts/release_binstall_contract_test.py` holds
 that job's command, its pinned `cargo-binstall` and its condition.
+
+The same workflow defines three more jobs. `verify-binstall-cli` installs the
+root `whitaker` from its archive and compares `whitaker --version`; it reads
+`release_assets.py cli-archives-expected` first and skips below the
+first-CLI-archive version (0.4.0), so the 0.3.0 gap is a skip, not a failure.
+`release.yml` calls it after `publish` through the workflow's `verify: cli`
+input, as a separate caller so the installer's verified shape is untouched.
+`verify-binstall-manifest` runs on a pull request with a `package` matrix
+dimension and reads each manifest's inherited version through
+`release_assets.py manifest-version`. `verify-binstall-local` runs
+`scripts/verify_binstall_local.py` against fresh packager output over local
+HTTPS, then its `--negative-control`. `release_cli_artefacts_contract_test.py`
+holds the caller wiring, the floor gate, the local job's paths and timeout, and
+the negative control.
 
 A dispatch of `verify-binstall.yml` can also take `scripts-ref` (the
 verification scripts from another ref) and `installer-ref` (an installer built

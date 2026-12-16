@@ -999,6 +999,72 @@ The migration should proceed in four steps:
 During the compatibility release, deprecation notices should be concise,
 screen-reader-friendly, and explicit about the replacement command.
 
+### Release artefacts
+
+Roadmap item 3.5.3 completes step 1 by publishing the root CLI's archive
+alongside the installer's. Every `v<version>` release from 0.4.0 builds, for
+each of the five supported targets, one archive per executable and a `.sha256`
+sidecar each:
+
+| Package              | Archive                                      | Member                                                      |
+| -------------------- | -------------------------------------------- | ----------------------------------------------------------- |
+| `whitaker-installer` | `whitaker-installer-<target>-v<version>.tgz` | `whitaker-installer-<target>-v<version>/whitaker-installer` |
+| `whitaker`           | `whitaker-<target>-v<version>.tgz`           | `whitaker-<target>-v<version>/whitaker`                     |
+
+The Windows target (`x86_64-pc-windows-msvc`) uses `.zip` and a `whitaker.exe`
+or `whitaker-installer.exe` member. The names are exactly what each crate's
+`[package.metadata.binstall]` table renders by literal substitution, and the
+binstall metadata tests hold the packager and the tables together.
+
+The design choices that matter:
+
+- **One release leg, two builds.** The installer and the CLI are built in
+  separate `cargo build` commands inside the existing `build-installer` leg.
+  Resolver 2 unifies features across the packages named in one command, so a
+  combined `-p whitaker-installer -p whitaker` build would change the
+  installer's dependency feature set. The leg reuses one runner, toolchain,
+  packager, checksum step, and glibc check for both.
+- **One packager.** The release-only `whitaker-package-installer` binary
+  packages either executable, selected by a required `--package` argument. The
+  packaging library is `whitaker_installer::release_packaging`; the identity of
+  the two executables is the closed `ReleaseBinary` enum, and the version is
+  the path-safe `ReleaseVersion` newtype. The rename from `installer_packaging`
+  to `release_packaging` is a 0.4.0 source break, recorded in
+  [the 0.4.0 migration note](migrations/0.4.0.md).
+- **Structural lockstep.** The three published crates inherit
+  `[workspace.package].version`, and the release fails unless the tag is `v`
+  followed by that version. The release publishes all three crates through
+  `scripts/publish_crates.py`, which skips a version the registry already has
+  and publishes the rest in one verified `cargo publish`, so a re-run completes
+  a partial publication.
+- **Verification.** Before publication, `verify-binstall-local` runs the real
+  `cargo binstall` against archives the real packager produced, served over
+  local HTTPS under the release's URL shape, for every target. After
+  publication, `verify-binstall` and `verify-binstall-cli` install the released
+  archives on Linux, macOS, and Windows. `release-compatibility` runs both
+  binaries and compares their `--version` output, and
+  `release_assets.py check-complete` refuses a target carrying only one archive.
+- **The packager's name is retained.** The `whitaker-package-installer`
+  binary, the `build-installer` job, the `installer-<target>` artefact, and the
+  `release-installer-dry-run` target are documented as covering both
+  executables; renaming them touches the release, CI, harness, and
+  documentation for no behaviour gain.
+  [Issue #745](https://github.com/leynos/whitaker/issues/745) owns those
+  renames.
+
+Deferred follow-ups, each with a tracked issue:
+
+- [Issue #745](https://github.com/leynos/whitaker/issues/745): rename the
+  externally visible installer-release identifiers.
+- [Issue #746](https://github.com/leynos/whitaker/issues/746): merge the
+  duplicated tar and zip writers and make installer archives byte-reproducible
+  (D-7).
+- [Issue #747](https://github.com/leynos/whitaker/issues/747): make the
+  `release-compatibility` artefact download per-target rather than per-matrix.
+- [Issue #748](https://github.com/leynos/whitaker/issues/748): refuse a
+  re-dispatch that would clobber a published archive, replacing
+  `gh release upload --clobber`.
+
 ## Expected outcomes
 
 If implemented, this design should deliver:

@@ -66,9 +66,12 @@ def test_release_dry_run_applies_cargo_locked_to_metadata(
     release_installer_dry_run_recipe: str,
 ) -> None:
     """Ensure metadata uses the same locked dependency graph as the builds."""
-    assert "$(CARGO) metadata $(CARGO_LOCKED) --manifest-path installer/Cargo.toml" in (
-        release_installer_dry_run_recipe
-    ), "release-installer-dry-run metadata must honour CARGO_LOCKED"
+    assert "$(CARGO) metadata $(CARGO_LOCKED)" in (release_installer_dry_run_recipe), (
+        "release-installer-dry-run metadata must honour CARGO_LOCKED"
+    )
+    assert 'select(.name == "whitaker")' in (release_installer_dry_run_recipe), (
+        "the dry run must read the workspace version the tag names"
+    )
 
 
 def test_release_dry_run_builds_binaries_in_target_scoped_tree(
@@ -81,6 +84,13 @@ def test_release_dry_run_builds_binaries_in_target_scoped_tree(
     assert "whitaker-installer" in release_installer_dry_run_recipe, (
         "builds must include the whitaker-installer package"
     )
+    assert "-p whitaker --release" in release_installer_dry_run_recipe, (
+        "the dry run must build the root CLI"
+    )
+    assert (
+        'CLI_BIN="target/$$HOST_TRIPLE/release/whitaker"'
+        in release_installer_dry_run_recipe
+    ), "CLI_BIN must use the HOST_TRIPLE target tree"
     assert "whitaker-package-installer" in release_installer_dry_run_recipe, (
         "builds must include the whitaker-package-installer binary"
     )
@@ -98,11 +108,14 @@ def test_release_dry_run_uses_platform_archive_names(
     release_installer_dry_run_recipe: str,
 ) -> None:
     """Ensure Windows and non-Windows archives use the expected suffixes."""
-    assert 'ARCHIVE_GLOB="$$DIST_DIR/*.zip"' in release_installer_dry_run_recipe, (
-        "Windows branch must emit .zip archive glob"
+    assert 'EXT="zip"' in release_installer_dry_run_recipe, (
+        "Windows branch must select the zip extension"
     )
-    assert 'ARCHIVE_GLOB="$$DIST_DIR/*.tgz"' in release_installer_dry_run_recipe, (
-        "non-Windows branch must emit .tgz archive glob"
+    assert 'EXT="tgz"' in release_installer_dry_run_recipe, (
+        "non-Windows branch must select the tgz extension"
+    )
+    assert 'BIN_SUFFIX=".exe"' in release_installer_dry_run_recipe, (
+        "Windows member names must carry the .exe suffix"
     )
     assert (
         'INSTALLER_BIN="target/$$HOST_TRIPLE/release/whitaker-installer.exe"'
@@ -125,9 +138,33 @@ def test_release_dry_run_generates_and_validates_checksums(
         "the checksum script must run through its uv shebang, not through an "
         "ambient interpreter whose version the release legs do not control"
     )
-    assert "Expected installer archive matching $$ARCHIVE_GLOB" in (
+    assert "release_assets.py check-archive" in (release_installer_dry_run_recipe), (
+        "release dry run must check each archive's single member"
+    )
+    assert 'release_assets.py check-complete "$$DIST_DIR"' in (
         release_installer_dry_run_recipe
-    ), "release dry run must validate archive creation"
-    assert "Expected installer checksum in $$DIST_DIR" in (
+    ), "release dry run must check the set is complete"
+
+
+def test_release_dry_run_packages_and_runs_both_executables(
+    release_installer_dry_run_recipe: str,
+) -> None:
+    """The dry run packages both archives and runs the CLI's --version."""
+    assert "for package in whitaker-installer whitaker; do" in (
         release_installer_dry_run_recipe
-    ), "release dry run must validate checksum creation"
+    ), "the dry run must package both executables"
+    assert '"$$CLI_BIN" --version' in (release_installer_dry_run_recipe), (
+        "the dry run must run the built CLI's --version"
+    )
+
+
+def test_release_dry_run_accepts_an_optional_empty_dist_dir(
+    release_installer_dry_run_recipe: str,
+) -> None:
+    """A caller-supplied output directory must be empty, and outlives the run."""
+    assert "RELEASE_DIST_DIR" in release_installer_dry_run_recipe, (
+        "the dry run must accept a caller-chosen output directory"
+    )
+    assert "must be empty or absent" in release_installer_dry_run_recipe, (
+        "a stale archive must not survive into the completeness check"
+    )

@@ -170,6 +170,10 @@ SCRATCH_ROOT ?= $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/whitaker/scratch
 SCRATCH_ID := $(shell printf '%s' '$(CURDIR)' | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-16)
 INSTALLER_MSRV_DIR ?= $(SCRATCH_ROOT)/installer-msrv-$(SCRATCH_ID)
 PUBLISH_CHECK_DIR ?= $(SCRATCH_ROOT)/publish-check-$(SCRATCH_ID)
+# `release-installer-dry-run` writes to a temporary directory unless the caller
+# names one; a caller-supplied directory must be empty, so a stale archive can
+# never pass the completeness check.
+RELEASE_DIST_DIR ?=
 # Run before either recipe clears its tree. `XDG_CACHE_HOME` can point
 # anywhere, so the root's location alone proves nothing: it is created
 # private, and then it must belong to this user and be writable by nobody
@@ -876,7 +880,7 @@ installer-msrv-check: ## Install whitaker-installer with its declared MSRV
 	trap 'rm -rf -- "$$TMP_DIR"' EXIT INT TERM HUP; \
 	CARGO="$(CARGO)" INSTALLER_MSRV_SCRATCH="$$TMP_DIR" python3 scripts/check_installer_msrv.py
 
-release-installer-dry-run: ## Build and package the host-platform installer archive
+release-installer-dry-run: ## Build and package the host-platform release archives
 	set -eu; \
 	[ -n "$(CARGO)" ] || { echo "Install cargo to run release-installer-dry-run"; exit 1; }; \
 	for tool in awk jq mktemp rustc uv; do \
@@ -884,56 +888,69 @@ release-installer-dry-run: ## Build and package the host-platform installer arch
 	done; \
 	TMP_DIR=$$(mktemp -d); \
 	trap 'rm -rf "$$TMP_DIR"' 0 INT TERM HUP; \
+	if [ -n "$(RELEASE_DIST_DIR)" ]; then \
+		DIST_DIR="$(RELEASE_DIST_DIR)"; \
+		if [ -d "$$DIST_DIR" ] && [ -n "$$(ls -A "$$DIST_DIR")" ]; then \
+			echo "RELEASE_DIST_DIR must be empty or absent: $$DIST_DIR"; \
+			exit 1; \
+		fi; \
+	else \
+		DIST_DIR="$$TMP_DIR/dist"; \
+	fi; \
+	mkdir -p "$$DIST_DIR"; \
 	HOST_TRIPLE=$$(rustc -vV | awk -F ': ' '/host:/ {print $$2}'); \
-	VERSION=$$($(CARGO) metadata $(CARGO_LOCKED) --manifest-path installer/Cargo.toml --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "whitaker-installer") | .version'); \
+	VERSION=$$($(CARGO) metadata $(CARGO_LOCKED) --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "whitaker") | .version'); \
 	if [ -z "$$VERSION" ]; then \
-		echo "Failed to extract whitaker-installer version from Cargo metadata"; \
+		echo "Failed to extract the workspace version from Cargo metadata"; \
 		exit 1; \
 	fi; \
 	$(CARGO) build $(CARGO_LOCKED) $(BUILD_JOBS) -p whitaker-installer --release --target "$$HOST_TRIPLE"; \
+	$(CARGO) build $(CARGO_LOCKED) $(BUILD_JOBS) -p whitaker --release --target "$$HOST_TRIPLE"; \
 	$(CARGO) build $(CARGO_LOCKED) $(BUILD_JOBS) --release -p whitaker-installer --features release-tools --bin whitaker-package-installer --target "$$HOST_TRIPLE"; \
-	DIST_DIR="$$TMP_DIR/dist"; \
-	mkdir -p "$$DIST_DIR"; \
 	case "$$HOST_TRIPLE" in \
 		*windows*) \
 			INSTALLER_BIN="target/$$HOST_TRIPLE/release/whitaker-installer.exe"; \
+			CLI_BIN="target/$$HOST_TRIPLE/release/whitaker.exe"; \
 			PACKAGER="./target/$$HOST_TRIPLE/release/whitaker-package-installer.exe"; \
-			ARCHIVE_GLOB="$$DIST_DIR/*.zip"; \
+			EXT="zip"; \
+			BIN_SUFFIX=".exe"; \
 			;; \
 		*) \
 			INSTALLER_BIN="target/$$HOST_TRIPLE/release/whitaker-installer"; \
+			CLI_BIN="target/$$HOST_TRIPLE/release/whitaker"; \
 			PACKAGER="./target/$$HOST_TRIPLE/release/whitaker-package-installer"; \
-			ARCHIVE_GLOB="$$DIST_DIR/*.tgz"; \
+			EXT="tgz"; \
+			BIN_SUFFIX=""; \
 			;; \
 	esac; \
-	"$$PACKAGER" \
-		--crate-version "$$VERSION" \
-		--target "$$HOST_TRIPLE" \
-		--binary-path "$$INSTALLER_BIN" \
-		--output-dir "$$DIST_DIR"; \
+	for package in whitaker-installer whitaker; do \
+		if [ "$$package" = whitaker ]; then \
+			binary="$$CLI_BIN"; \
+			ARCHIVE_GLOB="$$DIST_DIR/whitaker-$$HOST_TRIPLE-v$$VERSION.$$EXT"; \
+		else \
+			binary="$$INSTALLER_BIN"; \
+			ARCHIVE_GLOB="$$DIST_DIR/whitaker-installer-$$HOST_TRIPLE-v$$VERSION.$$EXT"; \
+		fi; \
+		"$$PACKAGER" \
+			--package "$$package" \
+			--crate-version "$$VERSION" \
+			--target "$$HOST_TRIPLE" \
+			--binary-path "$$binary" \
+			--output-dir "$$DIST_DIR"; \
+		if [ ! -f "$$ARCHIVE_GLOB" ]; then \
+			echo "Expected $$package archive at $$ARCHIVE_GLOB"; \
+			exit 1; \
+		fi; \
+	done; \
 	scripts/generate_checksums.py "$$DIST_DIR"; \
-	found_archive=false; \
-	for archive in $$ARCHIVE_GLOB; do \
-		if [ -f "$$archive" ]; then \
-			found_archive=true; \
-			break; \
-		fi; \
-	done; \
-	if [ "$$found_archive" != "true" ]; then \
-		echo "Expected installer archive matching $$ARCHIVE_GLOB"; \
-		exit 1; \
-	fi; \
-	found_checksum=false; \
-	for checksum in "$$DIST_DIR"/*.sha256; do \
-		if [ -f "$$checksum" ]; then \
-			found_checksum=true; \
-			break; \
-		fi; \
-	done; \
-	if [ "$$found_checksum" != "true" ]; then \
-		echo "Expected installer checksum in $$DIST_DIR"; \
-		exit 1; \
-	fi
+	scripts/release_assets.py check-archive \
+		"$$DIST_DIR/whitaker-installer-$$HOST_TRIPLE-v$$VERSION.$$EXT" \
+		--member "whitaker-installer-$$HOST_TRIPLE-v$$VERSION/whitaker-installer$$BIN_SUFFIX"; \
+	scripts/release_assets.py check-archive \
+		"$$DIST_DIR/whitaker-$$HOST_TRIPLE-v$$VERSION.$$EXT" \
+		--member "whitaker-$$HOST_TRIPLE-v$$VERSION/whitaker$$BIN_SUFFIX"; \
+	scripts/release_assets.py check-complete "$$DIST_DIR" --version "$$VERSION"; \
+	"$$CLI_BIN" --version
 
 # The Rust suite is executed once per pull request, by the coverage lane.
 # This target therefore builds and validates the packages without re-running
@@ -978,17 +995,13 @@ publish-check: clippy-snapshot ## Build and validate packages before publishing
 		fi; \
 	done
 
-# Cargo resolves a packaged crate against the registry, where
-# `whitaker-installer` and `whitaker-common` arrive only when the release
-# publishes them, so a plain `cargo package -p whitaker` cannot pass until
-# after that release. The command-scoped patches point those requirements at
-# the same workspace sources, which keeps the packaged manifest and contents
-# under test before publication. The registry-true build remains the
-# documented post-publication step in `docs/publishing.md`.
-package-root-cli: ## Package the root CLI against the workspace's sibling crates
-	$(CARGO) package $(CARGO_LOCKED) -p whitaker --no-verify \
-		--config 'patch.crates-io.whitaker-installer.path="installer"' \
-		--config 'patch.crates-io.whitaker-common.path="common"'
+# The release publishes all three crates in lockstep, so a packaging failure in
+# any of them must surface on a pull request rather than at a tag. A verified
+# multi-package `cargo package` resolves the siblings through a local staging
+# registry and verifies every named crate, which is the same check `cargo
+# publish` runs at release time (D-11).
+package-root-cli: ## Verify the three publishable crates package together
+	$(CARGO) package $(CARGO_LOCKED) -p whitaker-common -p whitaker-installer -p whitaker
 
 package-lints: ## Build lint crates and package as .tar.zst archives
 	set -eu; \

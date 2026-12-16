@@ -17,7 +17,7 @@ use crate::{
         render_provenance_markdown,
         write_provenance_markdown,
     },
-    installer_packaging::TargetTriple,
+    release_packaging::TargetTriple,
 };
 
 struct PackagingCase<'a> {
