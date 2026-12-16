@@ -5,10 +5,10 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT (expert review applied; D-4, D-5, D-11 and the D-12 API break
-accepted by the user on 2026-12-03; pinned-binstall, naming, and workflow
-parity verified on 2026-12-03). Implementation must not begin until the user
-explicitly approves the plan as a whole.
+Status: APPROVED 2026-12-16. Implementation authorised for `EP-M0` to `EP-M4`.
+The expert review is applied; D-4, D-5, D-11 and the D-12 API break were
+accepted by the user on 2026-12-03, and pinned-binstall, naming, and workflow
+parity were verified on 2026-12-03.
 
 Branch: `3-5-3-publish-whitaker-release-artefacts`
 
@@ -333,7 +333,12 @@ breaching them.
 - [x] (2026-12-03T02:45Z) Verification of pinned `cargo-binstall` 1.16.6,
   artefact naming, and release-workflow parity (`Artefacts and notes`).
   Discharges `EP-M0` question 1 and the `AXIOM-BINSTALL-*` observations.
-- [ ] Plan approved by the user.
+- [x] (2026-12-16) Plan approved; implementation authorised. Branch rebased
+  onto `main` at `9df74365` (12 commits ahead of the `6dfc244e` inspection
+  base). None of those commits changes the packaging modules, the binstall
+  tables, or the release-job structure the plan cites; they repin the shared
+  actions, route `cargo-binstall` through the shared `install-binstall` action,
+  and move `ortho_config` to 0.12.
 - [ ] `EP-M0` remainder: runtime `whitaker --version` and the verified
   multi-package `cargo package` timing.
 - [ ] `EP-M1` the packaging library and packager package either executable.
