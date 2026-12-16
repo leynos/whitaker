@@ -14,10 +14,13 @@ manifest from the real one with only the origin rewritten, and runs the real
 then asserts every request path the server logged, that at least one returned
 200, and that the installed binary is byte-identical to the packaged member.
 
-The check runs once per supported target, so the Windows ``.zip`` override and
-``.exe`` member are exercised even on Linux. Passing ``--version`` more than
-once runs the same check for each version, so a pre-release version such as
-``0.4.0-rc.1+b.5`` proves that ``+`` and ``-`` survive binstall's rendering.
+The check runs once per target named with ``--target``, defaulting to all five.
+A pull-request job packages only the host target, so it passes ``--target`` for
+that triple; the Windows ``.zip`` override and ``.exe`` member are covered by
+the naming property test and by the three-OS ``verify-binstall-cli`` job after
+release. Passing ``--version`` more than once runs the same check for each
+version, so a pre-release version such as ``0.4.0-rc.1+b.5`` proves that ``+``
+and ``-`` survive binstall's rendering.
 
 The script uses the standard library only, except that ``openssl`` (present on
 every CI runner) makes the throwaway certificate. It binds only ``127.0.0.1``
@@ -529,7 +532,9 @@ class LocalServer:
         self._thread.join(timeout=10)
 
 
-def publish_dist(source: Path, version: str, served: Path) -> None:
+def publish_dist(
+    source: Path, version: str, targets: Sequence[str], served: Path
+) -> None:
     """Copy one version's archives into a ``v<version>/`` folder to serve.
 
     Parameters
@@ -538,12 +543,14 @@ def publish_dist(source: Path, version: str, served: Path) -> None:
         The directory the packager wrote.
     version
         The version to serve.
+    targets
+        The targets whose archives to copy; only these are served.
     served
         The server's root directory.
     """
     target_dir = served / f"v{version}"
     target_dir.mkdir(parents=True, exist_ok=True)
-    for names in required_files(version, TARGETS).values():
+    for names in required_files(version, targets).values():
         for name in names:
             shutil.copy2(source / name, target_dir / name)
 
@@ -707,23 +714,20 @@ def run_case(context: RunContext, server: LocalServer, selected: CaseTargets) ->
     selected
         The package, version, target, and manifest to install from.
     """
-    package = selected.package
-    version = selected.version
-    target = selected.target
-    source_manifest = selected.source_manifest
-    work = context.work
-    table = rewrite_origin(read_binstall_table(source_manifest), server.port)
+    table = rewrite_origin(read_binstall_table(selected.source_manifest), server.port)
     if context.negative_control:
         table = corrupt_bin_dir(table)
     case = InstallCase(
-        package=package,
-        version=version,
-        target=target,
-        manifest=work / f"{package}-{target}.Cargo.toml",
-        root=work / f"root-{package}-{target}",
+        package=selected.package,
+        version=selected.version,
+        target=selected.target,
+        manifest=context.work / f"{selected.package}-{selected.target}.Cargo.toml",
+        root=context.work / f"root-{selected.package}-{selected.target}",
         cert=context.cert,
     )
-    synthesize_manifest(source_manifest, version, table, case.manifest)
+    synthesize_manifest(
+        selected.source_manifest, selected.version, table, case.manifest
+    )
 
     before = len(server.log.entries)
     completed = subprocess.run(  # noqa: S603 - a fixed argument vector.
@@ -734,12 +738,63 @@ def run_case(context: RunContext, server: LocalServer, selected: CaseTargets) ->
     case_log = RequestLog(entries=server.log.entries[before:])
 
     if context.negative_control:
-        if not case_log.succeeded():
-            raise VerificationError("the negative control fetched nothing")
-        if completed.returncode == 0:
-            raise VerificationError("the negative control installed successfully")
-        return
+        _check_negative_control(case_log, completed)
+    else:
+        _check_positive_case(context, selected, case, case_log, completed)
 
+
+def _check_negative_control(
+    case_log: RequestLog, completed: subprocess.CompletedProcess[bytes]
+) -> None:
+    """Require a fetched archive and a non-zero exit from the negative control.
+
+    Parameters
+    ----------
+    case_log
+        The requests this case made.
+    completed
+        The finished ``cargo binstall`` process.
+
+    Raises
+    ------
+    VerificationError
+        If nothing was fetched or the install unexpectedly succeeded.
+    """
+    if not case_log.succeeded():
+        raise VerificationError("the negative control fetched nothing")
+    if completed.returncode == 0:
+        raise VerificationError("the negative control installed successfully")
+
+
+def _check_positive_case(
+    context: RunContext,
+    selected: CaseTargets,
+    case: InstallCase,
+    case_log: RequestLog,
+    completed: subprocess.CompletedProcess[bytes],
+) -> None:
+    """Require a successful install whose bytes match the packaged member.
+
+    Parameters
+    ----------
+    context
+        The archives, scratch directory, certificate, and run options.
+    selected
+        The package, version, target, and manifest the case installed from.
+    case
+        The rendered install case, holding the install root.
+    case_log
+        The requests this case made.
+    completed
+        The finished ``cargo binstall`` process.
+
+    Raises
+    ------
+    VerificationError
+        If the install failed, a request path was unexpected, or the installed
+        bytes differ from the packaged member.
+    """
+    package, version, target = selected.package, selected.version, selected.target
     if completed.returncode != 0:
         raise VerificationError(
             f"binstall failed for {package}@{version} {target} "
@@ -751,7 +806,7 @@ def run_case(context: RunContext, server: LocalServer, selected: CaseTargets) ->
     reference = extract_member(
         context.dist / archive_name(package, target, version),
         member_name(package, target, version),
-        work / f"reference-{package}-{target}.bin",
+        context.work / f"reference-{package}-{target}.bin",
     )
     if file_digest(installed) != file_digest(reference):
         raise VerificationError(
@@ -795,7 +850,7 @@ def verify(dist: Path, request: VerifyRequest) -> None:
         cert, key = make_certificate(work_root)
         served = work_root / "served"
         for version in versions:
-            publish_dist(dist, version, served)
+            publish_dist(dist, version, targets, served)
         context = RunContext(
             dist=dist,
             work=work_root,

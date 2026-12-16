@@ -336,22 +336,51 @@ def check_complete(dist: Path, version: str) -> tuple[int, int, int]:
     targets_present = 0
     archives_verified = 0
     for target in TARGETS:
-        names = [archive_name(package, target, version) for package in PACKAGES]
-        present = [dist / name for name in names if (dist / name).is_file()]
-        if not present:
+        verified = _verified_for_target(dist, target, version)
+        if verified is None:
             continue
         targets_present += 1
-        if len(present) != len(names):
-            missing = sorted(set(names) - {path.name for path in present})
-            raise ReleaseAssetError(
-                f"target {target} is half-built for {version}; missing {missing}"
-            )
-        for path in present:
-            verify_sidecar(path)
-            archives_verified += 1
+        archives_verified += verified
     if archives_verified == 0:
         raise ReleaseAssetError(f"no release archives for {version} under {dist}")
     return targets_present, archives_verified, archives_verified
+
+
+def _verified_for_target(dist: Path, target: str, version: str) -> int | None:
+    """Verify one target's archives, returning how many were present.
+
+    Parameters
+    ----------
+    dist
+        The directory holding the release artefacts.
+    target
+        A target triple from :data:`TARGETS`.
+    version
+        The release version, without a leading ``v``.
+
+    Returns
+    -------
+    int | None
+        The number of archives verified, or ``None`` when the target has no
+        archive of either package.
+
+    Raises
+    ------
+    ReleaseAssetError
+        If the target is half-built or a sidecar is missing or wrong.
+    """
+    names = [archive_name(package, target, version) for package in PACKAGES]
+    present = [dist / name for name in names if (dist / name).is_file()]
+    if not present:
+        return None
+    if len(present) != len(names):
+        missing = sorted(set(names) - {path.name for path in present})
+        raise ReleaseAssetError(
+            f"target {target} is half-built for {version}; missing {missing}"
+        )
+    for path in present:
+        verify_sidecar(path)
+    return len(present)
 
 
 def cli_archives_expected(version: str) -> bool:
@@ -504,16 +533,57 @@ def manifest_version(manifest: Path) -> str:
         not valid TOML.
     """
     document = _load_manifest(manifest)
-    package = document.get("package", {})
-    inherited = package.get("version") if isinstance(package, dict) else None
-    if not (isinstance(inherited, dict) and inherited.get("workspace") is True):
-        raise ReleaseAssetError(
-            f"{manifest} must set package.version.workspace = true so the "
-            "release version is structural (D-3a)"
-        )
+    _require_inherited_version(manifest, document)
     workspace_version = _workspace_version_from(document)
     if workspace_version is not None:
         return workspace_version
+    return _resolve_ancestor_version(manifest)
+
+
+def _require_inherited_version(manifest: Path, document: dict[str, object]) -> None:
+    """Raise unless the package inherits its version from the workspace.
+
+    Parameters
+    ----------
+    manifest
+        The manifest being read, named in the diagnostic.
+    document
+        The parsed manifest.
+
+    Raises
+    ------
+    ReleaseAssetError
+        If the package sets a literal version, which defeats structural
+        lockstep (D-3a).
+    """
+    package = document.get("package", {})
+    inherited = package.get("version") if isinstance(package, dict) else None
+    if isinstance(inherited, dict) and inherited.get("workspace") is True:
+        return
+    raise ReleaseAssetError(
+        f"{manifest} must set package.version.workspace = true so the "
+        "release version is structural (D-3a)"
+    )
+
+
+def _resolve_ancestor_version(manifest: Path) -> str:
+    """Return the version declared by the nearest ancestor workspace manifest.
+
+    Parameters
+    ----------
+    manifest
+        A member manifest that declares no version of its own.
+
+    Returns
+    -------
+    str
+        The ``[workspace.package].version`` the member inherits.
+
+    Raises
+    ------
+    ReleaseAssetError
+        If no ancestor manifest declares the workspace version.
+    """
     root = _workspace_root(manifest)
     if root is None:
         raise ReleaseAssetError(

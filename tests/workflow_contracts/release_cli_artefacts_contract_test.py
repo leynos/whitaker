@@ -121,7 +121,7 @@ def test_every_leg_packages_both_executables() -> None:
     assert "cli_path" in joined, "the CLI's own binary must be packaged"
 
 
-def test_the_leg_builds_the_cli_with_the_expected_artifact(  # noqa: D401
+def test_the_leg_builds_the_cli_with_the_expected_artefact(  # noqa: D401
 ) -> None:
     """The leg publishes a CLI binary path distinct from the installer's."""
     scripts = _all_runs(_job("build-installer"))
@@ -257,6 +257,9 @@ def test_verify_binstall_lexicon_defines_the_local_job() -> None:
     assert "--negative-control" in scripts, (
         "the local job must run the negative control"
     )
+    # The runner packages only the host target, so the check must be scoped to
+    # it; without --target it would demand all five targets' archives.
+    assert "--target" in scripts, "the local job must scope the check to the host"
     assert job.get("timeout-minutes") == 30, "the local job must be time bounded"
 
 

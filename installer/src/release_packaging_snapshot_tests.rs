@@ -1,5 +1,5 @@
 //! Snapshot of the installer's archive naming, recorded before it is
-//! generalised.
+//! generalized.
 //!
 //! Roadmap item 3.5.3 threads a release binary through the packaging module so
 //! that the root `whitaker` executable can share it. Threading a parameter

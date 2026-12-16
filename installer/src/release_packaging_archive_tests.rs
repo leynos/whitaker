@@ -70,9 +70,8 @@ fn package_release_binary_creates_archive(
 ) {
     let fixture =
         packaging_fixture(binary, target, content).expect("packaging fixture should be staged");
-    let params =
-        params_from_fixture(&fixture, "0.2.1", target).expect("packaging params should build");
-    let params = ReleasePackageParams { binary, ..params };
+    let params = params_from_fixture(binary, &fixture, "0.2.1", target)
+        .expect("packaging params should build");
     let output = package_release_binary(&params).expect("packaging should succeed");
     assert!(output.archive_path.exists(), "archive should exist");
     assert_eq!(output.archive_name, expected_name);
@@ -167,8 +166,8 @@ fn archive_name_matches_binstall_template(#[case] target: &str, #[case] version:
 fn bin_dir_path_exists_in_packaged_archive(#[case] target: &str) {
     for binary in ReleaseBinary::ALL {
         let fixture = packaging_fixture(binary, target, b"payload").expect("packaging fixture");
-        let params = params_from_fixture(&fixture, "0.2.1", target).expect("packaging params");
-        let params = ReleasePackageParams { binary, ..params };
+        let params =
+            params_from_fixture(binary, &fixture, "0.2.1", target).expect("packaging params");
         let output = package_release_binary(&params).expect("packaging");
         let version = release_version("0.2.1");
         let release = binary.binstall_release(&version, &params.target);
@@ -197,12 +196,13 @@ fn tgz_archive_preserves_binary_content() {
         content,
     )
     .expect("packaging fixture should be staged");
-    let params = params_from_fixture(&fixture, "0.2.1", "aarch64-unknown-linux-gnu")
-        .expect("packaging params should build");
-    let params = ReleasePackageParams {
-        binary: ReleaseBinary::Whitaker,
-        ..params
-    };
+    let params = params_from_fixture(
+        ReleaseBinary::Whitaker,
+        &fixture,
+        "0.2.1",
+        "aarch64-unknown-linux-gnu",
+    )
+    .expect("packaging params should build");
 
     let output = package_release_binary(&params).expect("packaging");
     let file = fs::File::open(&output.archive_path).expect("open");

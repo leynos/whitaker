@@ -365,13 +365,15 @@ jobs:
           scripts/generate_checksums.py dist/
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "prerelease=${prerelease}" >> "$GITHUB_OUTPUT"
+          echo "host=${host}" >> "$GITHUB_OUTPUT"
 
-      # The check resolves all five targets through `--targets`, including the
-      # Windows `.zip` override, because binstall installs a cross-target
-      # binary without running it. It runs at the release version and at a
-      # pre-release version, so `+` and `-` survive binstall's rendering. The
-      # delivery gap that remains is execution on macOS and Windows, which
-      # `verify-binstall-cli` covers after release.
+      # The check installs from the archives the packager just produced for the
+      # host target. Cross-target archives cannot be built on this runner, so
+      # the check is scoped to the host; the Windows `.zip` override and `.exe`
+      # naming are covered by the naming `proptest` and by the three-OS
+      # `verify-binstall-cli` job after release. It runs at the release version
+      # and at a pre-release version, so `+` and `-` survive binstall's
+      # rendering.
       - name: Verify binstall resolution at the release and pre-release versions
         env:
           # binstall still reads its own default manifest from the crates.io
@@ -379,11 +381,13 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.package.outputs.version }}
           PRERELEASE: ${{ steps.package.outputs.prerelease }}
+          HOST_TARGET: ${{ steps.package.outputs.host }}
         run: |
           set -euxo pipefail
           scripts/verify_binstall_local.py --dist dist \
             --root-manifest Cargo.toml \
             --installer-manifest installer/Cargo.toml \
+            --target "$HOST_TARGET" \
             --version "$VERSION" \
             --version "$PRERELEASE"
 
@@ -391,9 +395,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.package.outputs.version }}
+          HOST_TARGET: ${{ steps.package.outputs.host }}
         run: |
           set -euxo pipefail
           scripts/verify_binstall_local.py --dist dist \
             --root-manifest Cargo.toml \
             --installer-manifest installer/Cargo.toml \
+            --target "$HOST_TARGET" \
             --negative-control

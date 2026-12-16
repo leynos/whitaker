@@ -410,6 +410,37 @@ breaching them.
   and stacking `#[given]` attributes on one function is not an established
   pattern in this repository. Each phrase is its own step function delegating
   to a shared helper, so the macro's generated wrappers stay one per function.
+- Observation: the hosted `verify-binstall-local` job failed on its first run
+  because `verify_dist` required all five targets' archives, but the job
+  packages only the host target (cross-target archives cannot be built on one
+  Linux runner). `verify_dist`, `publish_dist` and the request assertions now
+  use the targets named by `--target`, and the job passes the host triple. The
+  Windows `.zip` override and `.exe` naming remain covered by the naming
+  `proptest` and the three-OS `verify-binstall-cli` job after release. This is
+  the class of defect the opt-in local harness could not catch because it never
+  ran the real job; hosted CI did.
+- Observation: a second real Clippy pass caught `shadow_reuse` on the
+  `let params = ReleasePackageParams { binary, ..params };` test pattern (three
+  sites). The fix threads `binary` into `params_from_fixture` instead of
+  shadowing. `shadow_reuse` is a Cargo.toml `deny`, invisible to `rustc` and to
+  the tests themselves, so only Clippy reports it — the `make test` green state
+  did not imply a green `make lint`.
+- Observation: `clippy -D warnings` caught five findings in
+  `release_version.rs` that a read-through missed: three `doc_markdown`
+  backtick cases (`SemVer`) and two `missing_const_for_fn` cases
+  (`is_admissible`, `disallowed_reason`). All fixed. This is exactly why the
+  local Clippy gate matters; it was green after the fix.
+- Observation: CodeScene's *delta* review flags health on changed files. The
+  required checks are only `linux-full` and `windows-compat`
+  (`main-required-checks` ruleset), so CodeScene is advisory. The substantive
+  finding, `run_case` complexity 11 in `verify_binstall_local.py`, was
+  refactored into `_check_negative_control` and `_check_positive_case`, and
+  `release_assets.py`'s `check_complete`/`manifest_version` were split
+  (`_verified_for_target`, `_require_inherited_version`,
+  `_resolve_ancestor_version`). Remaining are advisory: single-file length and
+  low cohesion on the standalone scripts (the same shape as the existing
+  994-line `nextest_split_benchmark.py`), and test-fixture duplication in test
+  modules that assert distinct facts on purpose.
 - Observation: `scripts/publish_crates.py --dry-run` was run against the real
   crates.io API: `whitaker@0.3.0` reports "all … published" (skipped) and an
   unpublished `0.99.99` reports the exact `cargo publish --locked -p whitaker`

@@ -41,15 +41,16 @@ fn packaging_fixture(
     Ok(PackagingFixture { temp, binary_path })
 }
 
-/// Build [`ReleasePackageParams`] for the installer from a fixture, version,
-/// and target.
+/// Build [`ReleasePackageParams`] for `binary` from a fixture, version, and
+/// target.
 fn params_from_fixture(
+    binary: ReleaseBinary,
     fixture: &PackagingFixture,
     version: &str,
     target: &str,
 ) -> std::result::Result<ReleasePackageParams, ArtefactError> {
     Ok(ReleasePackageParams {
-        binary: ReleaseBinary::WhitakerInstaller,
+        binary,
         version: release_version(version),
         target: TargetTriple::try_from(target)?,
         binary_path: fixture.binary_path.clone(),

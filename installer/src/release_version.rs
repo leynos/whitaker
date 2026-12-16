@@ -3,7 +3,7 @@
 //! The release version is interpolated into an output path and an archive
 //! member path, so a version that carried a path separator or whitespace could
 //! escape the output directory. [`ReleaseVersion`] admits exactly the
-//! characters that SemVer 2.0.0 allows, so no unchecked string reaches a path
+//! characters that `SemVer` 2.0.0 allows, so no unchecked string reaches a path
 //! (`INV-VERSION-SAFE`, D-10).
 //!
 //! A version such as `..` is admissible, but it is harmless: every archive
@@ -27,10 +27,10 @@ use thiserror::Error;
 
 /// The characters a release version may contain.
 ///
-/// These are the ASCII alphanumerics and the three separators SemVer 2.0.0
-/// uses for pre-release and build identifiers. Every SemVer string is a subset
+/// These are the ASCII alphanumerics and the three separators `SemVer` 2.0.0
+/// uses for pre-release and build identifiers. Every `SemVer` string is a subset
 /// of this set.
-fn is_admissible(character: char) -> bool {
+const fn is_admissible(character: char) -> bool {
     character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '+')
 }
 
@@ -105,7 +105,7 @@ fn validate(raw: &str) -> Result<(), InvalidReleaseVersion> {
 ///
 /// The message names the class rather than the character, so a control
 /// character does not corrupt the log line it appears in.
-fn disallowed_reason(character: char) -> &'static str {
+const fn disallowed_reason(character: char) -> &'static str {
     if character.is_ascii_whitespace() {
         "it contains whitespace"
     } else if !character.is_ascii() {
