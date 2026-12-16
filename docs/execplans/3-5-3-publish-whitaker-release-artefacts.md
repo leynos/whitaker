@@ -361,10 +361,18 @@ breaching them.
   `CARGO_TARGET_DIR`; it is unrelated to this change and passes in the
   repository's own `target/`. `behaviour_binstall` needed the same inherited
   version read as the workflow (D-3a).
-- [ ] `EP-M1`/`EP-M2`/`EP-M3` remaining Rust gates (`make test` under nextest,
-  `make lint-clippy`, `make test-doc`, `make release-installer-dry-run`,
-  `make package-root-cli`) pending the shared compile pool and, for the two
-  packaging targets, a committed (clean) tree.
+- [x] (2026-12-16) `make test-doc` for `whitaker-installer` (124 doctests),
+  and a real `cargo clippy --all-targets --all-features -D warnings` pass,
+  which found and drove fixes for `doc_markdown`, `missing_const_for_fn`, and
+  `shadow_reuse`.
+- [x] (2026-12-16) `verify_binstall_local.py` run end-to-end locally against
+  real packager output and the real `cargo-binstall`: both packages install at
+  0.3.0 and 0.4.0-rc.1 with matching hashes, and the negative control passes.
+- [x] (2026-12-16) Implementation committed and pushed
+  (`d2f37e8d9`, `742de5f01`, `4a356e474`). Hosted CI on the branch drives the
+  remaining gates (`linux-full`'s spelling/lint/test/doc, `windows-compat`),
+  hand-off to `pr-babysitting`.
+- [ ] Hosted CI green and merge (owned by `pr-babysitting`).
 - [x] (2026-12-16) `EP-M4` documentation, migration guide, ADR note, and
   roadmap closure written; follow-up issues #745–#748 opened and linked from
   the design document.
