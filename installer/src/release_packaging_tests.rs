@@ -169,30 +169,24 @@ fn inner_dir_name_uses_the_root_cli_package() {
 }
 
 #[rstest]
-#[case::linux("x86_64-unknown-linux-gnu")]
-#[case::macos("aarch64-apple-darwin")]
-fn binary_filename_unix(#[case] target: &str) {
+#[case::linux("x86_64-unknown-linux-gnu", "whitaker-installer", "whitaker")]
+#[case::macos("aarch64-apple-darwin", "whitaker-installer", "whitaker")]
+#[case::windows("x86_64-pc-windows-msvc", "whitaker-installer.exe", "whitaker.exe")]
+fn binary_filename_per_target(
+    #[case] target: &str,
+    #[case] installer_name: &str,
+    #[case] cli_name: &str,
+) {
     let triple = TargetTriple::try_from(target).expect("valid target");
     assert_eq!(
         binary_filename(ReleaseBinary::WhitakerInstaller, &triple),
-        "whitaker-installer"
+        installer_name,
+        "installer binary name for {target}"
     );
     assert_eq!(
         binary_filename(ReleaseBinary::Whitaker, &triple),
-        "whitaker"
-    );
-}
-
-#[test]
-fn binary_filename_windows() {
-    let triple = TargetTriple::try_from("x86_64-pc-windows-msvc").expect("valid target");
-    assert_eq!(
-        binary_filename(ReleaseBinary::WhitakerInstaller, &triple),
-        "whitaker-installer.exe"
-    );
-    assert_eq!(
-        binary_filename(ReleaseBinary::Whitaker, &triple),
-        "whitaker.exe"
+        cli_name,
+        "root CLI binary name for {target}"
     );
 }
 

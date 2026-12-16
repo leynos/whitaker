@@ -41,18 +41,27 @@ fn manifest_for(binary: ReleaseBinary) -> PathBuf {
     }
 }
 
-/// Render one binstall template by literal substitution, per binstall's own rule.
-fn render(template: &str, name: &str, bin: &str, version: &str, target: &str) -> String {
-    let extension = if target == binstall_metadata::WINDOWS_OVERRIDE_TARGET {
+/// The values binstall substitutes into a template for one release.
+#[derive(Clone, Copy)]
+struct Substitutions<'a> {
+    name: &'a str,
+    bin: &'a str,
+    version: &'a str,
+    target: &'a str,
+}
+
+/// Render one binstall template by literal substitution, per binstall's rule.
+fn render(template: &str, values: Substitutions<'_>) -> String {
+    let extension = if values.target == binstall_metadata::WINDOWS_OVERRIDE_TARGET {
         ".exe"
     } else {
         ""
     };
     template
-        .replace("{name}", name)
-        .replace("{bin}", bin)
-        .replace("{version}", version)
-        .replace("{target}", target)
+        .replace("{name}", values.name)
+        .replace("{bin}", values.bin)
+        .replace("{version}", values.version)
+        .replace("{target}", values.target)
         .replace("{binary-ext}", extension)
 }
 
@@ -170,13 +179,13 @@ fn packager_names_match_both_manifests_for_every_pair() {
         let facts = manifest_facts(binary);
         let version = ReleaseVersion::try_from("0.4.0").expect("valid version");
         let archive = archive_filename(binary, &version, &target);
-        let url = render(
-            pkg_url_for(&facts, target.as_str()),
-            &facts.package_name,
-            &facts.bin_name,
-            version.as_str(),
-            target.as_str(),
-        );
+        let values = Substitutions {
+            name: &facts.package_name,
+            bin: &facts.bin_name,
+            version: version.as_str(),
+            target: target.as_str(),
+        };
+        let url = render(pkg_url_for(&facts, target.as_str()), values);
         assert_eq!(
             last_segment(&url),
             archive,
@@ -186,13 +195,7 @@ fn packager_names_match_both_manifests_for_every_pair() {
             url.starts_with("https://github.com/leynos/whitaker/releases/download/v0.4.0/"),
             "{binary:?} {target:?}: the URL must point at the 0.4.0 release"
         );
-        let member = render(
-            &facts.bin_dir,
-            &facts.package_name,
-            &facts.bin_name,
-            version.as_str(),
-            target.as_str(),
-        );
+        let member = render(&facts.bin_dir, values);
         assert_eq!(
             member,
             format!(
@@ -244,16 +247,16 @@ proptest! {
         let release = ReleaseVersion::try_from(version.as_str()).expect("generated versions are admissible");
         for (binary, target) in pairs() {
             let facts = manifest_facts(binary);
-            let url = render(
-                pkg_url_for(&facts, target.as_str()),
-                &facts.package_name,
-                &facts.bin_name,
-                release.as_str(),
-                target.as_str(),
-            );
+            let values = Substitutions {
+                name: &facts.package_name,
+                bin: &facts.bin_name,
+                version: release.as_str(),
+                target: target.as_str(),
+            };
+            let url = render(pkg_url_for(&facts, target.as_str()), values);
             prop_assert_eq!(last_segment(&url), archive_filename(binary, &release, &target));
             prop_assert_eq!(
-                render(&facts.bin_dir, &facts.package_name, &facts.bin_name, release.as_str(), target.as_str()),
+                render(&facts.bin_dir, values),
                 format!("{}/{}", inner_dir_name(binary, &release, &target), binary_filename(binary, &target)),
             );
         }

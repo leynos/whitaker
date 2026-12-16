@@ -7,6 +7,7 @@ use std::{
     process::{Command, Output},
 };
 
+use rstest::rstest;
 use tempfile::tempdir;
 use whitaker_installer::dependency_binaries::find_dependency_binary;
 
@@ -237,21 +238,41 @@ fn package_lints_release_dir_ships_only_libraries_the_pinned_installer_prunes() 
     );
 }
 
-#[test]
-fn package_installer_binary_creates_release_archive() {
+#[rstest]
+#[case::installer(
+    "whitaker-installer",
+    "whitaker-installer",
+    "0.2.9",
+    "x86_64-unknown-linux-gnu",
+    "whitaker-installer-x86_64-unknown-linux-gnu-v0.2.9.tgz"
+)]
+#[case::root_cli(
+    "whitaker",
+    "whitaker.exe",
+    "0.4.0",
+    "x86_64-pc-windows-msvc",
+    "whitaker-x86_64-pc-windows-msvc-v0.4.0.zip"
+)]
+fn package_installer_binary_creates_the_named_release_archive(
+    #[case] package: &str,
+    #[case] binary_name: &str,
+    #[case] version: &str,
+    #[case] target: &str,
+    #[case] expected_archive: &str,
+) {
     let temp_dir = tempdir().expect("temporary directory");
-    let binary = temp_dir.path().join("whitaker-installer");
+    let binary = temp_dir.path().join(binary_name);
     let output_dir = temp_dir.path().join("dist");
-    fs::write(&binary, b"fixture installer executable").expect("write fixture binary");
+    fs::write(&binary, b"fixture executable").expect("write fixture binary");
 
     let output = Command::new(env!("CARGO_BIN_EXE_whitaker-package-installer"))
         .args([
             "--package",
-            "whitaker-installer",
+            package,
             "--crate-version",
-            "0.2.9",
+            version,
             "--target",
-            "x86_64-unknown-linux-gnu",
+            target,
             "--binary-path",
         ])
         .arg(&binary)
@@ -262,42 +283,8 @@ fn package_installer_binary_creates_release_archive() {
 
     assert_success(&output, "whitaker-package-installer");
     assert!(
-        output_dir
-            .join("whitaker-installer-x86_64-unknown-linux-gnu-v0.2.9.tgz")
-            .is_file(),
-        "the installer archive must be named exactly as before"
-    );
-}
-
-#[test]
-fn package_installer_binary_packages_the_root_cli() {
-    let temp_dir = tempdir().expect("temporary directory");
-    let binary = temp_dir.path().join("whitaker.exe");
-    let output_dir = temp_dir.path().join("dist");
-    fs::write(&binary, b"fixture cli executable").expect("write fixture binary");
-
-    let output = Command::new(env!("CARGO_BIN_EXE_whitaker-package-installer"))
-        .args([
-            "--package",
-            "whitaker",
-            "--crate-version",
-            "0.4.0",
-            "--target",
-            "x86_64-pc-windows-msvc",
-            "--binary-path",
-        ])
-        .arg(&binary)
-        .arg("--output-dir")
-        .arg(&output_dir)
-        .output()
-        .expect("run package-installer binary");
-
-    assert_success(&output, "whitaker-package-installer");
-    assert!(
-        output_dir
-            .join("whitaker-x86_64-pc-windows-msvc-v0.4.0.zip")
-            .is_file(),
-        "the root CLI archive must use its own package name and the zip format"
+        output_dir.join(expected_archive).is_file(),
+        "the {package} archive must be named exactly {expected_archive}"
     );
 }
 

@@ -448,6 +448,18 @@ breaching them.
   backtick cases (`SemVer`) and two `missing_const_for_fn` cases
   (`is_admissible`, `disallowed_reason`). All fixed. This is exactly why the
   local Clippy gate matters; it was green after the fix.
+- Observation: CodeScene advisory findings were reduced but not eliminated.
+  Refactors removed the duplication in `behaviour_packaging_cli.rs` (merged
+  into one `rstest` table) and `release_packaging_tests.rs` (merged
+  `binary_filename_*`), and the `render` argument count in
+  `release_naming_properties.rs`. The remainder are accepted trade-offs, not
+  metric-gamed: the "Excess Number of Function Arguments" rows are `rstest`
+  case functions whose five `#[case]` parameters *are* the test table, "String
+  Heavy Function Arguments" measures test-module ratios over package, target,
+  and version names (the domain is strings), and `verify_binstall_local.py`'s
+  length/low-cohesion is the single-file `uv run --script` shape the existing
+  994-line `nextest_split_benchmark.py` shares. CodeScene is advisory here; the
+  required checks are `linux-full` and `windows-compat`.
 - Observation: CodeScene's *delta* review flags health on changed files. The
   required checks are only `linux-full` and `windows-compat`
   (`main-required-checks` ruleset), so CodeScene is advisory. The substantive
