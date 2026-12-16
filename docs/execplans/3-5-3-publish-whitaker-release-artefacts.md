@@ -410,13 +410,25 @@ breaching them.
   and stacking `#[given]` attributes on one function is not an established
   pattern in this repository. Each phrase is its own step function delegating
   to a shared helper, so the macro's generated wrappers stay one per function.
+- Observation: `scripts/publish_crates.py --dry-run` was run against the real
+  crates.io API: `whitaker@0.3.0` reports "all … published" (skipped) and an
+  unpublished `0.99.99` reports the exact `cargo publish --locked -p whitaker`
+  it would run. This exercises the real registry query and User-Agent path that
+  the offline harness stubs, not only the unit tests.
+- Observation: `verify_binstall_local.py` is 927 lines and
+  `release_assets.py` 620, above the 400-line guidance in `AGENTS.md`. The
+  repository's own `scripts/nextest_split_benchmark.py` is 994 lines, so the
+  limit is not enforced on standalone `uv run --script` entry points, which
+  cannot easily split their shebang-bearing entry file. The Rust test module
+  that did approach 400 (`release_packaging_tests.rs`) was split into
+  `release_packaging_archive_tests.rs`.
 - Observation: the first compile of the focused test set surfaced four Rust
   errors the reviewer's eye missed: two missing `ReleaseBinary` arguments and
   one dropped-temporary borrow in `release_packaging_tests.rs`, and a missing
   lifetime on `pkg_url_for` in `release_naming_properties.rs` (both branches
-  borrow from `facts`). After the fixes, `cargo nextest run -p
-  whitaker-installer --lib --all-features` reports 949/950, and the installer
-  behaviour tests 17/17. The single lib failure is
+  borrow from `facts`). After the fixes,
+  `cargo nextest run -p whitaker-installer --lib --all-features` reports
+  949/950, and the installer behaviour tests 17/17. The single lib failure is
   `clippy_snapshot::tests::installs_a_bundle_named_by_a_relative_path`, which
   asserts a relative path does not climb six levels; the run used
   `CARGO_TARGET_DIR=/tmp/whitaker-353-target`, deep enough to climb eight, so
@@ -427,8 +439,8 @@ breaching them.
 - Observation: `ruff format` 0.17.6 (the pinned formatter) rewrites a bare
   `except (A, B):` to the invalid `except A, B:` in a `.py` file. `make fmt`
   therefore corrupts any file that uses the bare tuple form, and
-  `make check-fmt` then passes because the corrupt result is what the
-  formatter wants; only importing the module reveals the syntax error. The
+  `make check-fmt` then passes because the corrupt result is what the formatter
+  wants; only importing the module reveals the syntax error. The
   `except (A, B) as e:` form is left alone. `verify_binstall_local.py` now uses
   two separate `except` clauses, so the file survives `make fmt`. Evidence: a
   three-line reproducer, `ruff format` versus `ruff format --check`, and
