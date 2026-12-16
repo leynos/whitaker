@@ -1,0 +1,92 @@
+fixture = "own001-clone-only-borrow"
+compiler_identity = "57d06900f"
+line_endings = "lf"
+
+[recipe]
+kind = "ownership.clone_only_used_by_borrow"
+version = 1
+confidence = "review_required"
+checker_requirement = "nll"
+may_change = ["allocation"]
+signature_change = "none"
+
+[files]
+"Cargo.toml" = "0854599348b167e6c02bb37440eba508bf8b623541efb526b34cd605a32c026f"
+"src/lib.rs" = "ef3e59afedc00f44d9ed50360ced140f40ed36f687bc16ed3fdf19d22d64e06d"
+
+[[captures]]
+name = "binding"
+path = "src/lib.rs"
+node_identity = { kind = "item", def_path = "crate::summarise" }
+expansion = "source_authored"
+range = [582, 619]
+text = "    let label = config.name.clone();\n"
+expected_syntax = "let_statement"
+
+[[captures]]
+name = "use.0"
+path = "src/lib.rs"
+node_identity = { kind = "expression", owner_def_path = "crate::summarise", syntax_fingerprint = "path(label)" }
+expansion = "source_authored"
+range = [692, 697]
+text = "label"
+expected_syntax = "path_expression"
+
+[[captures]]
+name = "use.1"
+path = "src/lib.rs"
+node_identity = { kind = "expression", owner_def_path = "crate::summarise", syntax_fingerprint = "path(label)" }
+expansion = "source_authored"
+range = [727, 732]
+text = "label"
+expected_syntax = "path_expression"
+
+[[captures]]
+name = "source"
+path = "src/lib.rs"
+node_identity = { kind = "expression", owner_def_path = "crate::summarise", syntax_fingerprint = "path(label)" }
+expansion = "source_authored"
+range = [598, 609]
+text = "config.name"
+expected_syntax = "path_expression"
+
+[expect]
+kind = "success"
+
+[[expect.edits]]
+path = "src/lib.rs"
+range = [582, 619]
+replacement = ""
+original = "    let label = config.name.clone();\n"
+
+[[expect.edits]]
+path = "src/lib.rs"
+range = [692, 697]
+replacement = "config.name"
+original = "label"
+
+[[expect.edits]]
+path = "src/lib.rs"
+range = [727, 732]
+replacement = "config.name"
+original = "label"
+
+[[expect.compiles]]
+profile = "nll"
+side = "before"
+outcome = "accepted"
+
+[[expect.compiles]]
+profile = "polonius-next"
+side = "before"
+outcome = "accepted"
+
+[[expect.compiles]]
+profile = "nll"
+side = "after"
+outcome = "accepted"
+
+[[expect.compiles]]
+profile = "polonius-next"
+side = "after"
+outcome = "accepted"

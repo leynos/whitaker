@@ -1,0 +1,81 @@
+fixture = "bor001-conditional-lookup"
+compiler_identity = "57d06900f"
+line_endings = "lf"
+
+[recipe]
+kind = "borrow.lookup_then_relookup"
+version = 1
+confidence = "review_required"
+checker_requirement = "polonius-next"
+may_change = []
+signature_change = "none"
+
+[files]
+"Cargo.toml" = "167c479e8ceab82a0ff17cd038abc49b405efaef2984b214009e55bd91c23e90"
+"src/lib.rs" = "6ee485ba3553b7880cef76e716f7f2955ff80e77a1840ce04bbffb20bcd53085"
+
+[[captures]]
+name = "region"
+path = "src/lib.rs"
+node_identity = { kind = "expression", owner_def_path = "crate::entry_or_default", syntax_fingerprint = "if(contains(map,key),method(map,get_mut,[ref(key)]),block(insert(map,key,new(String)),method(map,get_mut,[ref(key)])))" }
+expansion = "source_authored"
+range = [245, 519]
+text = "if map.contains_key(&key) {\n        // Existing entry: hand out the borrow directly.\n        map.get_mut(&key).unwrap()\n    } else {\n        // Missing entry: insert, then borrow the new value.\n        map.insert(key, String::new());\n        map.get_mut(&key).unwrap()\n    }"
+expected_syntax = "tail_expression"
+
+[[captures]]
+name = "map"
+path = "src/lib.rs"
+node_identity = { kind = "expression", owner_def_path = "crate::entry_or_default", syntax_fingerprint = "path(map)" }
+expansion = "source_authored"
+range = [248, 251]
+text = "map"
+expected_syntax = "path_expression"
+
+[[captures]]
+name = "key"
+path = "src/lib.rs"
+node_identity = { kind = "expression", owner_def_path = "crate::entry_or_default", syntax_fingerprint = "path(key)" }
+expansion = "source_authored"
+range = [266, 269]
+text = "key"
+expected_syntax = "path_expression"
+
+[[captures]]
+name = "default"
+path = "src/lib.rs"
+node_identity = { kind = "expression", owner_def_path = "crate::entry_or_default", syntax_fingerprint = "call(String::new,[])" }
+expansion = "source_authored"
+range = [463, 476]
+text = "String::new()"
+expected_syntax = "expression"
+
+[expect]
+kind = "success"
+
+[[expect.edits]]
+path = "src/lib.rs"
+range = [245, 519]
+replacement = "match map.get_mut(&key) {\n        Some(value) => {\n            // Existing entry: hand out the borrow directly.\n            value\n        }\n        None => {\n            // Missing entry: insert, then borrow the new value.\n            map.entry(key).or_insert(String::new())\n        }\n    }"
+original = "if map.contains_key(&key) {\n        // Existing entry: hand out the borrow directly.\n        map.get_mut(&key).unwrap()\n    } else {\n        // Missing entry: insert, then borrow the new value.\n        map.insert(key, String::new());\n        map.get_mut(&key).unwrap()\n    }"
+
+[[expect.compiles]]
+profile = "nll"
+side = "before"
+outcome = "accepted"
+
+[[expect.compiles]]
+profile = "polonius-next"
+side = "before"
+outcome = "accepted"
+
+[[expect.compiles]]
+profile = "nll"
+side = "after"
+outcome = "rejected"
+codes = ["E0499"]
+
+[[expect.compiles]]
+profile = "polonius-next"
+side = "after"
+outcome = "accepted"

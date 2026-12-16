@@ -1,0 +1,77 @@
+fixture = "bor002-remove-reinsert"
+compiler_identity = "57d06900f"
+line_endings = "lf"
+
+[recipe]
+kind = "borrow.remove_then_reinsert"
+version = 1
+confidence = "review_required"
+checker_requirement = "nll"
+may_change = ["allocation", "map_order"]
+signature_change = "none"
+
+[files]
+"Cargo.toml" = "5c6633931814b58adfa7c67953bd321ee506c5403d19596bb1d07cc0a9fb5d0f"
+"src/lib.rs" = "c83172f1e99cce06ffcd3f3faf5993ed922fb8c85a12198a716f5f831f68a876"
+
+[[captures]]
+name = "extraction"
+path = "src/lib.rs"
+node_identity = { kind = "expression", owner_def_path = "crate::apply_increment", syntax_fingerprint = "let(mut(counter),method(call(counters,remove,[key]),ok_or,[path(CounterError::Missing)]))" }
+expansion = "source_authored"
+range = [690, 764]
+text = "    let mut counter = counters.remove(key).ok_or(CounterError::Missing)?;\n"
+expected_syntax = "let_statement"
+
+[[captures]]
+name = "mutation"
+path = "src/lib.rs"
+node_identity = { kind = "expression", owner_def_path = "crate::apply_increment", syntax_fingerprint = "assign(field(counter,hits),method(field(counter,hits),saturating_add,[increment]))" }
+expansion = "source_authored"
+range = [822, 881]
+text = "    counter.hits = counter.hits.saturating_add(increment);\n"
+expected_syntax = "expression_statement"
+
+[[captures]]
+name = "reinsertion"
+path = "src/lib.rs"
+node_identity = { kind = "expression", owner_def_path = "crate::apply_increment", syntax_fingerprint = "call(counters,insert,[method(key,to_owned,[]),counter])" }
+expansion = "source_authored"
+range = [881, 927]
+text = "    counters.insert(key.to_owned(), counter);\n"
+expected_syntax = "expression_statement"
+
+[expect]
+kind = "success"
+
+[[expect.edits]]
+path = "src/lib.rs"
+range = [690, 764]
+replacement = "    let counter = counters.get_mut(key).ok_or(CounterError::Missing)?;\n"
+original = "    let mut counter = counters.remove(key).ok_or(CounterError::Missing)?;\n"
+
+[[expect.edits]]
+path = "src/lib.rs"
+range = [881, 927]
+replacement = ""
+original = "    counters.insert(key.to_owned(), counter);\n"
+
+[[expect.compiles]]
+profile = "nll"
+side = "before"
+outcome = "accepted"
+
+[[expect.compiles]]
+profile = "polonius-next"
+side = "before"
+outcome = "accepted"
+
+[[expect.compiles]]
+profile = "nll"
+side = "after"
+outcome = "accepted"
+
+[[expect.compiles]]
+profile = "polonius-next"
+side = "after"
+outcome = "accepted"

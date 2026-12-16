@@ -176,4 +176,9 @@ exclude = [
   "fail_match_with_nested_if",
   "libtest.rlib",
   "pass_single_match_cluster",
+  # Fixture sources are hand-authored test data whose spelling is part of the
+  # byte-exact contract: an identifier such as `config` or `increment`, and
+  # every comment inside a captured range, must stay exactly as written. The
+  # spike's prose documentation stays in scope.
+  "spikes/rewrite-materialization/fixtures/",
 ]

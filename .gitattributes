@@ -7,3 +7,9 @@
 # A CRLF checkout therefore turns a correct fix into a whole-file diff, so
 # the fixture inputs are pinned to the same encoding as their expectations.
 *.rs text eol=lf
+# The rewrite-materialization spike's fixtures are byte-exact data: a capture
+# range, a snippet digest, and an expected output are all recorded against the
+# checked-out bytes, and 14.1.2 needs a CRLF fixture to exist as CRLF. Git
+# applies the last matching line, so this must sit after the `*.rs` rule above;
+# `-text` disables every end-of-line transformation for the tree.
+spikes/rewrite-materialization/fixtures/** -text
