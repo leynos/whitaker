@@ -764,8 +764,6 @@ spelling: ## Enforce en-GB-oxendict in tracked text
 	$(TYPOS_CONFIG_BUILDER) gate --repository . --scope all
 
 nixie:
-	# CI currently requires --no-sandbox; remove once nixie supports
-	# environment variable control for this option
 	# Probe candidates by creating a directory: writable permissions alone do
 	# not show whether the filesystem still has space for Nixie's scratch files.
 	export PATH="$$PATH:$(TOOL_PATH_SUFFIX)"; \
@@ -783,7 +781,7 @@ nixie:
 		echo "nixie: no usable temporary directory is available" >&2; \
 		exit 1; \
 	fi; \
-	TMPDIR="$$nixie_tmpdir" $(NIXIE) --no-sandbox
+	TMPDIR="$$nixie_tmpdir" $(NIXIE) --renderer merman
 
 typecheck:
 	RUSTFLAGS="-C prefer-dynamic -Z force-unstable-if-unmarked $(RUST_FLAGS) $(DEV_STANDARD_FLAGS)" $(CARGO) check $(CARGO_LOCKED) $(CARGO_FLAGS)

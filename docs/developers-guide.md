@@ -22,9 +22,9 @@ Whitaker itself. For using Whitaker lints in a project, see the
   (`make publish-check` provisions these automatically at the pinned versions;
   see [Pre-publish validation](publishing.md#pre-publish-validation).)
 
-CI also installs or provides job-specific tools such as `cargo-nextest`, `bun`,
-`uv`, Mermaid CLI, and Nixie before running the targets that need them. Local
-runs of those targets require the same tools on `PATH`.
+CI also installs or provides job-specific tools such as `cargo-nextest`, `uv`,
+Nixie, and Merman before running the targets that need them. Local runs of
+those targets require the same tools on `PATH`.
 
 ### Installer compatibility
 
@@ -1078,7 +1078,7 @@ Table: Cache ownership for the Ubicloud Linux lanes.
 | `cargo-registry-coverage-v1-` | `~/.cargo/registry`, `~/.cargo/git`                                             | `coverage-upload` | `coverage-check`               |
 | `cargo-registry-lint-v1-`     | `~/.cargo/registry`, `~/.cargo/git`                                             | `linux-full`      | `linux-full`                   |
 | `tools-coverage-v1-`          | `~/.rustup`, `~/.cargo/bin`, `~/.local/bin`, `~/.cache/uv`, `~/.local/share/uv` | `coverage-upload` | `coverage-check`               |
-| `tools-lint-v1-`              | the same paths plus `~/.bun/install/cache` and `~/.cache/merman`                | `linux-full`      | `linux-full`                   |
+| `tools-lint-v1-`              | the same paths plus `~/.cache/merman`                                           | `linux-full`      | `linux-full`                   |
 | `dylint-tools-v1-`            | `~/.cache/whitaker-dylint-tools`                                                | `linux-full`      | `linux-full`                   |
 | `clippy-snapshot-v1-`         | `~/.cache/whitaker-clippy-snapshot`                                             | `coverage-upload` | `linux-full`, `coverage-check` |
 

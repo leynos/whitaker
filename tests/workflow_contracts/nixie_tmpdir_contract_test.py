@@ -64,7 +64,7 @@ def test_nixie_prefers_a_writable_xdg_runtime_directory(tmp_path: Path) -> None:
     output = _run_nixie_target(tmp_path, environment)
 
     assert f"NIXIE_TMPDIR={runtime}" in output, output
-    assert "NIXIE_ARGS=--no-sandbox" in output, output
+    assert "NIXIE_ARGS=--renderer merman" in output, output
 
 
 def test_nixie_falls_back_when_preferred_directory_cannot_create_scratch(

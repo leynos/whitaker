@@ -35,7 +35,6 @@ def test_linux_full_provisions_pinned_markdown_tools_before_checking() -> None:
 
     assert (
         step_names.index("Restore the Rust toolchain and installed tools")
-        < step_names.index("Install bun")
         < step_names.index("Install mdtablefix")
         < step_names.index("Check formatting")
         < step_names.index("Markdown lint")
@@ -49,10 +48,8 @@ def test_linux_full_provisions_pinned_markdown_tools_before_checking() -> None:
     assert cache_step["uses"] == (
         "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
     )
-    # The shared action installs mdtablefix under `~/.local/bin`, and the bun
-    # global install for markdownlint-cli2 reuses `~/.bun/install/cache`.
+    # The shared action installs mdtablefix under `~/.local/bin`.
     assert "~/.local/bin" in cache_step["with"]["path"]
-    assert "~/.bun/install/cache" in cache_step["with"]["path"]
     assert "~/.cache/mdtablefix-build" not in cache_step["with"]["path"]
 
     install_step = steps_by_name["Install mdtablefix"]

@@ -429,9 +429,7 @@ def test_linux_full_keeps_the_full_linux_validation_stack(
     _assert_steps_in_order(
         _step_names(linux_job),
         [
-            "Install bun",
             "Check formatting",
-            "Install Mermaid CLI",
             "Setup uv",
             "Install Nixie",
             "Enforce en-GB-oxendict spelling",
@@ -547,8 +545,6 @@ def test_windows_compat_stays_limited_to_windows_compatibility_checks(
 
     linux_only_steps = {
         "Check formatting",
-        "Install bun",
-        "Install Mermaid CLI",
         "Setup uv",
         "Install Merman CLI",
         "Install Nixie",

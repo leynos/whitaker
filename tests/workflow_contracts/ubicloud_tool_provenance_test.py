@@ -40,8 +40,6 @@ TOOL_PINS_IN_KEY: dict[str, tuple[str, ...]] = {
     "linux-full": (
         "nextest0.9.114",
         f"msrv{INSTALLER_MSRV}.0",
-        "bun1.2.21",
-        "mmdc11.9.0",
         "uv0.11.19",
         "nixie1.1.0",
         "merman0.7.0",
