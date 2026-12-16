@@ -41,7 +41,11 @@ fn collector_iterates_callees_in_definition_path_order() {
         .map(|(callee, _)| callee.to_owned())
         .collect::<Vec<_>>();
 
-    assert_eq!(keys, ["crate::a_helper", "crate::z_helper"]);
+    assert_eq!(
+        keys,
+        ["crate::a_helper", "crate::z_helper"],
+        "callees should iterate in definition-path order, not insertion order"
+    );
 }
 
 #[rstest]
@@ -55,10 +59,20 @@ fn collector_records_calls_by_source_span(
 ) {
     let (collector, inserted) = collect_two_calls(lo2, hi2);
 
-    assert_eq!(inserted[0], expected_inserted[0]);
-    assert_eq!(inserted[1], expected_inserted[1]);
-    assert_eq!(collector.callee_count(), 1);
-    assert_eq!(collector.record_count(), expected_record_count);
+    assert_eq!(
+        inserted, expected_inserted,
+        "insertion results should reflect source-span deduplication for second span {lo2}..{hi2}"
+    );
+    assert_eq!(
+        collector.callee_count(),
+        1,
+        "both calls target one callee, so one bucket is expected"
+    );
+    assert_eq!(
+        collector.record_count(),
+        expected_record_count,
+        "record count should count each distinct source span once"
+    );
 }
 
 #[test]
@@ -77,8 +91,16 @@ fn collector_keeps_macro_only_calls_with_distinct_hir_ids() {
         ),
     ];
 
-    assert_eq!(inserted, [true, true]);
-    assert_eq!(collector.record_count(), 2);
+    assert_eq!(
+        inserted,
+        [true, true],
+        "macro-only calls sharing a span but not a HIR id should both insert"
+    );
+    assert_eq!(
+        collector.record_count(),
+        2,
+        "distinct HIR ids should keep both macro-only call records"
+    );
 }
 
 #[test]
@@ -97,7 +119,10 @@ fn collector_orders_large_single_callee_bucket_by_span() {
             record_at(callee, Span::with_root_ctxt(BytePos(lo), BytePos(lo + 8))),
             location("crate::helper", BytePos(lo), BytePos(lo + 8)),
         );
-        assert!(inserted);
+        assert!(
+            inserted,
+            "distinct span starting at {lo} should insert a new record"
+        );
     }
     collector.finalize();
 
@@ -108,8 +133,15 @@ fn collector_orders_large_single_callee_bucket_by_span() {
         .unwrap_or_default();
 
     let expected = (0..CALL_COUNT).map(|index| index * 10).collect::<Vec<_>>();
-    assert_eq!(collector.record_count(), CALL_COUNT as usize);
-    assert_eq!(ordered_los, expected);
+    assert_eq!(
+        collector.record_count(),
+        CALL_COUNT as usize,
+        "every distinct call site should be retained"
+    );
+    assert_eq!(
+        ordered_los, expected,
+        "finalized records should read back in ascending span order"
+    );
 }
 
 #[test]
@@ -117,12 +149,16 @@ fn literal_lowering_records_const_lit_atom() {
     assert_eq!(
         literal_text_atom("\"literal\"".to_owned()),
         ArgAtom::const_lit("\"literal\""),
+        "literal source text should lower to a constant-literal atom"
     );
 }
 
 #[test]
 fn unrecoverable_argument_span_is_unsupported() {
-    assert!(should_skip_arg_for_unrecoverable_span(DUMMY_SP));
+    assert!(
+        should_skip_arg_for_unrecoverable_span(DUMMY_SP),
+        "a dummy span has no source text, so the argument must be skipped"
+    );
 }
 
 fn collect_two_calls(lo2: u32, hi2: u32) -> (CallSiteCollector, [bool; 2]) {
@@ -181,7 +217,11 @@ proptest! {
         let forward = collect_spans(&spans);
         let backward = collect_spans(&reversed);
 
-        prop_assert_eq!(forward, backward);
+        prop_assert_eq!(
+            forward,
+            backward,
+            "collector output must not depend on insertion order"
+        );
     }
 
     #[test]
@@ -208,8 +248,16 @@ proptest! {
             .collect::<Vec<_>>();
         expected.sort_by_key(|(hir_local_id, _)| *hir_local_id);
 
-        prop_assert_eq!(&forward, &expected);
-        prop_assert_eq!(&backward, &expected);
+        prop_assert_eq!(
+            &forward,
+            &expected,
+            "equal-span calls inserted forwards should order by HIR id"
+        );
+        prop_assert_eq!(
+            &backward,
+            &expected,
+            "equal-span calls inserted backwards should order by HIR id"
+        );
     }
 }
 
