@@ -410,6 +410,16 @@ breaching them.
   and stacking `#[given]` attributes on one function is not an established
   pattern in this repository. Each phrase is its own step function delegating
   to a shared helper, so the macro's generated wrappers stay one per function.
+- Observation: running the real `cargo-binstall` locally against packager
+  output exposed two further defects, both invisible to the unit tests. First,
+  binstall strips SemVer build metadata, so `whitaker@0.4.0-rc.1+b.5` requests
+  `...-v0.4.0-rc.1.tgz` and 404s; the pre-release case is now `0.4.0-rc.1`
+  (hyphen only), which binstall preserves. Second, binstall refuses to
+  overwrite an installed binary (`os error 17`), so the check now gives each
+  version its own install root and synthesized manifest; sharing one root
+  across versions collided. After both fixes the local positive run installs
+  both packages at `0.3.0` and `0.4.0-rc.1` with matching hashes, and the
+  negative control passes.
 - Observation: the hosted `verify-binstall-local` job failed on its first run
   because `verify_dist` required all five targets' archives, but the job
   packages only the host target (cross-target archives cannot be built on one

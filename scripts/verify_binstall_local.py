@@ -19,8 +19,9 @@ A pull-request job packages only the host target, so it passes ``--target`` for
 that triple; the Windows ``.zip`` override and ``.exe`` member are covered by
 the naming property test and by the three-OS ``verify-binstall-cli`` job after
 release. Passing ``--version`` more than once runs the same check for each
-version, so a pre-release version such as ``0.4.0-rc.1+b.5`` proves that ``+``
-and ``-`` survive binstall's rendering.
+version, so a pre-release version such as ``0.4.0-rc.1`` proves that a ``-``
+pre-release survives binstall's rendering. Build metadata (``+build``) is not
+part of a version's precedence and binstall strips it, so it is not tested.
 
 The script uses the standard library only, except that ``openssl`` (present on
 every CI runner) makes the throwaway certificate. It binds only ``127.0.0.1``
@@ -721,8 +722,13 @@ def run_case(context: RunContext, server: LocalServer, selected: CaseTargets) ->
         package=selected.package,
         version=selected.version,
         target=selected.target,
-        manifest=context.work / f"{selected.package}-{selected.target}.Cargo.toml",
-        root=context.work / f"root-{selected.package}-{selected.target}",
+        # Each version needs its own manifest and install root: binstall
+        # refuses to overwrite an existing binary (os error 17), so two
+        # versions sharing one root would collide.
+        manifest=context.work
+        / f"{selected.package}-{selected.target}-{selected.version}.Cargo.toml",
+        root=context.work
+        / f"root-{selected.package}-{selected.target}-{selected.version}",
         cert=context.cert,
     )
     synthesize_manifest(
@@ -796,10 +802,11 @@ def _check_positive_case(
     """
     package, version, target = selected.package, selected.version, selected.target
     if completed.returncode != 0:
+        # binstall logs to standard output, so both streams go in the message.
+        detail = (completed.stdout + completed.stderr).decode(errors="replace")
         raise VerificationError(
             f"binstall failed for {package}@{version} {target} "
-            f"(exit {completed.returncode}): "
-            f"{completed.stderr.decode(errors='replace')}"
+            f"(exit {completed.returncode}): {detail}"
         )
     assert_requests(case_log, version, (target,))
     installed = installed_binary(case.root, package, target)

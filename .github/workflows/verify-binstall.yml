@@ -350,7 +350,7 @@ jobs:
           set -euxo pipefail
           host=$(rustc -vV | awk -F ': ' '/host:/ {print $2}')
           version=$(scripts/release_assets.py manifest-version Cargo.toml | cut -d= -f2)
-          prerelease="0.4.0-rc.1+b.5"
+          prerelease="0.4.0-rc.1"
           mkdir -p dist
           for packaged_version in "$version" "$prerelease"; do
             for package in whitaker-installer whitaker; do
