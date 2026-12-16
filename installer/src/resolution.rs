@@ -35,6 +35,7 @@ pub const LINT_CRATES: &[&str] = &[
 /// test pins this); `scripts/check_prune_safety.py` reads this constant, so it
 /// stays a literal here.
 pub const EXPERIMENTAL_LINT_CRATES: &[&str] = &[
+    "brain_type",
     "macro_aware_cognitive_complexity",
     "missing_docs_in_test_functions",
     "rstest_helper_should_be_fixture",
@@ -178,6 +179,7 @@ mod tests {
         expected_absent: &[
             "module_max_lines",
             "bumpy_road_function",
+            "brain_type",
             "macro_aware_cognitive_complexity",
             "rstest_helper_should_be_fixture",
             "string_continuation_style",
@@ -188,6 +190,7 @@ mod tests {
         expected_present: &["module_max_lines", "bumpy_road_function"],
         expected_absent: &[
             SUITE_CRATE,
+            "brain_type",
             "macro_aware_cognitive_complexity",
             "rstest_helper_should_be_fixture",
             "string_continuation_style",
@@ -198,6 +201,7 @@ mod tests {
         expected_present: &[
             "module_max_lines",
             "bumpy_road_function",
+            "brain_type",
             "macro_aware_cognitive_complexity",
             "rstest_helper_should_be_fixture",
             "string_continuation_style",
@@ -210,6 +214,7 @@ mod tests {
         expected_absent: &[
             "module_max_lines",
             "bumpy_road_function",
+            "brain_type",
             "macro_aware_cognitive_complexity",
             "rstest_helper_should_be_fixture",
         ],
@@ -243,6 +248,7 @@ mod tests {
     #[case::valid(&["module_max_lines", "whitaker_suite"], true)]
     #[case::bumpy_road_function(&["bumpy_road_function"], true)]
     #[case::rstest_helper(&["rstest_helper_should_be_fixture"], true)]
+    #[case::brain_type(&["brain_type"], true)]
     #[case::string_continuation(&["string_continuation_style"], true)]
     #[case::macro_aware(&["macro_aware_cognitive_complexity"], true)]
     #[case::missing_docs_in_test_functions(&["missing_docs_in_test_functions"], true)]

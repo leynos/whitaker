@@ -11,12 +11,11 @@ use whitaker_common::{
     SimplePath,
     i18n::{Localizer, get_localizer_for_lint},
 };
-use whitaker_lint_core::SharedConfig;
+use whitaker_lint_core::{SharedConfig, path_exclusion::PathExclusions};
 
 use crate::{
     config::{LINT_NAME, load_configuration},
     diagnostics::{emit_config_issues, emit_diagnostic},
-    exclusion::PathExclusions,
     usage::{StdFsUsage, classify_def_id, classify_qpath, classify_res, label_is_std_fs},
 };
 
@@ -252,21 +251,10 @@ impl NoStdFsOperations {
 ///
 /// The path is anchored at the crate identifier (for example
 /// `my_app::legacy_io::reader`), matching the convention used by
-/// `excluded_paths` entries. `def_path_str` renders the local crate root as the
-/// `crate` keyword rather than the crate name, so the path is assembled from the
-/// crate name plus the named def-path segments instead. Unnamed segments (such
-/// as `impl` blocks or closures) carry no module identity and are skipped.
+/// `excluded_paths` entries.
 fn enclosing_item_path(cx: &LateContext<'_>, hir_id: hir::HirId) -> SimplePath {
     let owner = cx.tcx.hir_get_parent_item(hir_id).to_def_id();
-    let def_path = cx.tcx.def_path(owner);
-    let mut segments = Vec::with_capacity(def_path.data.len() + 1);
-    segments.push(cx.tcx.crate_name(owner.krate).to_string());
-    segments.extend(
-        def_path
-            .data
-            .iter()
-            .filter_map(|segment| segment.data.get_opt_name())
-            .map(|name| name.to_string()),
-    );
-    SimplePath::new(segments)
+    whitaker_lint_core::hir::crate_anchored_path(cx, owner)
 }
+// weave: run 'weave explain crates/no_std_fs_operations/src/driver.rs' for per-hunk detail, 'weave
+// check' to verify your resolution

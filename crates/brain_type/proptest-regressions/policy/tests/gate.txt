@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc b3dcaab13e355ebdb50f639ac760e93c53a6f33cba9fe7c213d1653ec735cec0 # shrinks to wmc_warn = 0, wmc_deny = 1, lcom4_warn = 0, lcom4_deny = 0, brain_method_deny_count = 1, method_count = 0, cc = 0, loc = 0, lcom4 = 0

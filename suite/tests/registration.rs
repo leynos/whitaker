@@ -262,20 +262,28 @@ fn scenario_registers_early_pass(world: RegistrationWorld) { let _ = world; }
 )]
 fn scenario_registers_late_experimental_lint(world: RegistrationWorld) { let _ = world; }
 
-/// Opting in to the rstest helper lint registers its own late pass.
+/// Verify that opting in to the rstest helper lint registers its own late pass.
 #[scenario(
     path = "tests/features/suite_registration_late_experimental.feature",
     index = 1
 )]
 fn scenario_registers_rstest_helper_lint(world: RegistrationWorld) { let _ = world; }
 
-/// Enabling every experimental lint registers every experimental pass.
+/// Verify that opting in to the `brain_type` lint registers its late pass.
 #[scenario(
     path = "tests/features/suite_registration_late_experimental.feature",
     index = 2
 )]
+fn scenario_registers_brain_type_lint(world: RegistrationWorld) { let _ = world; }
+
+/// Verify that enabling every experimental lint registers every experimental pass.
+#[scenario(
+    path = "tests/features/suite_registration_late_experimental.feature",
+    index = 3
+)]
 fn scenario_registers_every_experimental_lint(world: RegistrationWorld) { let _ = world; }
 
+/// Verify that registering the suite twice surfaces a duplicate lint error.
 #[scenario(path = "tests/features/suite_registration.feature", index = 2)]
 fn scenario_double_registration(world: RegistrationWorld) { let _ = world; }
 

@@ -1,0 +1,21 @@
+warning: `Narrow` has WMC=12, LCOM4=1, and 2 brain methods: `read_byte` (CC=6, LOC=22), `read_string` (CC=6, LOC=22).
+  --> $DIR/fail_concrete_impls_counted_twice.rs:7:12
+   |
+LL | pub struct Narrow<T> {
+   |            ^^^^^^
+   |
+note: WMC measures total cognitive complexity across all methods. Brain methods are methods with high complexity and size.
+  --> $DIR/fail_concrete_impls_counted_twice.rs:7:12
+   |
+LL | pub struct Narrow<T> {
+   |            ^^^^^^
+note: This type also exceeds the escalation thresholds: 2 brain methods >= 2.
+  --> $DIR/fail_concrete_impls_counted_twice.rs:7:12
+   |
+LL | pub struct Narrow<T> {
+   |            ^^^^^^
+   = help: Consider extracting or simplifying brain methods.
+   = note: `#[warn(brain_type)]` on by default
+
+warning: 1 warning emitted
+

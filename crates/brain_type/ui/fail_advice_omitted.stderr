@@ -1,0 +1,21 @@
+warning: `Wide` has WMC=28, LCOM4=1, foreign reach=2, and 4 brain methods: `one` (CC=9, LOC=21), `two` (CC=9, LOC=21), `three` (CC=5, LOC=19), `four` (CC=5, LOC=19).
+  --> $DIR/fail_advice_omitted.rs:7:12
+   |
+LL | pub struct Wide {
+   |            ^^^^
+   |
+note: WMC measures total cognitive complexity across all methods. Brain methods are methods with high complexity and size. Foreign reach of 2 indicates coupling to external modules.
+  --> $DIR/fail_advice_omitted.rs:7:12
+   |
+LL | pub struct Wide {
+   |            ^^^^
+note: Decomposition advice omitted: `Wide` has 4 methods, more than `max_methods_for_advice` (3).
+  --> $DIR/fail_advice_omitted.rs:7:12
+   |
+LL | pub struct Wide {
+   |            ^^^^
+   = help: Consider extracting or simplifying brain methods, reducing coupling to external modules.
+   = note: `#[warn(brain_type)]` on by default
+
+warning: 1 warning emitted
+

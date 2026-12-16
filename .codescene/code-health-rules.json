@@ -88,6 +88,116 @@
           "weight": 0.0
         }
       ]
+    },
+    {
+      "matching_content_path": "crates/brain_type/ui/fail_brain_type_escalates.rs",
+      "matching_content_path_doc": "UI fixture: twelve deliberately complex methods are the WMC and escalation inputs, so the file must stay above the lint's thresholds.",
+      "rules": [
+        {
+          "name": "Overall Code Complexity",
+          "weight": 0.0
+        },
+        {
+          "name": "Complex Method",
+          "weight": 0.0
+        },
+        {
+          "name": "Code Duplication",
+          "weight": 0.0
+        }
+      ]
+    },
+    {
+      "matching_content_path": "crates/brain_type/ui/fail_brain_type_warns.rs",
+      "matching_content_path_doc": "UI fixture: the brain method is the lint input, so its complexity and length are deliberate.",
+      "rules": [
+        {
+          "name": "Complex Method",
+          "weight": 0.0
+        },
+        {
+          "name": "Large Method",
+          "weight": 0.0
+        }
+      ]
+    },
+    {
+      "matching_content_path": "crates/brain_type/ui/fail_brain_method_line_boundary.rs",
+      "matching_content_path_doc": "UI fixture: the method straddling the line threshold is the lint input, so its complexity is deliberate.",
+      "rules": [
+        {
+          "name": "Complex Method",
+          "weight": 0.0
+        }
+      ]
+    },
+    {
+      "matching_content_path": "crates/brain_type/ui/fail_allow_on_other_type.rs",
+      "matching_content_path_doc": "UI fixture: the reported and exempt types must both carry complex methods for the allow-placement test.",
+      "rules": [
+        {
+          "name": "Complex Method",
+          "weight": 0.0
+        }
+      ]
+    },
+    {
+      "matching_content_path": "crates/brain_type/ui-test/pass_cfg_test_impl_not_counted.rs",
+      "matching_content_path_doc": "UI fixture: the cfg(test) impl must be substantive for the exclusion test to mean anything.",
+      "rules": [
+        {
+          "name": "Complex Method",
+          "weight": 0.0
+        }
+      ]
+    },
+    {
+      "matching_content_path": "crates/brain_type/ui/pass_excluded_path.rs",
+      "matching_content_path_doc": "UI fixture: the excluded module must be complex enough to be reported without the path exclusion.",
+      "rules": [
+        {
+          "name": "Complex Method",
+          "weight": 0.0
+        }
+      ]
+    },
+    {
+      "matching_content_path": "crates/brain_type/tests/support/thens.rs",
+      "matching_content_path_doc": "rstest-bdd step signatures are dictated by the feature-file placeholders; every parameter is a step-text capture.",
+      "rules": [
+        {
+          "name": "String Heavy Function Arguments",
+          "weight": 0.0
+        }
+      ]
+    },
+    {
+      "matching_content_path": "crates/brain_type/ui/pass_self_call_coheres.rs",
+      "matching_content_path_doc": "UI fixture: both methods are deliberately complex so the call edge is the only thing keeping the type cohesive.",
+      "rules": [
+        {
+          "name": "Complex Method",
+          "weight": 0.0
+        },
+        {
+          "name": "Large Method",
+          "weight": 0.0
+        }
+      ]
+    },
+    {
+      "matching_content_path": "crates/brain_type/ui-test/pass_cfg_test_module_impl_not_counted.rs",
+      "matching_content_path_doc": "UI fixture: the test-only impl must be complex enough to cross the deny threshold if it were counted.",
+      "rules": [
+        {
+          "name": "Complex Method",
+          "weight": 0.0
+        },
+        {
+          "name": "Large Method",
+          "weight": 0.0
+        }
+      ]
     }
   ]
 }

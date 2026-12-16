@@ -34,6 +34,9 @@ proof_files_for_group() {
         paragraph)
             printf '%s\n' "${REPO_ROOT}/verus/paragraph_io_summary.rs"
             ;;
+        brain-type)
+            printf '%s\n' "${REPO_ROOT}/verus/brain_type_gate/mod.rs"
+            ;;
         async-trait)
             printf '%s\n' \
                 "${REPO_ROOT}/verus/async_trait_family_closure.rs" \
@@ -56,7 +59,8 @@ proof_files_for_group() {
                 "${REPO_ROOT}/verus/paragraph_io_summary.rs" \
                 "${REPO_ROOT}/verus/async_trait_family_closure.rs" \
                 "${REPO_ROOT}/verus/async_trait_family_closure_witness.rs" \
-                "${REPO_ROOT}/verus/async_trait_family_restrict.rs"
+                "${REPO_ROOT}/verus/async_trait_family_restrict.rs" \
+                "${REPO_ROOT}/verus/brain_type_gate/mod.rs"
             ;;
         *)
             printf 'unknown Verus proof group: %s\n' "$1" >&2
@@ -82,7 +86,7 @@ set_proof_files_for_group all
 
 if [ $# -gt 0 ] && [ "${1:0:1}" != "-" ]; then
     case "$1" in
-        all|decomposition|clone-detector|cli|string-literals|paragraph|async-trait)
+        all|decomposition|clone-detector|cli|string-literals|paragraph|async-trait|brain-type)
             set_proof_files_for_group "$1"
             shift
             ;;
@@ -103,9 +107,37 @@ proof_args=()
 for proof_file in "${PROOF_FILES[@]}"; do
     proof_args+=(--proof-file "${proof_file}")
 done
-# shellcheck disable=SC2086 # PROVER_TOOLS is a command line, split on purpose.
-if ! ${PROVER_TOOLS} verus run --repo-root "${REPO_ROOT}" --no-install-missing \
-    "${proof_args[@]}" ${extra_args[@]+"${extra_args[@]}"}; then
+
+run_prover() {
+    # shellcheck disable=SC2086 # PROVER_TOOLS is a command line, split on purpose.
+    ${PROVER_TOOLS} verus run --repo-root "${REPO_ROOT}" --no-install-missing \
+        "${proof_args[@]}" ${extra_args[@]+"${extra_args[@]}"}
+}
+
+report_failure() {
     printf 'Verus proofs failed (install with make install-verus)\n' >&2
     exit 1
+}
+
+# A group may pin the exact summary it expects, because a deleted obligation
+# otherwise still exits zero with one fewer verified item. The pin applies to
+# one isolated invocation: a combined run emits one unattributed summary per
+# proof file, so a count cannot be attributed to a particular proof.
+if [ -n "${VERUS_EXPECTED_VERIFIED:-}" ]; then
+    output_file=$(mktemp)
+    trap 'rm -f "${output_file}"' EXIT
+    if run_prover >"${output_file}" 2>&1; then
+        cat "${output_file}"
+        expected="verification results:: ${VERUS_EXPECTED_VERIFIED} verified, 0 errors"
+        if ! grep -qF "${expected}" "${output_file}"; then
+            printf 'Verus verified count changed: expected "%s"\n' "${expected}" >&2
+            printf 'Update the pin in the same change as the proof obligation.\n' >&2
+            exit 1
+        fi
+    else
+        cat "${output_file}"
+        report_failure
+    fi
+elif ! run_prover; then
+    report_failure
 fi

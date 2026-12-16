@@ -1,0 +1,21 @@
+warning: `Boundary` has WMC=50, LCOM4=2, and a brain method `long` (CC=25, LOC=80).
+  --> $DIR/fail_brain_method_line_boundary.rs:6:12
+   |
+LL | pub struct Boundary {
+   |            ^^^^^^^^
+   |
+note: WMC measures total cognitive complexity across all methods. Brain methods are methods with high complexity and size. LCOM4 >= 2 indicates the type has multiple unrelated responsibilities.
+  --> $DIR/fail_brain_method_line_boundary.rs:6:12
+   |
+LL | pub struct Boundary {
+   |            ^^^^^^^^
+note: This type also exceeds the escalation thresholds: WMC >= 40 (measured 50).
+  --> $DIR/fail_brain_method_line_boundary.rs:6:12
+   |
+LL | pub struct Boundary {
+   |            ^^^^^^^^
+   = help: Consider extracting or simplifying brain methods, splitting unrelated responsibilities into separate types.
+   = note: `#[warn(brain_type)]` on by default
+
+warning: 1 warning emitted
+

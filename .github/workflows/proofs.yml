@@ -30,6 +30,10 @@ on:
       # invalidate them without touching `verus/`.
       - "src/cli/**"
       - "common/**"
+      # `verus/brain_type_gate.rs` mirrors
+      # `crates/brain_type/src/policy/gate.rs`, so a gate change must re-run the
+      # proof that says the mirror is sound and least.
+      - "crates/brain_type/**"
       - "crates/whitaker_clones_core/**"
       - "crates/whitaker_string_literals/**"
       - "tools/kani/**"

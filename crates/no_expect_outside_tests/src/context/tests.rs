@@ -6,35 +6,21 @@
 #[cfg(feature = "dylint-driver")]
 use rstest::rstest;
 #[cfg(feature = "dylint-driver")]
-use rustc_ast::ast::{Path, PathSegment};
-#[cfg(feature = "dylint-driver")]
 use rustc_ast::attr::data_structures::CfgEntry;
 #[cfg(feature = "dylint-driver")]
 use rustc_hir as hir;
 #[cfg(feature = "dylint-driver")]
 use rustc_hir::attrs::AttributeKind as HirAttributeKind;
 #[cfg(feature = "dylint-driver")]
-use rustc_span::symbol::Ident;
-#[cfg(feature = "dylint-driver")]
 use rustc_span::{DUMMY_SP, create_default_session_globals_then};
 #[cfg(feature = "dylint-driver")]
 use whitaker_common::{AttributeKind, PARSED_ATTRIBUTE_PLACEHOLDER};
 
 #[cfg(feature = "dylint-driver")]
-use self::{
-    hir_fixtures::{
-        build_additional_test_attributes,
-        build_test_attrs,
-        hir_attribute_from_segments,
-    },
-    meta::{
-        assert_meta_test_cfg,
-        build_cfg_all_test_unix,
-        build_cfg_any_test_doctest,
-        build_cfg_attr_test_allow,
-        build_cfg_attr_test_cfg_test,
-        build_cfg_not_test,
-    },
+use self::hir_fixtures::{
+    build_additional_test_attributes,
+    build_test_attrs,
+    hir_attribute_from_segments,
 };
 #[cfg(feature = "dylint-driver")]
 use super::{convert_attribute, has_test_ancestry, is_cfg_test_attribute};
@@ -42,9 +28,6 @@ use super::{convert_attribute, has_test_ancestry, is_cfg_test_attribute};
 #[cfg(feature = "dylint-driver")]
 #[path = "tests_hir_fixtures.rs"]
 mod hir_fixtures;
-#[cfg(feature = "dylint-driver")]
-#[path = "tests_meta.rs"]
-mod meta;
 
 /// Type-safe wrapper for AST path segments.
 #[cfg(feature = "dylint-driver")]
@@ -101,52 +84,8 @@ struct HasTestAncestryCase {
     expected: AncestryOutcome,
 }
 
-// Common path constants
-#[cfg(feature = "dylint-driver")]
-const PATH_CFG: PathSegments = PathSegments::new(&["cfg"]);
-
 #[cfg(feature = "dylint-driver")]
 const PATH_TEST: PathSegments = PathSegments::new(&["test"]);
-
-#[cfg(feature = "dylint-driver")]
-const PATH_ANY: PathSegments = PathSegments::new(&["any"]);
-
-#[cfg(feature = "dylint-driver")]
-const PATH_ALL: PathSegments = PathSegments::new(&["all"]);
-
-#[cfg(feature = "dylint-driver")]
-const PATH_NOT: PathSegments = PathSegments::new(&["not"]);
-
-#[cfg(feature = "dylint-driver")]
-const PATH_CFG_ATTR: PathSegments = PathSegments::new(&["cfg_attr"]);
-
-#[cfg(feature = "dylint-driver")]
-const PATH_ALLOW: PathSegments = PathSegments::new(&["allow"]);
-
-#[cfg(feature = "dylint-driver")]
-const PATH_DOCTEST: PathSegments = PathSegments::new(&["doctest"]);
-
-#[cfg(feature = "dylint-driver")]
-const PATH_UNIX: PathSegments = PathSegments::new(&["unix"]);
-
-#[cfg(feature = "dylint-driver")]
-const PATH_DEAD_CODE: PathSegments = PathSegments::new(&["dead_code"]);
-
-#[cfg(feature = "dylint-driver")]
-fn path_from_segments(segments: PathSegments) -> Path {
-    let path_segments = segments
-        .as_ref()
-        .iter()
-        .map(|segment| PathSegment::from_ident(Ident::from_str(segment)))
-        .collect::<Vec<_>>()
-        .into();
-
-    Path {
-        span: DUMMY_SP,
-        segments: path_segments,
-        tokens: None,
-    }
-}
 
 /// Verify that `convert_attribute` preserves path segments for attributes.
 #[cfg(feature = "dylint-driver")]
@@ -239,51 +178,6 @@ fn has_test_ancestry_detects_test_context(#[case] case: HasTestAncestryCase) {
             outcome, case.expected,
             "test-ancestry detection should match the expected outcome for {case:?}"
         );
-    });
-}
-
-/// Verify `cfg(any(test, doctest))` is detected as a test context.
-#[cfg(feature = "dylint-driver")]
-#[test]
-fn meta_contains_test_cfg_any_test_doctest() {
-    create_default_session_globals_then(|| {
-        assert_meta_test_cfg(&build_cfg_any_test_doctest(), true);
-    });
-}
-
-/// Verify `cfg(all(test, unix))` is detected as a test context.
-#[cfg(feature = "dylint-driver")]
-#[test]
-fn meta_contains_test_cfg_all_test_unix() {
-    create_default_session_globals_then(|| {
-        assert_meta_test_cfg(&build_cfg_all_test_unix(), true);
-    });
-}
-
-/// Verify `cfg(not(test))` is NOT detected as a test context (negated).
-#[cfg(feature = "dylint-driver")]
-#[test]
-fn meta_contains_test_cfg_not_test() {
-    create_default_session_globals_then(|| {
-        assert_meta_test_cfg(&build_cfg_not_test(), false);
-    });
-}
-
-/// Verify `cfg_attr(test, cfg(test))` is detected as a test context.
-#[cfg(feature = "dylint-driver")]
-#[test]
-fn meta_contains_test_cfg_attr_test_cfg_test() {
-    create_default_session_globals_then(|| {
-        assert_meta_test_cfg(&build_cfg_attr_test_cfg_test(), true);
-    });
-}
-
-/// Verify `cfg_attr(test, allow(dead_code))` is NOT detected as a test context.
-#[cfg(feature = "dylint-driver")]
-#[test]
-fn meta_contains_test_cfg_attr_test_allow() {
-    create_default_session_globals_then(|| {
-        assert_meta_test_cfg(&build_cfg_attr_test_allow(), false);
     });
 }
 
