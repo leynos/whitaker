@@ -372,6 +372,12 @@ breaching them.
   (`d2f37e8d9`, `742de5f01`, `4a356e474`). Hosted CI on the branch drives the
   remaining gates (`linux-full`'s spelling/lint/test/doc, `windows-compat`),
   hand-off to `pr-babysitting`.
+- [x] (2026-12-17) Hosted `verify-binstall-local`, all four
+  `verify-binstall-manifest` cells (ubuntu + macOS, both packages), and
+  `Kani and Verus` are green on the pushed head. A `shadow_unrelated` Clippy
+  denial in `tests/behaviour_binstall.rs` (the closure `package` shadowing the
+  outer binding) failed `linux-full`'s `Lint`; fixed by renaming the closure
+  binding.
 - [ ] Hosted CI green and merge (owned by `pr-babysitting`).
 - [x] (2026-12-16) `EP-M4` documentation, migration guide, ADR note, and
   roadmap closure written; follow-up issues #745–#748 opened and linked from
