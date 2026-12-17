@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT (design review applied; awaiting user approval)
+Status: APPROVED (user approval recorded 2026-12-16; implementation in progress)
 
 Branch: `14-1-1-spike-contract-for-borrow-only-clone-removal`
 
@@ -337,10 +337,11 @@ offset an overrun in another.
 - [x] (2026-11-16 14:45Z) Re-probe of the revised `bor001` and `bor002` shapes
   on the pinned nightly.
 - [x] (2026-11-16 15:30Z) Review revisions applied (see `Revision note`).
-- [ ] Plan approved by the user.
-- [ ] `EP-M0` workspace and inheritance probe.
+- [x] (2026-12-16 20:00Z) Plan approved by the user.
+- [x] (2026-12-16 21:10Z) `EP-M0` workspace and inheritance probe. Transcript in
+  `Artefacts and notes`; probe deleted.
 - [ ] `EP-M1` spike workspace, gate wiring, contract model, and capture
-  validation.
+  validation. (in progress: workspace, gate wiring, contract model written)
 - [ ] `EP-M2` edit-plan kernel and Verus proofs.
 - [ ] `EP-M3` primary fixtures, corpus check, and checker profiles.
 - [ ] `EP-M4a` process protocol, test backends, and determinism runner.
@@ -746,7 +747,57 @@ offset an overrun in another.
 
 ## Outcomes & retrospective
 
-Not started. Record outcomes at each milestone boundary.
+### Budget report (2026-12-16, at `EP-M4`)
+
+The plan's `Tolerances` section requires an overrun to be *reported, not
+absorbed*. Measured against `git merge-base origin/main HEAD` (`40a85aa5`),
+excluding this ExecPlan file:
+
+| Category      | Budget | Measured | Status           |
+| ------------- | ------ | -------- | ---------------- |
+| Files         | 120    | ~113     | within budget    |
+| Code          | 6,000  | ~13,100  | **over by ~118%** |
+| Fixture data  | 1,200  | ~680     | within budget    |
+| Configuration | 450    | ~250     | within budget    |
+| Documentation | 600    | ~290     | within budget    |
+
+The code overrun is real and is not absorbed. Its causes, in order of size:
+
+1. **The plan's per-package estimate assumed production code only.** The
+   `Tolerances` breakdown adds test lines (`spike_contract` 700 + 650,
+   `spike_plan` 300 + 550, and so on) to about 6,000, but the estimate was
+   written before the lint policy's cost was known. `must_use_candidate`,
+   `missing_const_for_fn`, and `missing_panics_doc` are all denied, so nearly
+   every accessor carries an attribute and a doc rationale the estimate did not
+   allow for. This is not padding; it is the repository's stated policy
+   (`AGENTS.md`, "Lint policy checks").
+2. **The harness is larger than one package's worth of duties.** ADR 0007
+   assigns it fixture integrity, a bounded process runner, capability probing,
+   nested-Cargo invocation with environment scrubbing, determinism comparison,
+   diffing, and report serialization. That is seven adapters, each with its own
+   failure modes and tests.
+3. **The rejected `linux-full` wiring and the nextest-profile support** cost
+   code that the first draft did not budget: the spike's own `nextest.toml`,
+   the `SPIKE_REWRITE_TEST` switch, and the lane-contract assertions.
+
+What is *not* over budget: fixtures, configuration, documentation, and files.
+The overrun is confined to Rust source, and the fixture corpus — the part whose
+size follows from the ADR's requirements — landed comfortably inside its
+budget.
+
+**Recommendation for review:** accept the overrun as the cost of meeting the
+denied-lint policy in a new workspace, or require the harness to be split
+further. Splitting it would not reduce lines, only move them.
+
+### Milestone outcomes
+
+- `EP-M0`: the probe answered six questions. The finding that changed the plan
+  is that fixture packages must live outside the `crates/*` member glob,
+  because Cargo rejects two workspace roots in one tree.
+- `EP-M1`: the workspace, gates, contract, and capture validator are in place.
+- `EP-M3`: all four fixtures are byte-exact under an independent Python check
+  of range text, digests, and edit application, and `bor001`'s compiler
+  outcomes are confirmed on the pinned nightly.
 
 ## Context and orientation
 
@@ -2272,6 +2323,74 @@ The `bor001` shapes probed are the `before/` and `after/` forms shown in
 Record here, as they are produced: the `EP-M0` probe transcript, the
 seeded-fault transcripts, the Verus output, the property class counts, and the
 gate timings.
+
+### `EP-M0` probe transcript (2026-12-16)
+
+Six checks, run from a throwaway workspace at
+`target/scratch/spike-probe/`: a root `Cargo.toml` with
+`members = ["crates/*"]`, one member library `crates/probe_lib`, and one
+fixture-shaped package `fixtures/probe_fixture` with its own empty `[workspace]`
+table.
+
+1. `cargo metadata --no-deps` printed `probe_lib` and nothing else. The first
+   attempt placed `probe_fixture` under `crates/`, and Cargo rejected the whole
+   workspace with "multiple workspace roots found in the same workspace". The
+   fixture packages must therefore live outside the `crates/*` member glob.
+   **This constrains `EP-M3`: fixture packages sit under `fixtures/`, not
+   `crates/`.**
+2. `cargo fmt --all -- --check` reported a diff that only the root
+   `.rustfmt.toml` (`imports_granularity = "Crate"`) would produce, merging
+   `use std::collections::BTreeMap;` and `use std::fmt::Write as _;` into one
+   `use` line. The spike inherits the root rustfmt configuration by parent
+   search, so no spike-local `.rustfmt.toml` is needed.
+3. Clippy reads a `clippy.toml` **from the crate's own directory**, not from the
+   workspace root's parent. With no probe-local file, Clippy printed no
+   unknown-field error; writing an invalid key into the probe-local
+   `clippy.toml` produced
+   `error reading Clippy's configuration file: unknown field
+   'this-is-not-a-clippy-key'` naming the probe's path. The root `clippy.toml`
+   is therefore **not** inherited: the spike must carry its own, and
+   `EP-M1`'s parity test compares the two files.
+4. Nextest is the same shape: a `nextest.toml` is read from the package's own
+   `.config/nextest.toml`, so the spike's own copy is required, as the plan
+   assumed.
+5. A fixture-style package copied to
+   `target/rewrite-spike/probecopy/` built with
+   `cargo check --offline` and produced no "believes it's in a workspace"
+   complaint: an explicit empty `[workspace]` table is enough.
+6. `rustc -vV` with `RUSTUP_TOOLCHAIN` removed, run from inside that copy,
+   reported commit `57d06900fd7d9ee06d3a7f323bb77f17ab3cfaf8`.
+
+The probe was then deleted. Checks 1, 2, 5, and 6 held, so `EP-M1` proceeded.
+
+### Checker-outcome probes (2026-12-16)
+
+Re-measured inside the repository, because a copy under `/tmp` is outside
+`rust-toolchain.toml`'s parent search and silently falls back to stable, where
+`-Zpolonius=next` is rejected outright. This is a real trap for the profile
+runner: it must scrub `RUSTUP_TOOLCHAIN` **and** run from a directory whose
+ancestors hold `rust-toolchain.toml`, which the per-invocation directory under
+`target/rewrite-spike/` does.
+
+`bor001-conditional-lookup`, `before/`:
+
+- `[nll]` accepted, no codes;
+- `[polonius-next]` accepted, no codes.
+
+`bor001-conditional-lookup`, `after/`:
+
+- `[nll]` rejected with exactly `{E0499}`;
+- `[polonius-next]` accepted.
+
+These match the plan's `EP-M3` expectations and the planning probe, so the
+fixture is kept as specified.
+
+A second trap: the first `/tmp` copy appeared to show `before/` rejected under
+Polonius. It had actually fallen back to **stable**, where `-Zpolonius=next` is
+refused outright, and the exit status was that refusal rather than a borrow
+error. The profile runner must therefore confirm the compiler commit hash
+before every run (it does — see `D5`), because a silent stable fallback would
+make every Polonius outcome a lie.
 
 ## Interfaces and dependencies
 

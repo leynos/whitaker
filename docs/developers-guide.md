@@ -2983,6 +2983,7 @@ make verus                 # Run all Verus proof files
 make verus-clone-detector  # Run clone-detector Verus proofs only
 make verus-node-origin     # Run the node-origin provenance proof only
 make verus-brain-type      # Run the brain_type gate proof only
+make verus-rewrite-edit-plan # Run the rewrite edit-plan proof only
 make verus-string-literals # Run the string-literal Verus proof only
 make verus-paragraph       # Run the paragraph I/O Verus proof only
 make verus-async-trait     # Run the async-trait proofs and the kernel mirror

@@ -26,6 +26,7 @@ formal verification helpers.
 | `installer/` | The `whitaker-installer` crate, packaging logic, and installer-specific behaviour tests.                                                                                                                                                             |
 | `scripts/`   | Repository automation for release assets, crate publication, local binstall verification, checksums, Markdown formatting, Kani, and Verus setup and execution.                                                                                       |
 | `skills/`    | Agent-facing skills that document repeatable maintenance and remediation workflows. Each skill is a directory whose `SKILL.md` frontmatter is an Agent Skills manifest, validated by `make skill-manifest-check`.                                    |
+| `spikes/` | Standalone Cargo workspaces deliberately outside the root workspace members. `spikes/rewrite-materialization/` holds the ADR 0007 rewrite-substrate spike; see its `README.md`. |
 | `src/`       | Root `whitaker` CLI: parsing and routing in `src/cli/`, the `check` command and its flow in `src/cli/check/`, the application boundary in `src/ports/mod.rs` and `src/ports/check/`, and installer, process and `check` adapters in `src/adapters/`. |
 | `suite/`     | The suite crate used to package and expose the lint set coherently.                                                                                                                                                                                  |
 | `tests/`     | Root CLI integration, behaviour, packaging, and workflow tests.                                                                                                                                                                                      |
@@ -184,6 +185,8 @@ tests can preserve configured wrappers and compiler admission.
 - `verus/` stores proof-focused material that sits alongside, rather than
   inside, the production crates. The paragraph I/O proof is split across
   `verus/paragraph_io_*.rs`, with `paragraph_io_summary.rs` as the module root.
+  `verus/rewrite_edit_plan.rs` models the rewrite spike's edit-plan kernel;
+  `make verus-rewrite-edit-plan` runs it.
 
 ## Documentation and planning assets
 

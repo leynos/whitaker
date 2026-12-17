@@ -1,0 +1,38 @@
+# Nextest configuration for the spike workspace. A separate workspace inherits
+# nothing from the root `.config/nextest.toml`, and `make test` passes
+# `--profile ci` in the Windows lane, so both profiles must exist here or the
+# whole gate fails with "profile not found".
+
+[profile.default]
+# Nothing bounds a single test otherwise. A hung compile reports "slow" for
+# ever and only the job timer ends it, discarding the output that would name
+# the test.
+slow-timeout = { period = "300s", terminate-after = 1, grace-period = "5s" }
+global-timeout = "300m"
+
+[profile.ci]
+slow-timeout = { period = "300s", terminate-after = 1, grace-period = "5s" }
+global-timeout = "300m"
+
+# Every test that compiles a fixture through nested Cargo, or spawns a backend
+# process 100 times, can wait in the shared compile-admission queue. Nextest
+# refuses an override whose filter matches no binary in the current run, so the
+# filter is written as a package qualifier rather than a binary name: a package
+# is absent from a `-p` run only when it was not selected, which nextest
+# accepts. The allowance covers an admission queue of the length this
+# repository has recorded (see "Test timeouts" in the developers' guide).
+[[profile.default.overrides]]
+filter = "package(spike_cli)"
+slow-timeout = { period = "75m", terminate-after = 1, grace-period = "10s" }
+test-group = "real-compiler"
+
+[[profile.ci.overrides]]
+filter = "package(spike_cli)"
+slow-timeout = { period = "75m", terminate-after = 1, grace-period = "10s" }
+test-group = "real-compiler"
+
+# One fixture build in flight at a time: nested Cargo and backend processes
+# both contend for the same admission pool, and serializing here stops a
+# single gate from filling it.
+[test-groups.real-compiler]
+max-threads = 1

@@ -1,0 +1,242 @@
+# Rewrite-materialization spike
+
+This workspace is the shared half of the comparative spike
+[ADR 0007][adr-0007] authorizes. Two candidate syntax backends — `ast-grep` and
+`ra_ap_syntax` — must be compared against one backend-neutral contract, one
+shared capture validator, one edit-plan kernel, and one validation harness. This
+workspace is that shared half. It is a standalone Cargo workspace: the root
+Whitaker workspace does not list it as a member, and no shipped crate depends on
+it.
+
+The first milestone — 14.1.1 — delivers this workspace, the contract, the
+kernel with its Verus proof, the four primary fixtures, and test-double
+backends. 14.1.2 adds the two real backends and the adversarial corpus. 14.1.3
+records the evidence and selects a substrate.
+
+## Layout
+
+```plaintext
+spikes/rewrite-materialization/
+├── Cargo.toml          the spike's own workspace manifest and lock
+├── Cargo.lock          committed, because the spike is a workspace root
+├── clippy.toml         the root thresholds plus `disallowed-types`
+├── .config/nextest.toml  `default` and `ci` profiles, and the real-compiler group
+├── crates/
+│   ├── spike_contract  model, validator, errors, recipe schemas, outcome
+│   ├── spike_plan      canonicalize, apply, and the frame check
+│   ├── spike_harness   fixtures, profiles, process runner, pipeline, report
+│   ├── spike_test_backends  the doubles
+│   └── spike_cli       the `rewrite-spike` binary and its tests
+└── fixtures/
+    ├── own001-clone-only-borrow/
+    ├── own002-owned-param/
+    ├── bor001-conditional-lookup/
+    └── bor002-remove-reinsert/
+```
+
+Each fixture is a directory holding `manifest.toml`, a `before/` Cargo package,
+and a hand-authored `after/` Cargo package. Fixture packages declare an empty
+`[workspace]` table and live outside the `crates/*` member glob, because Cargo
+rejects two workspace roots in one tree.
+
+## Package dependency rule
+
+The rule is the reason the kernel is not in the contract:
+
+- `spike_cli` depends on `spike_harness` and `spike_test_backends`;
+- `spike_harness` depends on `spike_plan` and `spike_contract`;
+- `spike_plan` depends on `spike_contract`;
+- `spike_test_backends` depends on `spike_contract` only; and
+- `spike_contract` depends on no spike package and performs no I/O.
+
+No backend may reach `spike_plan` or `spike_harness`. A backend that could
+canonicalize would hide the emission-order nondeterminism the determinism gate
+exists to detect. `crates/spike_cli/tests/dependency_rule.rs` enforces every
+clause by reading the manifests.
+
+## The contract
+
+`spike_contract` is the port both candidates implement:
+
+```rust,ignore
+pub trait SpikeBackend {
+    fn name(&self) -> &'static str;
+    fn materialize(
+        &self,
+        sources: &SourceMap,
+        intent: &SpikeIntent,
+    ) -> Result<TextEditPlan, SpikeError>;
+}
+```
+
+A backend sees an immutable source map and an intent, and returns a raw plan or
+a typed error. It gets no filesystem handle, no fixture services, and no harness
+state.
+
+`SpikeIntent` carries a `RecipeId`, the declared files with their digests, and
+the `SemanticCapture` list. A capture carries a `CompilerIdentity`, a
+`SemanticNodeIdentity`, an `ExpansionProvenance`, a file digest, a half-open
+`ByteRange`, a snippet digest, and an `ExpectedSyntax`.
+
+### Diagnostic keys
+
+Every `SpikeError` variant maps to exactly one stable key through a single
+`match` in `SpikeError::diagnostic_key`. The table is append-only so a report
+written today stays comparable with one written later.
+
+| Variant                        | Key                                       |
+| ------------------------------ | ----------------------------------------- |
+| `MalformedIntent`              | one `spike.intent.*` key per `IntentFault` |
+| `UnsupportedRecipe`            | `spike.recipe.unsupported`                |
+| `MacroExpansionOnly`           | `spike.capture.macro.expansion_only`      |
+| `MacroCallSiteNotAllowed`      | `spike.capture.macro.call_site_not_allowed` |
+| `MissingSource`                | `spike.capture.source.missing`            |
+| `StaleCapture { File }`        | `spike.capture.stale.file`                |
+| `StaleCapture { Snippet }`     | `spike.capture.stale.snippet`             |
+| `InvalidCaptureRange`          | `spike.capture.range.invalid`             |
+| `UnexpectedSyntax`             | `spike.capture.syntax.unexpected`         |
+| `AmbiguousSyntax`              | `spike.capture.syntax.ambiguous`          |
+| `ConflictingCaptures`          | `spike.capture.conflicting`               |
+| `UnsupportedRecipeVariant`     | `spike.recipe.variant.unsupported`        |
+
+Harness failures use `spike.harness.*` keys and are never scored against a
+backend: they are inconclusive, not rejections.
+
+### `ExpectedSyntax` extents
+
+The vocabulary is defined in Rust Reference grammar terms, not in either
+library's node kinds.
+
+- `let_statement`: the whole statement, from its leading indentation through
+  its semicolon and trailing newline.
+- `expression_statement`: as `let_statement`, but for an expression statement.
+- `tail_expression`: a block's final expression, with no semicolon and no
+  trailing newline.
+- `path_expression`, `method_call_expression`, `field_expression`: the
+  expression only, with no surrounding trivia.
+- `call_argument`: one argument, without the comma that separates it.
+- `function_parameter_type`: a parameter's type, without its name.
+- `expression`: any expression, where the recipe does not need a narrower claim.
+
+### Validation precedence
+
+`prepare_intent` runs two phases and reports the first failure.
+
+1. Intent structure: the recipe is supported; at least one file is declared and
+   none twice; capture names are unique and each role's indices dense; every
+   capture path is declared and agrees with its file entry; one compiler
+   identity is used throughout; each role's count and expected syntax match the
+   schema; no capture sits at a macro call site the recipe has not opted into.
+2. Each capture in intent order: provenance is acceptable, the path exists, the
+   file digest matches, the range is in bounds and on character boundaries, and
+   the snippet digest matches.
+
+Nothing slices or hashes a range until the range has been validated, which is
+what makes `InvalidCaptureRange` reachable instead of a panic.
+
+## Plan semantics
+
+The kernel sorts files by path and each file's edits by
+`(start, end, replacement)`, then validates:
+
+- every range is in bounds and on UTF-8 character boundaries;
+- no edit replaces its range with identical bytes (a no-op);
+- starts strictly increase; and
+- each edit's end is at or before the next edit's start.
+
+Two rules are additions to [RFC 0007][rfc-0007] §6.2, chosen so that output
+never depends on emission order:
+
+- two edits that share a start conflict, even when one is zero-width; and
+- a no-op edit is rejected.
+
+Sorting is the harness's duty, so unsorted input is normalized rather than
+refused — a deliberate deviation from RFC 0007, which requires sorted input.
+
+**Granularity rule.** One edit per replaced or deleted syntactic unit, as
+`ExpectedSyntax` defines it. A deleted statement owns its leading indentation
+and its trailing newline. Fixture manifests are written to this rule.
+
+Application takes the source map and refuses a file whose digest changed since
+canonicalization.
+
+## Manifest schema
+
+A `manifest.toml` records the fixture's identifier, the compiler commit it was
+authored against, its line-ending style, the recipe and its metadata, the
+digests of its `before/` files, the captures with their literal text, and what
+the run must produce.
+
+Two constructs are refused rather than interpreted:
+
+- **Multi-line strings.** A TOML parser may normalize newlines inside them, so
+  a byte-exact fixture cannot record its text that way. Values are single-line
+  basic strings with explicit `\n` and `\r\n` escapes.
+- **Unknown keys.** A typo would otherwise be a silently missing assertion.
+
+`after/` is hand-authored and is never generated or blessed from the harness's
+own output. A fixture with a `sources` key reuses another fixture's `before/`
+tree, which is how a rejection fixture changes one capture without duplicating
+a primary fixture.
+
+## Process protocol
+
+A backend process writes its result to the file named by `--outcome`, never to
+standard output, so a stray print cannot corrupt it. The result is a
+`MaterializeOutcome` carrying an `outcome_schema_version` and either a raw plan
+or a typed error plus its `StableDiagnostic`.
+
+The harness bounds what it will read and how long it will wait: a 1 MiB outcome
+file, 64 KiB on each stream, a 60-second deadline, and a kill-and-reap on
+expiry. Every breach is a typed failure, never a silent truncation.
+
+## The compiler profiles
+
+Two profiles are compared: ordinary non-lexical lifetimes (NLL) and Polonius
+(`-Zpolonius=next`). The flag that selects NLL is **probed**, not hard-coded,
+because it moved. On the pinned nightly the default is NLL and `-Zpolonius=off`
+is rejected; newer nightlies default to Polonius.
+
+The probe compiles a control package that every candidate flag set must accept,
+then a canary — a minimal conditional reborrow — that NLL must reject with
+exactly `E0499` and Polonius must accept. The control stops a canary rejected
+for an unrelated reason from selecting the wrong flag.
+
+A compile is accepted only when Cargo reports both a `compiler-artifact` for the
+fixture's library and a successful finish. A deadline hit, a spawn failure, or a
+missing artefact is `Inconclusive`, which fails the run but is never reported as
+a rejection.
+
+## Adding a backend (14.1.2)
+
+1. Add `crates/spike_backend_<name>/` depending on `spike_contract` only.
+2. Implement `SpikeBackend`; call `prepare_intent` before touching syntax.
+3. Register it with one line in `crates/spike_cli/src/registry.rs`.
+4. Add its package to `SPIKE_ALL_PACKAGES` in the root `Makefile` if it needs
+   tests outside the default member glob — it does not, so usually nothing.
+5. Run `make spike-rewrite-check` and `make spike-rewrite-fixtures`.
+
+Nothing in `spike_harness` changes.
+
+## Semantic notes recorded for review
+
+- `bor001-conditional-lookup` depends on the pinned nightly's Polonius
+  behaviour. Re-check its expectation on every toolchain bump. Its `after/` is
+  rejected by NLL and accepted by Polonius; if that stops being true, the
+  fixture is measuring a different compiler.
+- `bor002-remove-reinsert` changes map iteration order and allocation, and no
+  longer evaluates the reinsertion's `key.to_owned()`. Those are recorded in
+  `may_change` and are not claimed equivalent: ADR 0007 lists
+  "Prove behavioural equivalence of remove/reinsert" as a non-goal.
+
+## Reuse policy
+
+These packages exist only for the spike, and only packages inside
+`spikes/rewrite-materialization/` may depend on them. When 14.2.1 defines the
+production `whitaker_rewrite_model`, it should lift the validated parts by
+deliberate copy and review — the plan semantics, the kernel, the Verus proof,
+and the `ExpectedSyntax` extent rules — rather than depending on this
+workspace. At that point ADR 0007's spike exit artefacts archive or remove it.
+
+[adr-0007]: ../../docs/adrs/adr-0007-rust-rewrite-materialization-substrate.md
+[rfc-0007]: ../../docs/rfcs/rfc-0007-compiler-validated-rewrite-checking.md

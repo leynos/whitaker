@@ -1,0 +1,19 @@
+# Root thresholds, copied so the spike enforces the same complexity ceilings as
+# the repository it lives in. A separate workspace inherits no `clippy.toml`,
+# so every value here is deliberate duplication that
+# `crates/spike_cli/tests/lint_policy.rs` keeps honest.
+cognitive-complexity-threshold = 9
+too-many-arguments-threshold = 4
+too-many-lines-threshold = 70
+excessive-nesting-threshold = 4
+
+allow-expect-in-tests = true
+
+# Determinism is a mandatory gate (ADR 0007 §Mandatory gates), and `HashMap`
+# and `HashSet` iteration order is the easiest way to break it by accident.
+# The one legitimate use, the `double-hash-order` negative control, carries a
+# narrowly scoped `#[expect(clippy::disallowed_types, reason = "...")]`.
+disallowed-types = [
+  { path = "std::collections::HashMap", reason = "iteration order is not deterministic; use BTreeMap" },
+  { path = "std::collections::HashSet", reason = "iteration order is not deterministic; use BTreeSet" },
+]
