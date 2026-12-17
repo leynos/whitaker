@@ -87,9 +87,10 @@ jobs:
           runner-image: ubuntu2404
           # The estate default pins rust-prover-tools@592558f, whose Kani
           # 0.67.0 frontend digest no longer matches the asset cargo-quickinstall
-          # publishes. `0576ff63` repins that one digest and changes nothing
-          # else; pin it here until the shared action's default advances.
-          prover-tools-sha: 0576ff63a35f702c727a9db9598b4bddb9926434
+          # publishes. `b7e3c3e1` installs that frontend from rust-prover-tools'
+          # own attested release instead; pin it here until the shared
+          # action's default advances.
+          prover-tools-sha: b7e3c3e1b42f74b0b4742367f2972f813f66d69c
       - name: Run the Kani harnesses
         run: make kani
       - name: Run the Verus proofs
