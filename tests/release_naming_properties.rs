@@ -44,9 +44,13 @@ fn manifest_for(binary: ReleaseBinary) -> PathBuf {
 /// The values binstall substitutes into a template for one release.
 #[derive(Clone, Copy)]
 struct Substitutions<'a> {
+    /// The manifest's `[package].name`.
     name: &'a str,
+    /// The manifest's user-facing `[[bin]].name`.
     bin: &'a str,
+    /// The release version.
     version: &'a str,
+    /// The target triple.
     target: &'a str,
 }
 

@@ -36,7 +36,7 @@ fn whitaker_package_metadata_matches_binstall_templates() {
             manifest
                 .get("workspace")
                 .and_then(|workspace| workspace.get("package"))
-                .and_then(|package| package.get("version"))
+                .and_then(|workspace_package| workspace_package.get("version"))
                 .and_then(Value::as_str)
         })
         .expect("root package or workspace version");

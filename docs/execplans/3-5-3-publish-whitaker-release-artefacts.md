@@ -448,6 +448,12 @@ breaching them.
   backtick cases (`SemVer`) and two `missing_const_for_fn` cases
   (`is_admissible`, `disallowed_reason`). All fixed. This is exactly why the
   local Clippy gate matters; it was green after the fix.
+- Observation: the first hosted `linux-full` on `76efb9b72` failed at its
+  `Lint` step, which runs rustdoc and Clippy with warnings denied. The
+  CodeScene-refactor commit (`35aaccd94`) is the likely cause; the local
+  `make lint-clippy` run reproduces it to name the exact lint, because the
+  hosted job log is only downloadable once the whole CI run (still running
+  `windows-compat`) completes. `Lint` is a required gate via `linux-full`.
 - Observation: CodeScene advisory findings were reduced but not eliminated.
   Refactors removed the duplication in `behaviour_packaging_cli.rs` (merged
   into one `rstest` table) and `release_packaging_tests.rs` (merged
