@@ -147,11 +147,10 @@ forwarded invocation honours the same flags even though it never reaches the
 clap parser.
 
 The root package carries cargo-binstall metadata. Publishing the crate reserves
-the name `whitaker`. At the time of this decision GitHub release archives for
-that executable were not published; roadmap item 3.5.3 later added them, so
-from release 0.4.0 the release workflow packages and uploads a `whitaker`
-archive for every supported target (see the implementation note below). The
-0.3.0 release predates that and still builds from source under `cargo binstall`.
+the name `whitaker`, but GitHub release archives for that executable are not
+published until roadmap item 3.5.3. Until those archives exist,
+`cargo binstall` falls back to a source build. This decision does not claim
+that the GitHub release workflow already packages the root executable.
 
 ## Goals and non-goals
 

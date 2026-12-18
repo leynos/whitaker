@@ -344,8 +344,9 @@ breaching them.
   `whitaker <version>` is correct. The timed multi-package `cargo package` is
   deferred to the committed tree (`EP-M2`), because `cargo package` refuses a
   dirty working tree and the implementation edits are in flight.
-- [ ] `EP-M1` the packaging library and packager package either executable
-  (code written; awaiting the focused test build and snapshot).
+- [x] (2026-12-18) `EP-M1` the packaging library and packager package either
+  executable. Code, focused packaging tests (38/38), and the installer snapshot
+  pass.
 - [x] (2026-12-16) `EP-M2` code and `EP-M3` code written, with
   `make test-workflow-contracts` green (1,188 passed, including the new
   `release_assets_test`, `publish_crates_test`, `verify_binstall_local_test`,
@@ -395,6 +396,12 @@ breaching them.
   `sys.modules` while `_load_release_assets` had not registered it. The loader
   now registers the module before `exec_module`, matching the
   `nextest_split_benchmark` test loader.
+- [x] (2026-12-18) Hosted `linux-full`, `windows-compat`, `coverage-check`, the
+  CodeScene check, `Kani and Verus`, and all `verify-binstall*` jobs are green
+  on head `53c585e82`. CodeRabbit's pre-merge Developer Documentation check
+  found the retroactive edit of ADR-0012's §Decision outcome and the stale
+  `EP-M1` progress item; the decision text is restored and the 2026-12-16
+  implementation note remains the addendum.
 - [ ] Hosted CI green and merge (owned by `pr-babysitting`).
 - [x] (2026-12-16) `EP-M4` documentation, migration guide, ADR note, and
   roadmap closure written; follow-up issues #745–#748 opened and linked from
