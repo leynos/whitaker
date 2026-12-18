@@ -267,7 +267,11 @@ and call `whitaker-installer run`, which:
   driver unusable, ends with
   `whitaker: built the Dylint driver on first use; later runs reuse it`, which
   explains a slow run. A warm run whose driver Dylint rebuilt also re-verifies
-  the snapshot before it succeeds;
+  the snapshot before it succeeds. The installation records the driver's length
+  and SHA-256, not which file it is, so a bootstrap directory restored from a
+  CI cache or copied elsewhere keeps its verified driver, and a run builds
+  nothing as long as Dylint finds that driver usable. The first run after an
+  upgrade from a release that recorded the file instead is cold once;
 - exits with `cargo dylint`'s own status, so lint failures still fail CI.
 
 Paths are worked out from the current data directory each time, so moving the

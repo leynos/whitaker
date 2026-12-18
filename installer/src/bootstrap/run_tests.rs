@@ -306,5 +306,8 @@ fn a_contended_cold_run_records_its_lock_wait() {
 #[path = "run_path_tests.rs"]
 mod path;
 
+#[path = "run_restore_tests.rs"]
+mod restore;
+
 #[path = "run_telemetry_tests.rs"]
 mod telemetry;
