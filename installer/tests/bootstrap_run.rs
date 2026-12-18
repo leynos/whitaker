@@ -74,6 +74,37 @@ fn assert_driver_reused(installation: &Installation, cold: &Output, warm: &Outpu
     assert_eq!(notices(warm), 0, "the warm run builds nothing to report");
 }
 
+/// Regression (DF12-150): the run after a cache restore builds nothing.
+///
+/// The restore leaves the driver and its marker with new inodes and creation
+/// times, which the marker once named, so every restored driver counted as cold.
+#[test]
+fn a_run_after_a_cache_restore_reuses_the_driver() -> Result<(), Box<dyn std::error::Error>> {
+    let installation = Installation::new()?;
+    let cold = installation.run(&["--all"])?;
+    assert_succeeded(&cold);
+    let slot = installation
+        .layout()
+        .driver_dir("6.3.0", &installation.commit);
+    restore_in_place(&slot.join(TOOLCHAIN).join("dylint-driver"))?;
+    restore_in_place(&slot.join(format!(".{TOOLCHAIN}.ready")))?;
+
+    let warm = installation.run(&["--all"])?;
+
+    assert_succeeded(&warm);
+    assert_driver_reused(&installation, &cold, &warm);
+    Ok(())
+}
+
+/// Recreate `path` with its own bytes, as a cache restore does.
+///
+/// A new file renamed into place has a new inode and creation time.
+fn restore_in_place(path: &camino::Utf8Path) -> std::io::Result<()> {
+    let partial = path.with_extension("restored");
+    std::fs::write(&partial, std::fs::read(path)?)?;
+    std::fs::rename(&partial, path)
+}
+
 /// Regression: the build notice once came from the dispatcher's own path
 /// choice, so a warm run whose child replaced the driver with identical bytes
 /// reported nothing and verification could not see the rebuild.

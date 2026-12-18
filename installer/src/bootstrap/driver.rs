@@ -24,7 +24,11 @@ use camino::{Utf8Path, Utf8PathBuf};
 use fs2::FileExt;
 
 use super::{error::BootstrapError, probe::metadata_if_present};
-use crate::artefact::{packaging::compute_sha256, sha256_digest::Sha256Digest};
+use crate::artefact::{
+    packaging::compute_sha256,
+    packaging_error::PackagingError,
+    sha256_digest::Sha256Digest,
+};
 
 /// The driver Dylint persists inside its toolchain directory.
 ///
@@ -206,14 +210,16 @@ impl DriverSlot {
         let Some(metadata) = self.driver_metadata()? else {
             return Ok(None);
         };
-        let path = self.driver_path();
-        let sha256 = compute_sha256(path.as_std_path()).map_err(|error| {
-            BootstrapError::io(&path, &std::io::Error::other(error.to_string()))
-        })?;
-        Ok(Some(DriverDigest {
-            len: metadata.len(),
-            sha256,
-        }))
+        // The driver can vanish between the metadata read and the hash: a cold
+        // run removes it under the exclusive lock, and the readiness check that
+        // runs before any lock is taken can overlap that. Absence is then the
+        // answer, not a failure, so the waiting run takes the lock and looks again.
+        Ok(
+            hash_if_present(&self.driver_path())?.map(|sha256| DriverDigest {
+                len: metadata.len(),
+                sha256,
+            }),
+        )
     }
 
     /// Return the metadata of this channel's complete driver, if one exists.
@@ -275,12 +281,29 @@ impl DriverSlot {
     ///
     /// Returns [`BootstrapError::Io`] when the marker cannot be written.
     pub fn mark_ready(&self) -> Result<(), BootstrapError> {
-        let marker = self.marker_path();
         // Record which driver is ready, so a later replacement is not.
-        let record = self
-            .driver_digest()?
-            .map(|digest| digest.to_record())
-            .unwrap_or_default();
+        let digest = self.driver_digest()?;
+        self.write_marker(digest.as_ref())
+    }
+
+    /// Mark ready the driver `digest` describes, not whichever is present now.
+    ///
+    /// A warm run that rebuilt the driver captures its digest before it
+    /// verifies the snapshot, which takes seconds. Another warm run holding
+    /// the shared lock can replace the driver meanwhile, and that replacement
+    /// has not been verified, so the marker must not name it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BootstrapError::Io`] when the marker cannot be written.
+    pub fn mark_ready_as(&self, digest: &DriverDigest) -> Result<(), BootstrapError> {
+        self.write_marker(Some(digest))
+    }
+
+    /// Replace the marker atomically with the record for `digest`, if any.
+    fn write_marker(&self, digest: Option<&DriverDigest>) -> Result<(), BootstrapError> {
+        let marker = self.marker_path();
+        let record = digest.map(DriverDigest::to_record).unwrap_or_default();
         let mut file = tempfile::NamedTempFile::new_in(&self.dir)
             .map_err(|error| BootstrapError::io(&self.dir, &error))?;
         std::io::Write::write_all(&mut file, record.as_bytes())
@@ -325,6 +348,23 @@ impl DriverSlot {
 
     /// The ready marker beside the lock file.
     fn marker_path(&self) -> Utf8PathBuf { self.dir.join(format!(".{}.ready", self.toolchain)) }
+}
+
+/// Hash the file at `path`, or return `None` when nothing exists there.
+///
+/// # Errors
+///
+/// Returns [`BootstrapError::Io`] for any failure other than `NotFound`.
+fn hash_if_present(path: &Utf8Path) -> Result<Option<Sha256Digest>, BootstrapError> {
+    match compute_sha256(path.as_std_path()) {
+        Ok(digest) => Ok(Some(digest)),
+        Err(PackagingError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(PackagingError::Io(error)) => Err(BootstrapError::io(path, &error)),
+        Err(other) => Err(BootstrapError::io(
+            path,
+            &std::io::Error::other(other.to_string()),
+        )),
+    }
 }
 
 /// Remove the file at `path`, treating its absence as success.

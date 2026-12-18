@@ -13,8 +13,9 @@ use crate::bootstrap::{
     telemetry::{DRIVER_BUILD_TOTAL, RUN_TOTAL},
 };
 
-/// Recreate `path` with its own bytes, as a cache restore does: a new file
-/// renamed into place has a new inode and creation time.
+/// Recreate `path` with its own bytes, as a cache restore does.
+///
+/// A new file renamed into place has a new inode and creation time.
 fn restore_in_place(path: &camino::Utf8Path) -> std::io::Result<()> {
     let bytes = std::fs::read(path)?;
     let partial = path.with_extension("restored");
@@ -34,6 +35,9 @@ fn has_run_path(counts: &[super::Recorded], driver: &str) -> bool {
     })
 }
 
+/// Run twice with the driver and marker recreated between the runs.
+///
+/// The second run must take the warm path and build nothing.
 #[test]
 fn a_run_after_a_cache_restore_is_warm_and_builds_nothing() {
     let installed = Installed::new().expect("build the installation");
@@ -62,7 +66,10 @@ fn a_run_after_a_cache_restore_is_warm_and_builds_nothing() {
             .expect("the run after the restore");
 
     let counts = snapshotter.snapshot().into_vec();
-    assert!(has_run_path(&counts, "warm"), "{counts:#?}");
+    assert!(
+        has_run_path(&counts, "warm"),
+        "the run after a restore must take the warm path: {counts:#?}"
+    );
     assert!(!finished.built_driver, "a restored driver is not rebuilt");
     assert!(
         !counts
@@ -72,7 +79,7 @@ fn a_run_after_a_cache_restore_is_warm_and_builds_nothing() {
     );
 }
 
-/// A stub `cargo` that, when it runs, replaces the driver with a new file
+/// Write a stub `cargo` that, when it runs, replaces the driver with a new file
 /// holding `contents`, as Dylint does when it re-probes and rebuilds.
 fn replacing_cargo(installed: &Installed, contents: &str) -> std::io::Result<camino::Utf8PathBuf> {
     use std::os::unix::fs::PermissionsExt;
@@ -99,9 +106,10 @@ fi
     Ok(path)
 }
 
-/// A warm run whose child persists a new driver reports a build, whether the
-/// bytes differ or not: the persisted marker compares content, but the run
-/// still has to notice that Dylint rebuilt.
+/// Report a build when a warm run's child persists a new driver.
+///
+/// It holds whether the bytes differ or not: the persisted marker compares
+/// content, but the run still has to notice that Dylint rebuilt.
 #[rstest::rstest]
 #[case::other_bytes("rebuilt")]
 #[case::identical_bytes("driver")]

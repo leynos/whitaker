@@ -14,7 +14,7 @@ use std::{
 use super::{
     BootstrapError,
     child::exit_code,
-    driver::{DriverIdentity, DriverSlot},
+    driver::{DriverDigest, DriverIdentity, DriverSlot},
     run::{PreparedRun, RunOutcome, finish, spawn},
     snapshot_check::verify_snapshot,
     telemetry::{
@@ -168,7 +168,10 @@ fn run_warm(
     let status = spawn(prepared, cargo, args)?;
     let built_driver = was_replaced(slot, before);
     if built_driver {
-        check_warm_rebuild(prepared, started)?;
+        // Capture what this run built before the seconds-long verification,
+        // so the marker never names a driver another run replaced meanwhile.
+        let rebuilt = capture_rebuilt(slot)?;
+        check_warm_rebuild(prepared, started, rebuilt.as_ref())?;
     }
     Ok(Some(RunOutcome {
         code: exit_code(status),
@@ -181,7 +184,7 @@ fn run_warm(
 /// The marker compares content, which takes time to read, so the file is
 /// described again afterwards: a driver replaced while it was being hashed is
 /// not the one that was compared.
-fn is_marked_ready(
+pub(super) fn is_marked_ready(
     slot: &DriverSlot,
     before: Option<DriverIdentity>,
 ) -> Result<bool, BootstrapError> {
@@ -200,13 +203,17 @@ fn is_marked_ready(
 /// snapshot fails, the run fails with that error and the slot is marked cold,
 /// and the next cold run removes the driver before rebuilding, so nothing
 /// built from an unverified snapshot is reported or reused.
-fn check_warm_rebuild(prepared: &PreparedRun, started: Instant) -> Result<(), BootstrapError> {
+fn check_warm_rebuild(
+    prepared: &PreparedRun,
+    started: Instant,
+    rebuilt: Option<&RebuiltDriver>,
+) -> Result<(), BootstrapError> {
     tracing::warn!(
         toolchain = prepared.slot.toolchain(),
         "Dylint rebuilt a ready driver; verifying the snapshot it read"
     );
     let verified = verify_snapshot(&prepared.snapshot);
-    let outcome = record_verification(&prepared.slot, &verified);
+    let outcome = record_verification(&prepared.slot, &verified, rebuilt);
     record_driver_build(outcome, started.elapsed());
     verified
 }
@@ -215,20 +222,59 @@ fn check_warm_rebuild(prepared: &PreparedRun, started: Instant) -> Result<(), Bo
 ///
 /// A verified replacement is marked ready so other runs may share it; a failed
 /// verification clears the marker so the next cold run rebuilds from scratch.
-fn record_verification(slot: &DriverSlot, verified: &Result<(), BootstrapError>) -> BuildOutcome {
+fn record_verification(
+    slot: &DriverSlot,
+    verified: &Result<(), BootstrapError>,
+    rebuilt: Option<&RebuiltDriver>,
+) -> BuildOutcome {
     if verified.is_ok() {
-        mark_rebuilt_ready(slot)
+        mark_rebuilt_ready(slot, rebuilt)
     } else {
         clear_rebuilt_ready(slot)
     }
 }
 
+/// A driver a warm run's child persisted, as it was before verification.
+struct RebuiltDriver {
+    identity: DriverIdentity,
+    digest: DriverDigest,
+}
+
+/// Describe and hash the driver the child just persisted.
+///
+/// Returns `None` when the driver is gone or was replaced again while it was
+/// hashed: there is then no single driver this run can vouch for.
+fn capture_rebuilt(slot: &DriverSlot) -> Result<Option<RebuiltDriver>, BootstrapError> {
+    let Some(identity) = slot.driver_identity()? else {
+        return Ok(None);
+    };
+    let Some(digest) = slot.driver_digest()? else {
+        return Ok(None);
+    };
+    Ok((slot.driver_identity()? == Some(identity)).then_some(RebuiltDriver { identity, digest }))
+}
+
 /// Mark a verified rebuild ready, reporting but not returning a marker failure.
-fn mark_rebuilt_ready(slot: &DriverSlot) -> BuildOutcome {
-    if let Err(error) = slot.mark_ready() {
+///
+/// The marker names the driver captured before verification, and only while
+/// that file is still the one in place. If another run replaced it, the
+/// marker stays on the old driver and the replacement is cold until its own
+/// run verifies it.
+fn mark_rebuilt_ready(slot: &DriverSlot, rebuilt: Option<&RebuiltDriver>) -> BuildOutcome {
+    let marked = rebuilt.map_or(Ok(()), |driver| mark_if_unchanged(slot, driver));
+    if let Err(error) = marked {
         log_ready_mark_failure(&error);
     }
     BuildOutcome::Built
+}
+
+/// Write the marker for `rebuilt` when its file is still the driver in place.
+fn mark_if_unchanged(slot: &DriverSlot, rebuilt: &RebuiltDriver) -> Result<(), BootstrapError> {
+    if slot.driver_identity()? == Some(rebuilt.identity) {
+        slot.mark_ready_as(&rebuilt.digest)
+    } else {
+        Ok(())
+    }
 }
 
 /// Clear the ready marker after a failed verification.

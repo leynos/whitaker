@@ -8,12 +8,14 @@
 use camino::Utf8Path;
 
 use super::{temp_root, write_driver};
-use crate::bootstrap::DriverSlot;
+use crate::bootstrap::{DriverSlot, driver_run::is_marked_ready};
 
 const TOOLCHAIN: &str = "nightly-2026-05-28";
 
-/// Rename a new file holding `contents` over the driver, as Dylint and a cache
-/// restore both do, so the driver gets a new inode and creation time.
+/// Rename a new file holding `contents` over the driver.
+///
+/// Dylint and a cache restore both do this, so the driver gets a new inode and
+/// creation time.
 fn replace_driver(root: &Utf8Path, contents: &[u8]) {
     let dir = root.join(TOOLCHAIN);
     let driver = dir.join("dylint-driver");
@@ -26,12 +28,15 @@ fn replace_driver(root: &Utf8Path, contents: &[u8]) {
     std::fs::rename(&partial, &driver).expect("persist the replacement");
 }
 
-/// A slot holding a driver with `contents`, marked ready.
+/// Build a slot holding a driver with `contents`, marked ready.
 fn ready_slot(root: &Utf8Path, contents: &[u8]) -> DriverSlot {
     let slot = DriverSlot::new(root, TOOLCHAIN);
     write_driver(root, TOOLCHAIN, contents);
     slot.mark_ready().expect("mark ready");
-    assert!(slot.is_ready().expect("inspect the slot"));
+    assert!(
+        slot.is_ready().expect("inspect the slot"),
+        "a slot just marked must be ready"
+    );
     slot
 }
 
@@ -57,6 +62,7 @@ fn a_restored_driver_with_the_same_bytes_is_ready() {
     );
 }
 
+/// Treat a slot copied to a new directory as ready where it lands.
 #[test]
 fn a_copied_slot_is_ready_where_it_lands() {
     let (_dir, root) = temp_root();
@@ -72,9 +78,13 @@ fn a_copied_slot_is_ready_where_it_lands() {
 
     let restored = DriverSlot::new(&copy, TOOLCHAIN);
 
-    assert!(restored.is_ready().expect("inspect the copy"));
+    assert!(
+        restored.is_ready().expect("inspect the copy"),
+        "the copied slot must be ready where it lands"
+    );
 }
 
+/// Keep a driver with other bytes cold until it is marked again.
 #[test]
 fn a_driver_with_other_bytes_is_not_ready_until_marked_again() {
     let (_dir, root) = temp_root();
@@ -82,9 +92,15 @@ fn a_driver_with_other_bytes_is_not_ready_until_marked_again() {
 
     replace_driver(&root, b"rebuilt");
 
-    assert!(!slot.is_ready().expect("inspect the slot"));
+    assert!(
+        !slot.is_ready().expect("inspect the slot"),
+        "other bytes must not be ready until marked again"
+    );
     slot.mark_ready().expect("mark the replacement ready");
-    assert!(slot.is_ready().expect("inspect the slot"));
+    assert!(
+        slot.is_ready().expect("inspect the slot"),
+        "marking the new bytes must make the slot ready"
+    );
 }
 
 /// A change that keeps the length is the case a length-only check would miss.
@@ -95,16 +111,23 @@ fn a_driver_changed_without_changing_its_length_is_not_ready() {
 
     replace_driver(&root, b"drivex");
 
-    assert!(!slot.is_ready().expect("inspect the slot"));
+    assert!(
+        !slot.is_ready().expect("inspect the slot"),
+        "a same-length change must not be ready"
+    );
 }
 
+/// Treat a marker with no driver beside it as cold, not as an error.
 #[test]
 fn a_marker_without_a_driver_is_not_ready() {
     let (_dir, root) = temp_root();
     let slot = ready_slot(&root, b"driver");
     slot.remove_driver().expect("remove the driver");
 
-    assert!(!slot.is_ready().expect("absence is not an error"));
+    assert!(
+        !slot.is_ready().expect("absence is not an error"),
+        "a marker without a driver must be cold, not an error"
+    );
 }
 
 /// An earlier release recorded which file the driver was. Its marker cannot
@@ -121,13 +144,24 @@ fn a_file_identity_marker_from_an_earlier_release_is_cold() {
     )
     .expect("write the old marker");
 
-    assert!(!slot.is_ready().expect("inspect the slot"));
-    assert_eq!(slot.ready_digest().expect("read the marker"), None);
+    assert!(
+        !slot.is_ready().expect("inspect the slot"),
+        "an old file-identity marker must leave the slot cold"
+    );
+    assert_eq!(
+        slot.ready_digest().expect("read the marker"),
+        None,
+        "an old marker must record no digest"
+    );
 
     slot.mark_ready().expect("record the current marker");
-    assert!(slot.is_ready().expect("inspect the slot"));
+    assert!(
+        slot.is_ready().expect("inspect the slot"),
+        "marking again must make the slot ready"
+    );
 }
 
+/// Treat a marker with trailing fields as unreadable, so the slot is cold.
 #[test]
 fn a_marker_with_trailing_fields_is_not_ready() {
     let (_dir, root) = temp_root();
@@ -136,5 +170,53 @@ fn a_marker_with_trailing_fields_is_not_ready() {
     let record = std::fs::read_to_string(&marker).expect("read the marker");
     std::fs::write(&marker, format!("{record} file=1:2")).expect("extend the marker");
 
-    assert!(!slot.is_ready().expect("inspect the slot"));
+    assert!(
+        !slot.is_ready().expect("inspect the slot"),
+        "a marker with trailing fields must leave the slot cold"
+    );
+}
+
+/// Regression: a warm run's marker once named whichever driver was present when
+/// it was written, so a driver another run replaced during the verification was
+/// marked ready without being verified.
+#[test]
+fn a_marker_names_the_driver_it_is_given_not_the_one_present() {
+    let (_dir, root) = temp_root();
+    let slot = ready_slot(&root, b"verified");
+    let verified = slot
+        .driver_digest()
+        .expect("hash the driver")
+        .expect("the driver exists");
+
+    replace_driver(&root, b"replaced by another run");
+    slot.mark_ready_as(&verified).expect("write the marker");
+
+    assert!(
+        !slot.is_ready().expect("inspect the slot"),
+        "the replacement was never verified, so the marker must not vouch for it"
+    );
+}
+
+/// Regression: the content comparison takes time, so a driver replaced while it
+/// is read is not the file the caller described before, even with the same bytes.
+#[test]
+fn a_driver_replaced_after_it_was_described_is_not_marked_ready() {
+    let (_dir, root) = temp_root();
+    let slot = ready_slot(&root, b"driver");
+    let before = slot.driver_identity().expect("describe the driver");
+    assert!(
+        is_marked_ready(&slot, before).expect("compare the driver"),
+        "the driver described is the one the marker records"
+    );
+
+    replace_driver(&root, b"driver");
+
+    assert!(
+        slot.is_ready().expect("inspect the slot"),
+        "the bytes still match the marker"
+    );
+    assert!(
+        !is_marked_ready(&slot, before).expect("compare the driver"),
+        "the file described before is no longer the one in place"
+    );
 }

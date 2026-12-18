@@ -210,8 +210,15 @@ fn an_empty_marker_from_an_earlier_release_is_not_ready() {
     write_driver(&root, "nightly-2026-05-28", b"driver");
     std::fs::write(root.join(".nightly-2026-05-28.ready"), b"").expect("write empty marker");
 
-    assert!(!slot.is_ready().expect("inspect the slot"));
-    assert_eq!(slot.ready_digest().expect("read the marker"), None);
+    assert!(
+        !slot.is_ready().expect("inspect the slot"),
+        "an empty marker must leave the slot cold"
+    );
+    assert_eq!(
+        slot.ready_digest().expect("read the marker"),
+        None,
+        "an empty marker must record no digest"
+    );
 }
 
 /// A record path that exists but cannot be inspected still selects the

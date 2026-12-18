@@ -6443,6 +6443,16 @@ program for tests and diagnostics; the unsuffixed forms use `cargo` from `PATH`.
 mean the installation is missing or stale, and the host variants mean the data
 directory is unknown or the filesystem failed.
 
+The driver slot (`bootstrap::driver::DriverSlot`) keeps two different records
+of a driver, and they must not be swapped. `DriverDigest` (length and SHA-256)
+is what the ready marker persists: it survives a cache restore or a copied
+directory, which recreate every file. `DriverIdentity` (length, times, device
+and inode) names one file and is never persisted; a run reads it before and
+after its child to notice that Dylint persisted a new driver, even with the
+same bytes. A run that hashes the driver describes the file again afterwards
+(`is_marked_ready`), so a driver replaced during the hash is not taken as the
+one compared.
+
 `whitaker check` never names that type. `src/adapters/check/fault.rs`
 translates each variant into the port's own `BootstrapFault`, one-to-one except
 for the snapshot, whose unreadable case becomes `SnapshotIo` because a denied
@@ -6777,13 +6787,18 @@ Query paths in the bootstrap must not use `Path::is_file`, `is_dir`, or
 storage fault into "not installed" or "cold". Use `bootstrap::probe`
 (`metadata_if_present`, and the public `is_present_dir`), which treats only
 `NotFound` as absence. `DriverSlot::is_ready` and `DriverSlot::has_driver`
-return `Result` for the same reason. The probe module serves the `bootstrap`
-module and the installer's bootstrap step (`report_bootstrap_plan`).
-`clippy_snapshot::probe` (`is_present`, `is_present_dir`, `is_present_file`)
-applies the same rule inside `clippy_snapshot`, returning
-`ClippySnapshotError::Io`: generation metadata, bundle discovery, generation
-reuse, and the repository and alternates checks all use it. Other installer
-code keeps its own error types rather than borrowing either.
+return `Result` for the same reason. `is_ready` reads the marker first and
+hashes the driver only when a marker in the current format exists; a missing,
+invalid or earlier-release marker, a missing driver, and a driver that
+disappears while it is hashed all answer `false`. `mark_ready` records the
+digest of the driver present when it is called, under the lock. The probe
+module serves the `bootstrap` module and the installer's bootstrap step
+(`report_bootstrap_plan`). `clippy_snapshot::probe` (`is_present`,
+`is_present_dir`, `is_present_file`) applies the same rule inside
+`clippy_snapshot`, returning `ClippySnapshotError::Io`: generation metadata,
+bundle discovery, generation reuse, and the repository and alternates checks
+all use it. Other installer code keeps its own error types rather than
+borrowing either.
 
 `bootstrap::telemetry` and `clippy_snapshot::telemetry` own the metric names
 and their bounded labels. They follow the
