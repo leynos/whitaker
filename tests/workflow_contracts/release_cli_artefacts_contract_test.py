@@ -274,7 +274,9 @@ def test_the_pull_request_trigger_covers_the_local_check_inputs() -> None:
         "installer/src/release_",
         "installer/src/bin/package_installer_bin.rs",
         "installer/src/binstall_metadata.rs",
+        "scripts/verify_binstall_artefacts.py",
         "scripts/verify_binstall_local.py",
+        "scripts/verify_binstall_server.py",
     ):
         assert expected in joined, f"the local check must run for {expected}"
 

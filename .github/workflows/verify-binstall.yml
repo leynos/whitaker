@@ -67,7 +67,9 @@ on:
       - installer/src/binstall_metadata.rs
       - installer/src/release_*.rs
       - installer/src/bin/package_installer_bin.rs
+      - scripts/verify_binstall_artefacts.py
       - scripts/verify_binstall_local.py
+      - scripts/verify_binstall_server.py
       - scripts/release_assets.py
 
 permissions:

@@ -12,7 +12,8 @@ Run via ``make test-workflow-contracts``.
 
 from __future__ import annotations
 
-import importlib.util
+import importlib
+import sys
 import tomllib
 import types
 from pathlib import Path
@@ -20,21 +21,18 @@ from pathlib import Path
 import pytest
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = REPOSITORY_ROOT / "scripts/verify_binstall_local.py"
+SCRIPTS = REPOSITORY_ROOT / "scripts"
+SCRIPT = SCRIPTS / "verify_binstall_local.py"
+
+# The script imports its sibling modules by name. Direct execution puts the
+# script's directory on sys.path; an importlib load in this test must add it.
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
 
 VERSION = "0.4.0"
 
-
-def _load_module() -> types.ModuleType:
-    """Load ``scripts/verify_binstall_local.py`` without a package path."""
-    spec = importlib.util.spec_from_file_location("verify_binstall_local", SCRIPT)
-    assert spec is not None and spec.loader is not None, "cannot load the script"
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-verify = _load_module()
+artefacts: types.ModuleType = importlib.import_module("verify_binstall_artefacts")
+verify: types.ModuleType = importlib.import_module("verify_binstall_local")
 
 
 # ---------------------------------------------------------------------------
@@ -45,31 +43,31 @@ verify = _load_module()
 def test_archive_and_member_names_match_the_packager() -> None:
     """The names the check expects are the packager's for every target."""
     assert (
-        verify.archive_name("whitaker", "x86_64-unknown-linux-gnu", VERSION)
+        artefacts.archive_name("whitaker", "x86_64-unknown-linux-gnu", VERSION)
         == "whitaker-x86_64-unknown-linux-gnu-v0.4.0.tgz"
     )
     assert (
-        verify.member_name("whitaker", "x86_64-pc-windows-msvc", VERSION)
+        artefacts.member_name("whitaker", "x86_64-pc-windows-msvc", VERSION)
         == "whitaker-x86_64-pc-windows-msvc-v0.4.0/whitaker.exe"
     )
     assert (
-        verify.member_name("whitaker", "aarch64-apple-darwin", VERSION)
+        artefacts.member_name("whitaker", "aarch64-apple-darwin", VERSION)
         == "whitaker-aarch64-apple-darwin-v0.4.0/whitaker"
     )
 
 
 def test_required_files_cover_both_packages_and_all_targets() -> None:
     """Every package and target contributes an archive and a sidecar."""
-    required = verify.required_files(VERSION, verify.TARGETS)
+    required = artefacts.required_files(VERSION, artefacts.TARGETS)
     assert set(required) == {"whitaker", "whitaker-installer"}
     for names in required.values():
-        assert len(names) == len(verify.TARGETS) * 2
+        assert len(names) == len(artefacts.TARGETS) * 2
 
 
 def test_verify_dist_names_every_missing_file(tmp_path: Path) -> None:
     """An empty dist is refused, naming the first version's expected files."""
-    with pytest.raises(verify.VerificationError, match="is missing"):
-        verify.verify_dist(tmp_path, VERSION, verify.TARGETS)
+    with pytest.raises(artefacts.VerificationError, match="is missing"):
+        artefacts.verify_dist(tmp_path, VERSION, artefacts.TARGETS)
 
 
 # ---------------------------------------------------------------------------
@@ -79,12 +77,12 @@ def test_verify_dist_names_every_missing_file(tmp_path: Path) -> None:
 
 def test_rewrite_origin_changes_only_the_origin() -> None:
     """The path shape, placeholders, and overrides stay verbatim."""
-    table = verify.read_binstall_table(REPOSITORY_ROOT / "Cargo.toml")
-    rewritten = verify.rewrite_origin(table, 4443)
+    table = artefacts.read_binstall_table(REPOSITORY_ROOT / "Cargo.toml")
+    rewritten = artefacts.rewrite_origin(table, 4443)
     assert rewritten["pkg-url"].startswith("https://127.0.0.1:4443/")
     assert rewritten["pkg-url"].endswith("/{name}-{target}-v{version}.tgz")
     assert rewritten["bin-dir"] == table["bin-dir"]
-    windows = verify.WINDOWS_TARGET
+    windows = artefacts.WINDOWS_TARGET
     assert rewritten["overrides"][windows]["pkg-url"].startswith(
         "https://127.0.0.1:4443/"
     )
@@ -93,13 +91,13 @@ def test_rewrite_origin_changes_only_the_origin() -> None:
 
 def test_rewrite_origin_refuses_a_foreign_origin() -> None:
     """A table whose origin is not the release's is refused, not silently kept."""
-    with pytest.raises(verify.VerificationError, match="does not start with"):
-        verify.rewrite_origin({"pkg-url": "https://example.test/{name}"}, 4443)
+    with pytest.raises(artefacts.VerificationError, match="does not start with"):
+        artefacts.rewrite_origin({"pkg-url": "https://example.test/{name}"}, 4443)
 
 
 def test_corrupt_bin_dir_names_a_missing_directory() -> None:
     """The negative control points bin-dir under a directory the archive lacks."""
-    corrupted = verify.corrupt_bin_dir({"bin-dir": "{name}-{target}/{bin}"})
+    corrupted = artefacts.corrupt_bin_dir({"bin-dir": "{name}-{target}/{bin}"})
     assert corrupted["bin-dir"] == "absent-dir/{bin}{binary-ext}"
 
 
@@ -113,11 +111,11 @@ def test_synthesized_manifest_copies_identity_bins_features_and_table(
 ) -> None:
     """The synthesized manifest is the real one's identity and the rewritten table."""
     source = REPOSITORY_ROOT / "installer/Cargo.toml"
-    table = verify.corrupt_bin_dir(
-        verify.rewrite_origin(verify.read_binstall_table(source), 4443)
+    table = artefacts.corrupt_bin_dir(
+        artefacts.rewrite_origin(artefacts.read_binstall_table(source), 4443)
     )
     destination = tmp_path / "synth.Cargo.toml"
-    verify.synthesize_manifest(source, "0.4.0", table, destination)
+    artefacts.synthesize_manifest(source, "0.4.0", table, destination)
 
     synthesized = tomllib.loads(destination.read_text(encoding="utf-8"))
     real = tomllib.loads(source.read_text(encoding="utf-8"))
@@ -144,7 +142,7 @@ def test_synthesized_manifest_inherits_the_workspace_version(tmp_path: Path) -> 
     # The member manifest cannot derive its own version, so the caller supplies
     # the release version, as `main` reads from the root manifest.
     destination = tmp_path / "synth.Cargo.toml"
-    verify.synthesize_manifest(
+    artefacts.synthesize_manifest(
         source,
         verify.manifest_version(REPOSITORY_ROOT / "Cargo.toml"),
         {"pkg-url": "https://127.0.0.1/x"},
@@ -176,7 +174,7 @@ def test_request_log_rejects_a_foreign_path() -> None:
     """A request for a path the scheme does not name fails the check."""
     log = verify.RequestLog()
     log.record("/v0.4.0/whitaker-cli-x86_64-unknown-linux-gnu-v0.4.0.tgz", 200)
-    with pytest.raises(verify.VerificationError, match="unexpected request paths"):
+    with pytest.raises(artefacts.VerificationError, match="unexpected request paths"):
         verify.assert_requests(log, VERSION, ("x86_64-unknown-linux-gnu",))
 
 
@@ -184,7 +182,7 @@ def test_request_log_requires_a_success() -> None:
     """A log with only failures fails the check."""
     log = verify.RequestLog()
     log.record("/v0.4.0/whitaker-x86_64-unknown-linux-gnu-v0.4.0.tgz", 404)
-    with pytest.raises(verify.VerificationError, match="no request returned 200"):
+    with pytest.raises(artefacts.VerificationError, match="no request returned 200"):
         verify.assert_requests(log, VERSION, ("x86_64-unknown-linux-gnu",))
 
 

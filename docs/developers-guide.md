@@ -4117,9 +4117,12 @@ with a contract test in `tests/workflow_contracts/`:
 - `publish_crates.py` publishes the three crates through one re-runnable,
   verified `cargo publish`, skipping any version the registry already has.
 - `verify_binstall_local.py` runs the real `cargo binstall` against archives the
-  real packager produced, served over local HTTPS, before a release exists. The
-  `verify-binstall-local` job runs it, then runs its `--negative-control` to
-  prove the check can fail.
+  real packager produced, served over local HTTPS, before a release exists. Its
+  release-artefact naming and manifest rewriting live in
+  `verify_binstall_artefacts.py`, and the local TLS server and request log in
+  `verify_binstall_server.py`; both are standard-library-only siblings imported
+  by the script. The `verify-binstall-local` job runs it, then runs its
+  `--negative-control` to prove the check can fail.
 
 These scripts use `uv run --script` with `dependencies = []`, so a release
 never installs a Python package, and each passes Ruff under `ruff.toml`.
