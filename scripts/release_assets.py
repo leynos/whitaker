@@ -272,7 +272,10 @@ def member_path(member: tarfile.TarInfo | zipfile.ZipInfo) -> str:
     str
         The member's path, without a leading ``./``.
     """
-    name = member.name
+    if isinstance(member, zipfile.ZipInfo):
+        name = member.filename
+    else:
+        name = member.name
     return name[2:] if name.startswith("./") else name
 
 

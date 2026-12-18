@@ -48,6 +48,7 @@ check_complete = release_assets.check_complete
 cli_archives_expected = release_assets.cli_archives_expected
 manifest_version = release_assets.manifest_version
 member_name = release_assets.member_name
+member_path = release_assets.member_path
 parse_semver = release_assets.parse_semver
 
 VERSION = "0.4.0"
@@ -153,6 +154,18 @@ def test_check_archive_accepts_a_single_expected_member(tmp_path: Path) -> None:
     """A one-member archive with a matching sidecar passes."""
     path = _write_archive(tmp_path, "whitaker", "x86_64-unknown-linux-gnu", VERSION)
     check_archive(path, member_name("whitaker", "x86_64-unknown-linux-gnu", VERSION))
+
+
+def test_member_path_reads_zip_entries() -> None:
+    """Zip members expose their path through ``filename``, not ``name``."""
+    info = zipfile.ZipInfo("./nested/whitaker.exe")
+    assert member_path(info) == "nested/whitaker.exe"
+
+
+def test_check_archive_accepts_a_windows_zip_member(tmp_path: Path) -> None:
+    """A one-member Windows zip with a matching sidecar passes."""
+    path = _write_archive(tmp_path, "whitaker", WINDOWS_TARGET, VERSION)
+    check_archive(path, member_name("whitaker", WINDOWS_TARGET, VERSION))
 
 
 def test_check_archive_rejects_a_wrong_member(tmp_path: Path) -> None:
