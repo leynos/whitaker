@@ -378,6 +378,13 @@ breaching them.
   denial in `tests/behaviour_binstall.rs` (the closure `package` shadowing the
   outer binding) failed `linux-full`'s `Lint`; fixed by renaming the closure
   binding.
+- [x] (2026-12-18) Hosted `linux-full`'s Clippy and `windows-compat`'s
+  dry-run failures repaired: the test helpers avoid `expect` outside `#[test]`
+  and the other Clippy findings, and `release_assets.py` reads
+  `ZipInfo.filename` for `.zip` members. The `verify_binstall_local.py` Low
+  Cohesion and file length findings were cleared by splitting it into the CLI
+  script plus `verify_binstall_artefacts.py` and `verify_binstall_server.py`,
+  and the flagged Rust test cases now group their inputs in case structs.
 - [ ] Hosted CI green and merge (owned by `pr-babysitting`).
 - [x] (2026-12-16) `EP-M4` documentation, migration guide, ADR note, and
   roadmap closure written; follow-up issues #745–#748 opened and linked from
@@ -549,6 +556,35 @@ breaching them.
   one from-scratch build. Evidence: `build-limits-status` and
   `lsof target/debug/.cargo-lock` during the run. Impact: Rust gate wall time,
   not correctness.
+- Observation: hosted `linux-full` on `2fdddbdb2` failed at `lint-clippy` with
+  15 findings in `tests/release_naming_properties.rs`: `clippy::expect_used` in
+  the free helpers `manifest_facts`, `pairs` and `version_free_prefix`
+  (`allow-expect-in-tests` recognizes `#[test]`/`#[cfg(test)]` scopes, not
+  module-scope integration-test helpers), plus `filter_map_next`,
+  `shadow_unrelated` on the `pre` binding, `needless_borrow` and
+  `map_unwrap_or`. The helpers now use `let-else` panics and `find_map`, the
+  closure binding is renamed, and the borrow and suffix handling are fixed;
+  `#[test]` functions keep their `expect` calls. Impact: the earlier
+  `#[expect(no_expect_outside_tests)]` annotations on two helpers were removed
+  because no helper still calls `expect`.
+- Observation: hosted `windows-compat` on `2fdddbdb2` failed in
+  `make release-installer-dry-run` at `scripts/release_assets.py`
+  `check_archive` with
+  `AttributeError: 'ZipInfo' object has no attribute 'name'`. `TarInfo` exposes
+  `.name`, but `ZipInfo` exposes `.filename`, and no test had passed a `.zip` to
+  `check_archive`. `member_path` now branches on the member type, and two
+  tests cover the zip path directly and through `check_archive`.
+- Observation: the CodeScene delta check failed on `verify_binstall_local.py`
+  (low cohesion, file length, new-code health 8.28) and on advisory test
+  findings. Splitting the 989-line script into the CLI script plus
+  `verify_binstall_artefacts.py` (naming and manifest rewriting) and
+  `verify_binstall_server.py` (TLS server and request log) raised all three
+  modules to 10.00. Grouping rstest case parameters into named case structs,
+  making `packaging_fixture` carry the parsed `TargetTriple`, typing
+  `has_tgz_suffix` on `&Path`, and reducing string-typed helper parameters
+  raised all four flagged test files to 10.00 as well. The result is genuine
+  decomposition, not a threshold override; `.codescene/code-health-rules.json`
+  is unchanged.
 
 ## Decision log
 
