@@ -747,13 +747,6 @@ change. The guard treats a direct `installer/tests/*.rs` file and an
 rejects an explicit `[[test]]` entry or `[package] autotests = false`. Fix a
 failure where `tests/nextest_slow_filter.rs` names it.
 
-`make test-nextest-slow-scope`, which `make test` runs after the test passes,
-asserts the real Nextest selections with `cargo nextest list`: the `default`
-profile lists no slow `whitaker-installer` tests but keeps
-`whitaker::slow_scope_witness`, a `slow_` target in another package, and the
-`ci` profile lists both `slow_toolchain` and `slow_cli`. These are the real
-listings, separate from the in-process guard above.
-
 To run the full suite including installer tests, pass the `ci` profile:
 
 ```sh
@@ -1617,7 +1610,7 @@ Table: Jobs that execute the Rust test suite.
 
 | Job               | Platform         | Command                                                                | Role                                                      |
 | ----------------- | ---------------- | ---------------------------------------------------------------------- | --------------------------------------------------------- |
-| `coverage-check`  | Ubicloud Linux   | `make coverage`, `make test-doc`, `make mutation-baseline`             | the single Linux pull-request execution                   |
+| `coverage-check`  | Ubicloud Linux   | `make coverage`, `make test-doc`, `make mutation-baseline-build`       | the single Linux pull-request execution                   |
 | `coverage-upload` | `ubuntu-24.04`   | `make coverage`, `make test-doc`                                       | the trunk baseline, on `main` pushes only                 |
 | `coverage-warmup` | Ubicloud Linux   | `make coverage-build`, `make test-doc`, `make mutation-baseline-build` | warms the lane's builds for its cache; repeats no verdict |
 | `windows-compat`  | `windows-latest` | `make test NEXTEST_PROFILE=ci`                                         | a different platform                                      |
@@ -2025,8 +2018,6 @@ make check-fmt      # Verify Rust, Markdown, and Python formatting
 make fmt            # Apply Rust, Markdown, and Python formatting
 make test-root-lib  # Run the whitaker root library's unit tests
 make test-lint-core-gated  # Run the `dylint-driver`-gated lint-core tests
-make test-nextest-filter  # Run the nextest override regression guard
-make test-nextest-slow-scope  # Assert the real Nextest default/ci selections
 ```
 
 `make test` runs `whitaker_lint_core` without `dylint-driver`, because that
@@ -2034,15 +2025,6 @@ feature links compiler-private crates. `make test-lint-core-gated` runs the
 crate's gated unit tests instead, which is where the compiler-bound helpers
 such as `LocalItemKey` are exercised. Run it after changing anything under
 `crates/whitaker_lint_core` that is gated on the feature.
-
-`make test-nextest-slow-scope` runs `cargo nextest list` against the `default`
-profile for `whitaker-installer` and `whitaker`, and against the `ci` profile
-for `whitaker-installer`. It asserts that the default profile lists no slow
-installer tests, that it still lists the cross-package `slow_scope_witness`,
-and that the `ci` profile lists both slow installer binaries. `make test` runs
-it after its test pass, so it reuses the built artefacts; it is the real
-Nextest check, separate from the in-process `tests/nextest_slow_filter.rs`
-guard.
 
 `make test-doc` is a separate lane, not a subset of `make test`:
 `cargo nextest` runs no doctests, and `--all-targets` excludes them, so only
@@ -2178,21 +2160,21 @@ fixed, `test-root-lib` may be retired; the contract test in
 `crates/whitaker_lint_core/tests/nextest_ui_filter.rs` is an integration binary
 of `whitaker_lint_core`, another package `TEST_EXCLUDES` skips, so the main
 pass does not run it and `test-root-lib`'s `--lib` does not reach it either.
-The feature-free core pass runs it today; the `test-nextest-filter` target
-names the single binary so its reachability does not depend on that pass
-staying as broad. It guards `.config/nextest.toml`, where the
+The feature-free core pass runs it. It guards `.config/nextest.toml`, where the
 `serial-dylint-ui` group serializes the Dylint UI harnesses and the
 slow-timeout overrides size their builds. A filter that stops matching, or an
-override shadowed by an earlier broad clause, does not fail any build — it
+override shadowed by an earlier broad clause, does not fail any build; it
 silently stops serializing and sizing, and the symptom appears later as flaky
-Windows CI, far from the configuration that caused it. The target selects
-`--no-default-features` because the `dylint-driver` feature pulls
-`rustc_private`, which an integration test binary cannot link.
+Windows CI, far from the configuration that caused it. Two dedicated targets,
+`test-nextest-filter` and `test-nextest-slow-scope`, used to rebuild whole
+trees to check this and the slow-installer selection, and were removed because
+they tested harness configuration with real builds (ruling DF12-109); the
+in-process guards in `nextest_ui_filter.rs` and `tests/nextest_slow_filter.rs`
+remain.
 
-The contract suite pins both of these reachability properties, and it checks
-their *direction* as well as their presence: `test-root-lib` must not select
-`--tests`, and `test-nextest-filter` must not select `--lib`. Either mistake
-would produce a green gate that runs the wrong binary.
+The contract suite checks that `test-root-lib` selects `--lib` and not
+`--tests`; the opposite mistake would produce a green gate that runs the wrong
+binary.
 
 ## Module layout and test placement
 
@@ -2677,17 +2659,19 @@ contract test asserts that this declared configuration holds.
 `lint_template`, and `config_loading` test binaries the original run failed to
 link. Both use no feature flags and the lane's standard `-D warnings`, with
 none of the Dylint dynamic-linking flags. The `coverage-check` pull-request
-lane runs them in a step named "Run the mutation baseline", after the doctests.
-The root package declares no features, so its default set is its whole set;
-what no other lane builds is the shape. `make test` and `make coverage` add
+lane compiles them, without running them, in a step named "Build the mutation
+baseline", after the doctests, through `make mutation-baseline-build`. A
+baseline that stops linking therefore fails the pull request instead of a
+scheduled run. Running the tests as well would repeat what other lanes execute,
+including a nested trybuild build
+(`ortho_config_and_clap_derives_compile_together`) that took about ten minutes
+cold; `windows-compat` runs that test through `make test`. The root package
+declares no features, so its default set is its whole set; what no other lane
+builds is the shape. `make test` and `make coverage` add
 `-C prefer-dynamic -Z force-unstable-if-unmarked`, `test-root-lib` builds only
 the root library, and the core package's ordinary pass uses Nextest with
-`--no-default-features`, so a baseline that stopped those plain test binaries
-linking previously surfaced only in a scheduled run. The workflow contract
-tests check the step's placement after checkout and Rust setup, its exact
-command, the absence of any skip condition, error override, working directory,
-or step-level environment, the two packages, and that each recipe command's
-feature tokens match the caller's `extra-args`.
+`--no-default-features`. The workflow contract tests check the two packages,
+and that each recipe command's feature tokens match the caller's `extra-args`.
 
 The trunk writer runs the compile-only twin. `coverage-warmup` executes
 `make mutation-baseline-build`, which compiles the same test binaries with
@@ -3078,8 +3062,8 @@ require.
 Make ends a recipe at the first line that does not begin with a tab. A command
 line that loses its tab becomes a variable assignment instead: the recipe ends
 early, that step runs nothing, and the target still exits 0. The test lane is
-exposed to this because `make test` delegates `test-root-lib`,
-`test-nextest-filter`, and `workflow-test` to their own targets.
+exposed to this because `make test` delegates `test-root-lib` and
+`workflow-test` to their own targets.
 `tests/workflow_contracts/make_recipe_contract_test.py` dry-runs each of them
 with `make -n` and requires the pass's own command to appear, so a stripped tab
 fails a contract instead of silently skipping a suite. `make -n test` itself is

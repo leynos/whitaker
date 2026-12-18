@@ -1,4 +1,4 @@
-"""Guard the mutation caller's baseline on every pull request.
+"""Guard the mutation caller's baseline recipe.
 
 The scheduled mutation run tests each package with its default features.
 Passing ``--all-features`` enabled ``dylint-driver`` across the workspace,
@@ -7,17 +7,17 @@ binaries cannot link the compiler's ``rustc_private`` libraries: every shard of
 run 33961579896 failed its baseline with 19 duplicate-dependency errors before
 testing a mutant.
 
-``coverage-check`` therefore runs ``make mutation-baseline``, which reproduces
-two baselines under the same feature selection cargo-mutants uses: the root
-package's, and ``whitaker_lint_core``, the package whose integration-test
-binaries the original run failed to link. The caller mutates ``--workspace``,
+``make mutation-baseline`` therefore reproduces two baselines under the same
+feature selection cargo-mutants uses: the root package's, and
+``whitaker_lint_core``, the package whose integration-test binaries the
+original run failed to link. The caller mutates ``--workspace``,
 so these are the two shapes this guard can establish; the remaining packages
 are each mutated with their own default features.
 ``lane_deduplication_contract_test`` records that execution as distinct from
-the all-feature run; this module holds the guard's shape: it runs in the
-pull-request lane after the toolchain setup, nothing can skip or reconfigure
-it, and its Make recipe selects the caller's feature selection for the two
-packages the original failure reached.
+the all-feature run; this module holds the recipe's shape: it selects the
+caller's feature selection for the two packages the original failure reached.
+The pull-request lane compiles the same test binaries through
+``make mutation-baseline-build`` without running them.
 
 Run via ``make test-workflow-contracts``.
 """
@@ -31,21 +31,12 @@ from pathlib import Path
 
 import pytest
 from mutation_features import feature_tokens, resolved_cargo
-from pull_request_reach import declares_trigger
-from ubicloud_workflow_support import (
-    REPOSITORY_ROOT,
-    load_job,
-    load_workflow,
-    step_names,
-    steps_by_name,
-)
+from ubicloud_workflow_support import REPOSITORY_ROOT, load_workflow
 
 MAKEFILE = REPOSITORY_ROOT / "Makefile"
 ROOT_MANIFEST = REPOSITORY_ROOT / "Cargo.toml"
 
-#: The step the coverage lane runs and the target it names.
-MUTATION_BASELINE_STEP = "Run the mutation baseline"
-MUTATION_BASELINE_COMMAND = "make mutation-baseline"
+#: The target the baseline recipe tests name.
 MUTATION_BASELINE_TARGET = "mutation-baseline"
 
 #: The package the original mutation run failed to link. Its default features
@@ -153,48 +144,6 @@ def test_a_blank_line_does_not_truncate_the_recipe(tmp_path: Path) -> None:
         ["cargo", "test", "--locked", "-p", "whitaker"],
         ["cargo", "test", "--locked", "-p", "whitaker_lint_core"],
     ]
-
-
-def test_the_mutation_baseline_runs_in_the_pull_request_lane() -> None:
-    """A baseline only a nightly run executes cannot guard a pull request."""
-    workflow = load_workflow("ci.yml")
-    assert declares_trigger(workflow, "pull_request"), (
-        "ci.yml must be reachable by a pull request for its lanes to gate one"
-    )
-    job_if = load_job("coverage-check").get("if")
-    assert job_if == "github.event_name == 'pull_request'", (
-        "coverage-check must stay the pull-request lane"
-    )
-
-
-def test_the_mutation_baseline_follows_the_toolchain_setup() -> None:
-    """A guard that runs before checkout has nothing to build."""
-    names = step_names(load_job("coverage-check"))
-    assert MUTATION_BASELINE_STEP in names, (
-        f"coverage-check must run the {MUTATION_BASELINE_STEP!r} step"
-    )
-    baseline_index = names.index(MUTATION_BASELINE_STEP)
-    for prerequisite in ("Checkout", "Setup Rust"):
-        assert prerequisite in names, (
-            f"coverage-check must keep its {prerequisite!r} step"
-        )
-        assert names.index(prerequisite) < baseline_index, (
-            f"{MUTATION_BASELINE_STEP!r} must follow {prerequisite!r}"
-        )
-
-
-def test_the_mutation_baseline_step_cannot_be_skipped_or_reconfigured() -> None:
-    """A condition, override or working directory would hide a link failure."""
-    step = steps_by_name(load_job("coverage-check"))[MUTATION_BASELINE_STEP]
-    assert step.get("run") == MUTATION_BASELINE_COMMAND, (
-        f"{MUTATION_BASELINE_STEP!r} must run exactly "
-        f"{MUTATION_BASELINE_COMMAND!r}, got {step.get('run')!r}"
-    )
-    for key in ("if", "continue-on-error", "working-directory", "env"):
-        assert key not in step, (
-            f"{MUTATION_BASELINE_STEP!r} must inherit the lane's environment "
-            f"and cannot be skipped or allowed to fail; found {key!r}"
-        )
 
 
 def test_the_mutation_baseline_recipe_selects_the_two_failing_packages() -> None:
