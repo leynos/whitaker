@@ -74,8 +74,7 @@ struct ArchiveCase {
 fn package_release_binary_creates_archive(#[case] case: ArchiveCase) {
     let fixture = packaging_fixture(case.binary, case.target, case.content)
         .expect("packaging fixture should be staged");
-    let params = params_from_fixture(case.binary, &fixture, &release_version("0.2.1"))
-        .expect("packaging params should build");
+    let params = params_from_fixture(case.binary, &fixture, &release_version("0.2.1"));
     let output = package_release_binary(&params).expect("packaging should succeed");
     assert!(output.archive_path.exists(), "archive should exist");
     assert_eq!(output.archive_name, case.expected_name);
@@ -185,7 +184,7 @@ fn bin_dir_path_exists_in_packaged_archive(#[case] case: TargetCase) {
         let fixture =
             packaging_fixture(binary, case.target, b"payload").expect("packaging fixture");
         let version = release_version("0.2.1");
-        let params = params_from_fixture(binary, &fixture, &version).expect("packaging params");
+        let params = params_from_fixture(binary, &fixture, &version);
         let output = package_release_binary(&params).expect("packaging");
         let release = binary.binstall_release(&version, &params.target);
         let expected = binstall_metadata::expand_bin_dir_for(release);
@@ -213,8 +212,7 @@ fn tgz_archive_preserves_binary_content() {
         content,
     )
     .expect("packaging fixture should be staged");
-    let params = params_from_fixture(ReleaseBinary::Whitaker, &fixture, &release_version("0.2.1"))
-        .expect("packaging params should build");
+    let params = params_from_fixture(ReleaseBinary::Whitaker, &fixture, &release_version("0.2.1"));
 
     let output = package_release_binary(&params).expect("packaging");
     let file = fs::File::open(&output.archive_path).expect("open");

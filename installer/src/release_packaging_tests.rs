@@ -5,7 +5,6 @@ use std::{fs, path::Path};
 use rstest::rstest;
 
 use super::*;
-use crate::artefact::error::ArtefactError;
 
 // ---------------------------------------------------------------------------
 // Shared fixtures
@@ -53,14 +52,14 @@ fn params_from_fixture(
     binary: ReleaseBinary,
     fixture: &PackagingFixture,
     version: &ReleaseVersion,
-) -> std::result::Result<ReleasePackageParams, ArtefactError> {
-    Ok(ReleasePackageParams {
+) -> ReleasePackageParams {
+    ReleasePackageParams {
         binary,
         version: version.clone(),
         target: fixture.target.clone(),
         binary_path: fixture.binary_path.clone(),
         output_dir: fixture.temp.path().to_path_buf(),
-    })
+    }
 }
 
 /// Build a validated [`ReleaseVersion`] from a known-good test string.
