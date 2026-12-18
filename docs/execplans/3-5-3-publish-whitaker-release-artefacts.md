@@ -385,6 +385,10 @@ breaching them.
   Cohesion and file length findings were cleared by splitting it into the CLI
   script plus `verify_binstall_artefacts.py` and `verify_binstall_server.py`,
   and the flagged Rust test cases now group their inputs in case structs.
+- [x] (2026-12-18) Rebased onto `335b0a8a4` and pushed head `4c2e1ff36`. Hosted
+  `verify-binstall*`, `Kani and Verus`, `coverage-check`, and the CodeScene
+  check are green; `linux-full`'s `Lint` found one further Clippy issue,
+  `unnecessary_wraps` on `params_from_fixture`, now repaired.
 - [ ] Hosted CI green and merge (owned by `pr-babysitting`).
 - [x] (2026-12-16) `EP-M4` documentation, migration guide, ADR note, and
   roadmap closure written; follow-up issues #745–#748 opened and linked from
