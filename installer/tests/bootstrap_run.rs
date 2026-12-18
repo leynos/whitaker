@@ -179,9 +179,11 @@ fn a_cold_run_rebuilds_an_unmarked_driver() -> Result<(), Box<dyn std::error::Er
     Ok(())
 }
 
-/// Replace the ready driver with identical bytes, as a concurrent warm run's
+/// Replace the ready driver with other bytes, as a concurrent warm run's
 /// rebuild would, leaving the marker naming the driver it replaced. This is
 /// the state between that run's rebuild and its verification of the snapshot.
+/// The bytes differ because the marker records content: a rebuild that came
+/// out byte for byte the same is the verified driver, and needs no waiting.
 ///
 /// # Errors
 ///
@@ -195,7 +197,7 @@ fn replace_driver_mid_verification(
         .driver_dir("6.3.0", &installation.commit)
         .join(TOOLCHAIN);
     let partial = toolchain_dir.join("dylint-driver.partial");
-    std::fs::write(&partial, "#!/bin/sh\n")?;
+    std::fs::write(&partial, "#!/bin/sh\n# rebuilt by another run\n")?;
     std::fs::rename(&partial, toolchain_dir.join("dylint-driver"))?;
     Ok(())
 }

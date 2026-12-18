@@ -153,9 +153,9 @@ fn run_warm(
 ) -> Result<Option<RunOutcome>, BootstrapError> {
     let slot = &prepared.slot;
     let _lock = timed_lock(LockMode::Shared, || slot.lock_shared())?;
-    // Read the identity first, then compare it with the marker: a replacement
-    // after this read changes the identity the child leaves, which the
-    // comparison below catches.
+    // Read the identity first, then compare content with the marker: a
+    // replacement after this read changes the identity the child leaves, which
+    // the comparison below catches.
     let before = slot.driver_identity()?;
     if !is_marked_ready(slot, before)? {
         log_driver_changed(slot.toolchain());
@@ -176,12 +176,19 @@ fn run_warm(
     }))
 }
 
-/// Return whether `before` is still the driver the ready marker records.
+/// Return whether the driver `before` describes is the one the ready marker records.
+///
+/// The marker compares content, which takes time to read, so the file is
+/// described again afterwards: a driver replaced while it was being hashed is
+/// not the one that was compared.
 fn is_marked_ready(
     slot: &DriverSlot,
     before: Option<DriverIdentity>,
 ) -> Result<bool, BootstrapError> {
-    Ok(before.is_some() && slot.ready_identity()? == before)
+    if before.is_none() || !slot.is_ready()? {
+        return Ok(false);
+    }
+    Ok(slot.driver_identity()? == before)
 }
 
 /// Verify the snapshot a warm run's rebuild just read, before trusting it.

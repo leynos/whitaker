@@ -29,7 +29,7 @@ enum Perturbation {
     None,
     /// Delete the ready marker, leaving the driver unmarked.
     DeleteMarker,
-    /// Replace the driver with identical bytes, leaving the marker stale.
+    /// Replace the driver with other bytes, leaving the marker stale.
     ReplaceDriver,
     /// Move the whole data root; readiness must survive a relocation.
     Relocate,
@@ -112,7 +112,7 @@ fn replace_driver(slot_dir: &Utf8PathBuf) -> Result<(), Box<dyn std::error::Erro
     let dir = slot_dir.join(TOOLCHAIN);
     if dir.join("dylint-driver").exists() {
         let partial = dir.join("dylint-driver.partial");
-        std::fs::write(&partial, "#!/bin/sh\n")?;
+        std::fs::write(&partial, "#!/bin/sh\n# replaced\n")?;
         std::fs::rename(&partial, dir.join("dylint-driver"))?;
     }
     Ok(())

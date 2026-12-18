@@ -10,16 +10,21 @@
 //! cold run takes it exclusively, re-checks, builds, and writes the ready
 //! marker only after the driver exists. A driver without a marker, left by an
 //! interrupted build or by a tool outside Whitaker, is treated as cold.
+//!
+//! The marker records the driver's length and SHA-256, not which file it is.
+//! A CI cache restore or a copied directory recreates every file with a new
+//! inode and creation time, so a marker that named the file would call a
+//! restored, verified driver cold and rebuild it on every run. The content
+//! survives the move; [`DriverIdentity`] does not, and is used only to notice a
+//! replacement within one run.
 
-use std::{
-    fs::File,
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use std::{fs::File, time::SystemTime};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use fs2::FileExt;
 
 use super::{error::BootstrapError, probe::metadata_if_present};
+use crate::artefact::{packaging::compute_sha256, sha256_digest::Sha256Digest};
 
 /// The driver Dylint persists inside its toolchain directory.
 ///
@@ -34,6 +39,11 @@ const DRIVER_FILE: &str = "dylint-driver";
 /// Windows the creation time, kept to 100 ns, belongs to the new file. The
 /// length and modification time are kept as well, as a backstop on
 /// filesystems that report no creation time.
+///
+/// This names a file, not its content, so it is never persisted: a cache
+/// restore would change it for a driver that is byte for byte the one
+/// verified. It answers one question, whether a run's child persisted a new
+/// driver, which only needs to hold for the life of the run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DriverIdentity {
     len: u64,
@@ -57,46 +67,32 @@ impl DriverIdentity {
             },
         }
     }
+}
 
-    /// Render the identity as the ready marker's single line.
-    fn to_record(self) -> String {
-        let time = |moment: Option<SystemTime>| {
-            moment
-                .and_then(|instant| instant.duration_since(UNIX_EPOCH).ok())
-                .map_or_else(
-                    || "-".to_owned(),
-                    |duration| duration.as_nanos().to_string(),
-                )
-        };
-        #[cfg(unix)]
-        let file = format!("{}:{}", self.file.0, self.file.1);
-        #[cfg(not(unix))]
-        let file = "-".to_owned();
-        format!(
-            "len={} modified={} created={} file={file}",
-            self.len,
-            time(self.modified),
-            time(self.created)
-        )
-    }
+/// The content of the driver a ready marker vouches for.
+///
+/// Length and SHA-256, so the record survives anything that preserves the
+/// bytes: a cache restore, a copied bootstrap directory, or a downloaded
+/// driver. A driver whose bytes differ is a different driver, even if it sits
+/// at the same path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DriverDigest {
+    len: u64,
+    sha256: Sha256Digest,
+}
+
+impl DriverDigest {
+    /// Render the digest as the ready marker's single line.
+    fn to_record(&self) -> String { format!("len={} sha256={}", self.len, self.sha256.as_str()) }
 
     /// Parse a ready marker's line, or `None` for any other content, such as
-    /// the empty marker an earlier release wrote.
+    /// the empty marker or the file-identity record earlier releases wrote.
     fn from_record(record: &str) -> Option<Self> {
         let mut fields = record.trim().split(' ').map(|field| field.split_once('='));
         let len = take_field(&mut fields, "len")?.parse().ok()?;
-        let modified = parse_record_time(&take_field(&mut fields, "modified")?)?.instant();
-        let created = parse_record_time(&take_field(&mut fields, "created")?)?.instant();
-        let file_field = take_field(&mut fields, "file")?;
-        #[cfg(not(unix))]
-        let _ = file_field;
-        Some(Self {
-            len,
-            modified,
-            created,
-            #[cfg(unix)]
-            file: parse_file_field(&file_field)?,
-        })
+        let sha256 = Sha256Digest::try_from(take_field(&mut fields, "sha256")?.as_str()).ok()?;
+        // Anything after the digest means the record is not one this release wrote.
+        fields.next().is_none().then_some(Self { len, sha256 })
     }
 }
 
@@ -109,41 +105,6 @@ fn take_field<'a>(
         Some((name, value)) if name == key => Some(value.to_owned()),
         _ => None,
     }
-}
-
-/// A marker time field once it has parsed: absent (`-`) or an instant.
-enum RecordTime {
-    Absent,
-    At(SystemTime),
-}
-
-impl RecordTime {
-    /// The instant, or `None` for an absent time.
-    const fn instant(self) -> Option<SystemTime> {
-        match self {
-            Self::Absent => None,
-            Self::At(instant) => Some(instant),
-        }
-    }
-}
-
-/// Parse a marker time: `-` for none, else nanoseconds since the Unix epoch.
-///
-/// Returns `None` when the field is neither.
-fn parse_record_time(value: &str) -> Option<RecordTime> {
-    if value == "-" {
-        return Some(RecordTime::Absent);
-    }
-    let parsed: u128 = value.parse().ok()?;
-    let nanos = u64::try_from(parsed).ok()?;
-    Some(RecordTime::At(UNIX_EPOCH + Duration::from_nanos(nanos)))
-}
-
-/// Parse a marker's `dev:ino` file identity.
-#[cfg(unix)]
-fn parse_file_field(field: &str) -> Option<(u64, u64)> {
-    let (dev, ino) = field.split_once(':')?;
-    Some((dev.parse().ok()?, ino.parse().ok()?))
 }
 
 /// One toolchain's driver within an identity-keyed slot.
@@ -173,28 +134,33 @@ impl DriverSlot {
 
     /// Return whether the driver now present is the one recorded as ready.
     ///
-    /// The marker records the identity of the driver whose snapshot was
-    /// verified, so a driver replaced since, by a rebuild another run has not
-    /// yet verified, is not ready even though a marker exists.
+    /// The marker records the content of the driver whose snapshot was
+    /// verified, so a driver whose bytes differ, such as a rebuild another run
+    /// has not yet verified, is not ready even though a marker exists. A driver
+    /// with the recorded bytes is ready wherever it came from, including a
+    /// restored cache.
     ///
     /// # Errors
     ///
     /// Returns [`BootstrapError::Io`] when the slot cannot be read for any
     /// reason other than not existing yet.
     pub fn is_ready(&self) -> Result<bool, BootstrapError> {
-        let current = self.driver_identity()?;
-        Ok(current.is_some() && self.ready_identity()? == current)
+        // Read the marker first: with none, the driver need not be hashed.
+        let Some(recorded) = self.ready_digest()? else {
+            return Ok(false);
+        };
+        Ok(self.driver_digest()? == Some(recorded))
     }
 
-    /// Return the identity the ready marker records, if it holds a valid one.
+    /// Return the driver content the ready marker records, if it holds a valid one.
     ///
     /// # Errors
     ///
     /// Returns [`BootstrapError::Io`] when an existing marker cannot be read.
-    pub fn ready_identity(&self) -> Result<Option<DriverIdentity>, BootstrapError> {
+    pub fn ready_digest(&self) -> Result<Option<DriverDigest>, BootstrapError> {
         let marker = self.marker_path();
         match std::fs::read_to_string(&marker) {
-            Ok(record) => Ok(DriverIdentity::from_record(&record)),
+            Ok(record) => Ok(DriverDigest::from_record(&record)),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(BootstrapError::io(&marker, &error)),
         }
@@ -225,6 +191,29 @@ impl DriverSlot {
         Ok(self
             .driver_metadata()?
             .map(|metadata| DriverIdentity::of(&metadata)))
+    }
+
+    /// Hash the driver file now present, if any.
+    ///
+    /// Reads the whole file, a fraction of a second for a real driver, so call
+    /// it where the answer is needed and not in a loop.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BootstrapError::Io`] when the slot or the driver cannot be
+    /// read for any reason other than not existing yet.
+    pub fn driver_digest(&self) -> Result<Option<DriverDigest>, BootstrapError> {
+        let Some(metadata) = self.driver_metadata()? else {
+            return Ok(None);
+        };
+        let path = self.driver_path();
+        let sha256 = compute_sha256(path.as_std_path()).map_err(|error| {
+            BootstrapError::io(&path, &std::io::Error::other(error.to_string()))
+        })?;
+        Ok(Some(DriverDigest {
+            len: metadata.len(),
+            sha256,
+        }))
     }
 
     /// Return the metadata of this channel's complete driver, if one exists.
@@ -289,8 +278,8 @@ impl DriverSlot {
         let marker = self.marker_path();
         // Record which driver is ready, so a later replacement is not.
         let record = self
-            .driver_identity()?
-            .map(DriverIdentity::to_record)
+            .driver_digest()?
+            .map(|digest| digest.to_record())
             .unwrap_or_default();
         let mut file = tempfile::NamedTempFile::new_in(&self.dir)
             .map_err(|error| BootstrapError::io(&self.dir, &error))?;
