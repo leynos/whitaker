@@ -1,7 +1,7 @@
 """Keep the passes `make test` delegates actually part of their recipes.
 
-`make test` runs three of its passes through sub-targets: `test-root-lib`,
-`test-nextest-filter`, and, under `ACT_WORKFLOW_TESTS`, `workflow-test`. Make
+`make test` runs two of its passes through sub-targets: `test-root-lib` and,
+under `ACT_WORKFLOW_TESTS`, `workflow-test`. Make
 ends a recipe at the first line that does not begin with a tab, so a command
 line that loses its tab is parsed as a variable assignment instead. The recipe
 then ends early, the pass runs nothing, and `make test` still exits 0.
@@ -9,7 +9,7 @@ then ends early, the pass runs nothing, and `make test` still exits 0.
 That failure is invisible to every other gate: the line stays in the file, its
 text still reads as the command it was meant to be, and `mbake validate`
 accepts the file as valid syntax. A stripped tab has shipped before now,
-leaving the nextest filter guard unexercised while the suite reported green.
+leaving a delegated guard unexercised while the suite reported green.
 
 These tests read the wiring from `make -n`, which prints the commands make would
 actually run, so they test make's interpretation instead of re-implementing its
@@ -32,16 +32,15 @@ ROOT = Path(__file__).resolve().parents[2]
 #: the dry run reached the recipe body rather than stopping at its guard line.
 DELEGATED_PASSES = {
     "test-root-lib": "-p whitaker --lib",
-    "test-nextest-filter": "--test nextest_ui_filter",
     "workflow-test": "pytest tests/workflows",
 }
 
 
 def _dry_run(target: str) -> str:
     """Return the commands ``make -n TARGET`` would run, one per line."""
-    # For example, dry-running `test-nextest-filter` yields the `command -v
-    # cargo-nextest` guard followed by the `cargo nextest run ... --test
-    # nextest_ui_filter` line. A target whose command line lost its tab yields
+    # For example, dry-running `test-root-lib` yields the `command -v
+    # cargo-nextest` guard followed by the `cargo nextest run ... -p whitaker
+    # --lib` line. A target whose command line lost its tab yields
     # only the guard, because make no longer treats the command as part of the
     # recipe.
     result = subprocess.run(  # noqa: S603  # Fixed argument list, no shell.

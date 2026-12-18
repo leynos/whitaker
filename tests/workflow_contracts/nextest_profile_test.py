@@ -31,7 +31,6 @@ from nextest_config import load_nextest_config
 from nextest_overrides import (
     Allowance,
     REQUIRED_OVERRIDES,
-    TRYBUILD_CONTRACT_FILTER,
 )
 
 #: The base per-test allowance both profiles must declare, as the guide
@@ -186,14 +185,6 @@ def _makefile_variable(name: str) -> str:
     return match.group(1)
 
 
-#: The one contract test that does move coverage: it expands the
-#: ``whitaker_test_macros`` proc macro inside rustc, so the instrumented macro
-#: crate's lines count only while it runs (measured: 4 lines).
-COVERAGE_KEPT_CONTRACT_TEST: typ.Final[str] = (
-    "test(fixture_expansion_lint_attribute_contract)"
-)
-
-
 def test_coverage_filter_matches_the_default_profile(
     parsed_nextest: dict[str, typ.Any],
 ) -> None:
@@ -209,31 +200,6 @@ def test_coverage_filter_matches_the_default_profile(
     assert coverage_filter == default_filter, (
         "COVERAGE_BASE_FILTER must equal the default profile's default-filter; "
         f"got {coverage_filter!r}, expected {default_filter!r}"
-    )
-
-
-def test_coverage_skips_the_override_contracts_but_the_one_that_counts() -> None:
-    """The Makefile lists track the nextest override, less the one test that counts.
-
-    ``TRYBUILD_CONTRACT_FILTER`` combines the seven standard compile-contract
-    overrides with the separately budgeted nested trybuild test.
-    ``COVERAGE_SKIPPED_TRYBUILD_FILTER`` lists those eight tests less the one
-    that moves coverage, so adding a contract test to one place and not the
-    other fails here instead of silently changing the coverage lane.
-    """
-    all_eight = _makefile_variable("TRYBUILD_CONTRACT_FILTER")
-    assert all_eight == TRYBUILD_CONTRACT_FILTER, (
-        "TRYBUILD_CONTRACT_FILTER must combine the standard and nested "
-        "nextest compile-contract filters"
-    )
-    expected = " | ".join(
-        part
-        for part in TRYBUILD_CONTRACT_FILTER.split(" | ")
-        if part != COVERAGE_KEPT_CONTRACT_TEST
-    )
-    assert _makefile_variable("COVERAGE_SKIPPED_TRYBUILD_FILTER") == expected, (
-        "make coverage must skip every compile-contract test except the "
-        "proc-macro expansion test that adds coverage"
     )
 
 
