@@ -32,58 +32,62 @@ use crate::{
 // Archive creation tests
 // ---------------------------------------------------------------------------
 
+/// One packager invocation's inputs and the archive layout it must produce.
+#[derive(Clone, Copy)]
+struct ArchiveCase {
+    binary: ReleaseBinary,
+    target: &'static str,
+    content: &'static [u8],
+    expected_name: &'static str,
+    expected_entry: &'static str,
+}
+
 #[rstest]
-#[case::installer_linux(
-    ReleaseBinary::WhitakerInstaller,
-    "x86_64-unknown-linux-gnu",
-    b"fake-binary-content" as &[u8],
-    "whitaker-installer-x86_64-unknown-linux-gnu-v0.2.1.tgz",
-    "whitaker-installer-x86_64-unknown-linux-gnu-v0.2.1/whitaker-installer",
-)]
-#[case::installer_windows(
-    ReleaseBinary::WhitakerInstaller,
-    "x86_64-pc-windows-msvc",
-    b"fake-exe-content" as &[u8],
-    "whitaker-installer-x86_64-pc-windows-msvc-v0.2.1.zip",
-    "whitaker-installer-x86_64-pc-windows-msvc-v0.2.1/whitaker-installer.exe",
-)]
-#[case::cli_linux(
-    ReleaseBinary::Whitaker,
-    "x86_64-unknown-linux-gnu",
-    b"fake-cli-content" as &[u8],
-    "whitaker-x86_64-unknown-linux-gnu-v0.2.1.tgz",
-    "whitaker-x86_64-unknown-linux-gnu-v0.2.1/whitaker",
-)]
-#[case::cli_windows(
-    ReleaseBinary::Whitaker,
-    "x86_64-pc-windows-msvc",
-    b"fake-cli-exe" as &[u8],
-    "whitaker-x86_64-pc-windows-msvc-v0.2.1.zip",
-    "whitaker-x86_64-pc-windows-msvc-v0.2.1/whitaker.exe",
-)]
-fn package_release_binary_creates_archive(
-    #[case] binary: ReleaseBinary,
-    #[case] target: &str,
-    #[case] content: &[u8],
-    #[case] expected_name: &str,
-    #[case] expected_entry: &str,
-) {
-    let fixture =
-        packaging_fixture(binary, target, content).expect("packaging fixture should be staged");
-    let params = params_from_fixture(binary, &fixture, "0.2.1", target)
+#[case::installer_linux(ArchiveCase {
+    binary: ReleaseBinary::WhitakerInstaller,
+    target: "x86_64-unknown-linux-gnu",
+    content: b"fake-binary-content",
+    expected_name: "whitaker-installer-x86_64-unknown-linux-gnu-v0.2.1.tgz",
+    expected_entry: "whitaker-installer-x86_64-unknown-linux-gnu-v0.2.1/whitaker-installer",
+})]
+#[case::installer_windows(ArchiveCase {
+    binary: ReleaseBinary::WhitakerInstaller,
+    target: "x86_64-pc-windows-msvc",
+    content: b"fake-exe-content",
+    expected_name: "whitaker-installer-x86_64-pc-windows-msvc-v0.2.1.zip",
+    expected_entry: "whitaker-installer-x86_64-pc-windows-msvc-v0.2.1/whitaker-installer.exe",
+})]
+#[case::cli_linux(ArchiveCase {
+    binary: ReleaseBinary::Whitaker,
+    target: "x86_64-unknown-linux-gnu",
+    content: b"fake-cli-content",
+    expected_name: "whitaker-x86_64-unknown-linux-gnu-v0.2.1.tgz",
+    expected_entry: "whitaker-x86_64-unknown-linux-gnu-v0.2.1/whitaker",
+})]
+#[case::cli_windows(ArchiveCase {
+    binary: ReleaseBinary::Whitaker,
+    target: "x86_64-pc-windows-msvc",
+    content: b"fake-cli-exe",
+    expected_name: "whitaker-x86_64-pc-windows-msvc-v0.2.1.zip",
+    expected_entry: "whitaker-x86_64-pc-windows-msvc-v0.2.1/whitaker.exe",
+})]
+fn package_release_binary_creates_archive(#[case] case: ArchiveCase) {
+    let fixture = packaging_fixture(case.binary, case.target, case.content)
+        .expect("packaging fixture should be staged");
+    let params = params_from_fixture(case.binary, &fixture, &release_version("0.2.1"))
         .expect("packaging params should build");
     let output = package_release_binary(&params).expect("packaging should succeed");
     assert!(output.archive_path.exists(), "archive should exist");
-    assert_eq!(output.archive_name, expected_name);
+    assert_eq!(output.archive_name, case.expected_name);
 
-    let entries = if has_tgz_suffix(expected_name) {
+    let entries = if has_tgz_suffix(std::path::Path::new(case.expected_name)) {
         read_tgz_entry_paths(&output.archive_path).expect("tgz archive should list entries")
     } else {
         read_zip_entry_names(&output.archive_path).expect("zip archive should list entries")
     };
     assert_eq!(entries.len(), 1, "expected 1 entry, got {entries:?}");
     let entry = entries.first().expect("archive should contain one entry");
-    assert_eq!(entry, expected_entry);
+    assert_eq!(entry, case.expected_entry);
 }
 
 #[test]
@@ -136,15 +140,22 @@ fn package_release_binary_returns_io_error_for_unwritable_output() {
 // Cross-validation with binstall metadata
 // ---------------------------------------------------------------------------
 
+/// One target and version for a binstall-template comparison.
+#[derive(Clone, Copy)]
+struct TemplateCase {
+    target: &'static str,
+    version: &'static str,
+}
+
 #[rstest]
-#[case::linux("x86_64-unknown-linux-gnu", "0.2.1")]
-#[case::windows("x86_64-pc-windows-msvc", "0.2.1")]
-#[case::macos_arm("aarch64-apple-darwin", "1.0.0")]
-fn archive_name_matches_binstall_template(#[case] target: &str, #[case] version: &str) {
-    let v = release_version(version);
-    let t = TargetTriple::try_from(target).expect("valid target");
+#[case::linux(TemplateCase { target: "x86_64-unknown-linux-gnu", version: "0.2.1" })]
+#[case::windows(TemplateCase { target: "x86_64-pc-windows-msvc", version: "0.2.1" })]
+#[case::macos_arm(TemplateCase { target: "aarch64-apple-darwin", version: "1.0.0" })]
+fn archive_name_matches_binstall_template(#[case] case: TemplateCase) {
+    let v = release_version(case.version);
+    let t = TargetTriple::try_from(case.target).expect("valid target");
     let name = archive_filename(ReleaseBinary::WhitakerInstaller, &v, &t);
-    let url = binstall_metadata::expand_pkg_url(version, target);
+    let url = binstall_metadata::expand_pkg_url(case.version, case.target);
     assert!(
         url.ends_with(&name),
         "expected binstall URL to end with archive filename\n  URL:  {url}\n  name: {name}"
@@ -157,19 +168,25 @@ fn archive_name_matches_binstall_template(#[case] target: &str, #[case] version:
 /// mismatch (such as a missing `.exe` on Windows, #592) installs nothing. The
 /// root CLI's `bin-dir` is the installer's with its own package name, so both
 /// are checked against the same template.
+/// One target whose binstall `bin-dir` path is checked against its archive.
+#[derive(Clone, Copy)]
+struct TargetCase {
+    target: &'static str,
+}
+
 #[rstest]
-#[case::linux_x86("x86_64-unknown-linux-gnu")]
-#[case::linux_arm("aarch64-unknown-linux-gnu")]
-#[case::macos_x86("x86_64-apple-darwin")]
-#[case::macos_arm("aarch64-apple-darwin")]
-#[case::windows("x86_64-pc-windows-msvc")]
-fn bin_dir_path_exists_in_packaged_archive(#[case] target: &str) {
+#[case::linux_x86(TargetCase { target: "x86_64-unknown-linux-gnu" })]
+#[case::linux_arm(TargetCase { target: "aarch64-unknown-linux-gnu" })]
+#[case::macos_x86(TargetCase { target: "x86_64-apple-darwin" })]
+#[case::macos_arm(TargetCase { target: "aarch64-apple-darwin" })]
+#[case::windows(TargetCase { target: "x86_64-pc-windows-msvc" })]
+fn bin_dir_path_exists_in_packaged_archive(#[case] case: TargetCase) {
     for binary in ReleaseBinary::ALL {
-        let fixture = packaging_fixture(binary, target, b"payload").expect("packaging fixture");
-        let params =
-            params_from_fixture(binary, &fixture, "0.2.1", target).expect("packaging params");
-        let output = package_release_binary(&params).expect("packaging");
+        let fixture =
+            packaging_fixture(binary, case.target, b"payload").expect("packaging fixture");
         let version = release_version("0.2.1");
+        let params = params_from_fixture(binary, &fixture, &version).expect("packaging params");
+        let output = package_release_binary(&params).expect("packaging");
         let release = binary.binstall_release(&version, &params.target);
         let expected = binstall_metadata::expand_bin_dir_for(release);
         let entries = match archive_format(&params.target) {
@@ -196,13 +213,8 @@ fn tgz_archive_preserves_binary_content() {
         content,
     )
     .expect("packaging fixture should be staged");
-    let params = params_from_fixture(
-        ReleaseBinary::Whitaker,
-        &fixture,
-        "0.2.1",
-        "aarch64-unknown-linux-gnu",
-    )
-    .expect("packaging params should build");
+    let params = params_from_fixture(ReleaseBinary::Whitaker, &fixture, &release_version("0.2.1"))
+        .expect("packaging params should build");
 
     let output = package_release_binary(&params).expect("packaging");
     let file = fs::File::open(&output.archive_path).expect("open");

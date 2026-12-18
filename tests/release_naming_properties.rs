@@ -17,7 +17,6 @@
 use std::path::{Path, PathBuf};
 
 use proptest::prelude::*;
-use rstest::rstest;
 use toml::Value;
 use whitaker_installer::{
     artefact::target::TargetTriple,
@@ -78,63 +77,99 @@ struct ManifestFacts {
     windows_pkg_url: String,
 }
 
-/// Read the package name, user binary name, and templates from a manifest.
-fn manifest_facts(binary: ReleaseBinary) -> ManifestFacts {
-    let manifest = binstall_metadata::load_cargo_toml_from(&manifest_for(binary))
-        .expect("the release manifest must parse");
-    let package = manifest
+/// Load the release manifest for `binary`.
+fn load_manifest(binary: ReleaseBinary) -> toml::Table {
+    let Ok(manifest) = binstall_metadata::load_cargo_toml_from(&manifest_for(binary)) else {
+        panic!("the release manifest must parse");
+    };
+    manifest
+}
+
+/// Read the manifest's `[package].name`.
+fn package_name(manifest: &toml::Table) -> String {
+    let Some(name) = manifest
         .get("package")
         .and_then(Value::as_table)
-        .expect("package table");
-    let package_name = package
-        .get("name")
+        .and_then(|package| package.get("name"))
         .and_then(Value::as_str)
-        .expect("package name")
-        .to_owned();
-    // The user-facing binary is the one `[[bin]]` entry without
-    // `required-features`; the installer's helper binaries all carry it.
-    let bin_name = manifest
-        .get("bin")
-        .and_then(Value::as_array)
-        .expect("[[bin]] entries")
+    else {
+        panic!("the release manifest needs a [package].name");
+    };
+    name.to_owned()
+}
+
+/// Read the manifest's user-facing `[[bin]].name`.
+///
+/// The user-facing binary is the one `[[bin]]` entry without
+/// `required-features`; the installer's helper binaries all carry it.
+fn user_bin_name(manifest: &toml::Table) -> String {
+    let Some(bins) = manifest.get("bin").and_then(Value::as_array) else {
+        panic!("the release manifest needs [[bin]] entries");
+    };
+    let Some(name) = bins
         .iter()
         .filter(|entry| entry.get("required-features").is_none())
-        .filter_map(|entry| entry.get("name").and_then(Value::as_str))
-        .next()
-        .expect("one user-facing binary")
-        .to_owned();
-    let table = binstall_metadata::extract_binstall_table(&manifest).expect("binstall table");
-    let override_url = |target: &str| -> Option<String> {
-        table
-            .get("overrides")
-            .and_then(Value::as_table)
-            .and_then(|overrides| overrides.get(target))
-            .and_then(Value::as_table)
-            .and_then(|override_table| override_table.get("pkg-url"))
-            .and_then(Value::as_str)
-            .map(str::to_owned)
+        .find_map(|entry| entry.get("name").and_then(Value::as_str))
+    else {
+        panic!("the release manifest needs one user-facing binary");
+    };
+    name.to_owned()
+}
+
+/// Read the binstall table's `pkg-url` template.
+fn pkg_url_template(table: &toml::Table) -> String {
+    let Some(template) = table.get("pkg-url").and_then(Value::as_str) else {
+        panic!("the binstall table needs a pkg-url");
+    };
+    template.to_owned()
+}
+
+/// Read the binstall table's `bin-dir` template.
+fn bin_dir_template(table: &toml::Table) -> String {
+    let Some(template) = table.get("bin-dir").and_then(Value::as_str) else {
+        panic!("the binstall table needs a bin-dir");
+    };
+    template.to_owned()
+}
+
+/// Read the Windows override's `pkg-url` template.
+fn windows_pkg_url(table: &toml::Table) -> String {
+    let Some(url) = table
+        .get("overrides")
+        .and_then(Value::as_table)
+        .and_then(|overrides| overrides.get(binstall_metadata::WINDOWS_OVERRIDE_TARGET))
+        .and_then(Value::as_table)
+        .and_then(|override_table| override_table.get("pkg-url"))
+        .and_then(Value::as_str)
+    else {
+        panic!("the binstall table needs a Windows pkg-url override");
+    };
+    url.to_owned()
+}
+
+/// Read the package name, user binary name, and templates from a manifest.
+///
+/// This helper is a free function, not a `#[test]`, so Clippy's `expect_used`
+/// and `no_expect_outside_tests` apply to it. A missing or malformed manifest
+/// must fail the test with a clear message, so every read panics with
+/// `let-else` rather than `expect`.
+fn manifest_facts(binary: ReleaseBinary) -> ManifestFacts {
+    let manifest = load_manifest(binary);
+    let Ok(table) = binstall_metadata::extract_binstall_table(&manifest) else {
+        panic!("the release manifest needs a binstall table");
     };
     ManifestFacts {
-        package_name,
-        bin_name,
-        pkg_url: table
-            .get("pkg-url")
-            .and_then(Value::as_str)
-            .expect("pkg-url")
-            .to_owned(),
-        bin_dir: table
-            .get("bin-dir")
-            .and_then(Value::as_str)
-            .expect("bin-dir")
-            .to_owned(),
-        windows_pkg_url: override_url(binstall_metadata::WINDOWS_OVERRIDE_TARGET)
-            .expect("the Windows pkg-url override"),
+        package_name: package_name(&manifest),
+        bin_name: user_bin_name(&manifest),
+        pkg_url: pkg_url_template(&table),
+        bin_dir: bin_dir_template(&table),
+        windows_pkg_url: windows_pkg_url(&table),
     }
 }
 
 /// The `pkg-url` template a manifest uses for `target`.
-fn pkg_url_for<'a>(facts: &'a ManifestFacts, target: &str) -> &'a str {
-    if target == binstall_metadata::WINDOWS_OVERRIDE_TARGET {
+fn pkg_url_for<'a>(facts: &'a ManifestFacts, target: &TargetTriple) -> &'a str {
+    if target.as_str() == binstall_metadata::WINDOWS_OVERRIDE_TARGET {
         &facts.windows_pkg_url
     } else {
         &facts.pkg_url
@@ -149,13 +184,16 @@ fn last_segment(url: &str) -> &str { url.rsplit('/').next().unwrap_or(url) }
 // ---------------------------------------------------------------------------
 
 /// The ten `(binary, target)` pairs the release builds.
+///
+/// A free helper, not a `#[test]`, so an inadmissible supported target panics
+/// explicitly instead of calling `expect`.
 fn pairs() -> impl Iterator<Item = (ReleaseBinary, TargetTriple)> {
     ReleaseBinary::ALL.into_iter().flat_map(|binary| {
         TargetTriple::supported().iter().map(move |target| {
-            (
-                binary,
-                TargetTriple::try_from(*target).expect("a supported target"),
-            )
+            let Ok(triple) = TargetTriple::try_from(*target) else {
+                panic!("TargetTriple::supported() named an inadmissible target: {target}");
+            };
+            (binary, triple)
         })
     })
 }
@@ -189,7 +227,7 @@ fn packager_names_match_both_manifests_for_every_pair() {
             version: version.as_str(),
             target: target.as_str(),
         };
-        let url = render(pkg_url_for(&facts, target.as_str()), values);
+        let url = render(pkg_url_for(&facts, &target), values);
         assert_eq!(
             last_segment(&url),
             archive,
@@ -237,8 +275,8 @@ fn version_class() -> impl Strategy<Value = String> {
         "[0-9A-Za-z.]{1,8}",
         "[0-9A-Za-z.]{1,8}",
     )
-        .prop_map(|(major, minor, patch, pre, meta)| {
-            format!("{major}.{minor}.{patch}-{pre}+{meta}")
+        .prop_map(|(major, minor, patch, pre_label, meta)| {
+            format!("{major}.{minor}.{patch}-{pre_label}+{meta}")
         });
     prop_oneof![plain, pre, build, both]
 }
@@ -257,7 +295,7 @@ proptest! {
                 version: release.as_str(),
                 target: target.as_str(),
             };
-            let url = render(pkg_url_for(&facts, target.as_str()), values);
+            let url = render(pkg_url_for(&facts, &target), values);
             prop_assert_eq!(last_segment(&url), archive_filename(binary, &release, &target));
             prop_assert_eq!(
                 render(&facts.bin_dir, values),
@@ -273,12 +311,15 @@ proptest! {
 
 /// Return the version-free prefix of an archive name, asserting its suffix.
 fn version_free_prefix(binary: ReleaseBinary, target: &TargetTriple) -> String {
-    let version = ReleaseVersion::try_from("0.4.0").expect("valid version");
-    let name = archive_filename(binary, &version, &target);
+    let Ok(version) = ReleaseVersion::try_from("0.4.0") else {
+        panic!("0.4.0 must be an admissible release version");
+    };
+    let name = archive_filename(binary, &version, target);
     let suffix = format!("v0.4.0.{}", if target.is_windows() { "zip" } else { "tgz" });
-    name.strip_suffix(&suffix)
-        .map(str::to_owned)
-        .unwrap_or_else(|| panic!("{name} must end with {suffix}"))
+    let Some(prefix) = name.strip_suffix(&suffix) else {
+        panic!("{name} must end with {suffix}");
+    };
+    prefix.to_owned()
 }
 
 #[test]
@@ -358,21 +399,20 @@ fn a_target_starting_with_installer_does_not_collide() {
     );
 }
 
-#[rstest]
-#[case("0.0.0")]
-#[case("0.4.0")]
-#[case("10.20.30-rc.1+build.5")]
-fn fixed_versions_render_expected_names(#[case] version: &str) {
-    let release = ReleaseVersion::try_from(version).expect("valid version");
+#[test]
+fn fixed_versions_render_expected_names() {
     let linux = TargetTriple::try_from("x86_64-unknown-linux-gnu").expect("valid");
     let windows =
         TargetTriple::try_from(binstall_metadata::WINDOWS_OVERRIDE_TARGET).expect("valid");
-    assert_eq!(
-        archive_filename(ReleaseBinary::Whitaker, &release, &linux),
-        format!("whitaker-x86_64-unknown-linux-gnu-v{version}.tgz")
-    );
-    assert_eq!(
-        archive_filename(ReleaseBinary::Whitaker, &release, &windows),
-        format!("whitaker-x86_64-pc-windows-msvc-v{version}.zip")
-    );
+    for version in ["0.0.0", "0.4.0", "10.20.30-rc.1+build.5"] {
+        let release = ReleaseVersion::try_from(version).expect("valid version");
+        assert_eq!(
+            archive_filename(ReleaseBinary::Whitaker, &release, &linux),
+            format!("whitaker-x86_64-unknown-linux-gnu-v{version}.tgz")
+        );
+        assert_eq!(
+            archive_filename(ReleaseBinary::Whitaker, &release, &windows),
+            format!("whitaker-x86_64-pc-windows-msvc-v{version}.zip")
+        );
+    }
 }

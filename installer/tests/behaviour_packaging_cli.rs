@@ -238,41 +238,45 @@ fn package_lints_release_dir_ships_only_libraries_the_pinned_installer_prunes() 
     );
 }
 
+/// One packager invocation's inputs and the archive name it must produce.
+#[derive(Clone, Copy)]
+struct PackagingCase {
+    package: &'static str,
+    binary_name: &'static str,
+    version: &'static str,
+    target: &'static str,
+    expected_archive: &'static str,
+}
+
 #[rstest]
-#[case::installer(
-    "whitaker-installer",
-    "whitaker-installer",
-    "0.2.9",
-    "x86_64-unknown-linux-gnu",
-    "whitaker-installer-x86_64-unknown-linux-gnu-v0.2.9.tgz"
-)]
-#[case::root_cli(
-    "whitaker",
-    "whitaker.exe",
-    "0.4.0",
-    "x86_64-pc-windows-msvc",
-    "whitaker-x86_64-pc-windows-msvc-v0.4.0.zip"
-)]
-fn package_installer_binary_creates_the_named_release_archive(
-    #[case] package: &str,
-    #[case] binary_name: &str,
-    #[case] version: &str,
-    #[case] target: &str,
-    #[case] expected_archive: &str,
-) {
+#[case::installer(PackagingCase {
+    package: "whitaker-installer",
+    binary_name: "whitaker-installer",
+    version: "0.2.9",
+    target: "x86_64-unknown-linux-gnu",
+    expected_archive: "whitaker-installer-x86_64-unknown-linux-gnu-v0.2.9.tgz",
+})]
+#[case::root_cli(PackagingCase {
+    package: "whitaker",
+    binary_name: "whitaker.exe",
+    version: "0.4.0",
+    target: "x86_64-pc-windows-msvc",
+    expected_archive: "whitaker-x86_64-pc-windows-msvc-v0.4.0.zip",
+})]
+fn package_installer_binary_creates_the_named_release_archive(#[case] case: PackagingCase) {
     let temp_dir = tempdir().expect("temporary directory");
-    let binary = temp_dir.path().join(binary_name);
+    let binary = temp_dir.path().join(case.binary_name);
     let output_dir = temp_dir.path().join("dist");
     fs::write(&binary, b"fixture executable").expect("write fixture binary");
 
     let output = Command::new(env!("CARGO_BIN_EXE_whitaker-package-installer"))
         .args([
             "--package",
-            package,
+            case.package,
             "--crate-version",
-            version,
+            case.version,
             "--target",
-            target,
+            case.target,
             "--binary-path",
         ])
         .arg(&binary)
@@ -283,8 +287,10 @@ fn package_installer_binary_creates_the_named_release_archive(
 
     assert_success(&output, "whitaker-package-installer");
     assert!(
-        output_dir.join(expected_archive).is_file(),
-        "the {package} archive must be named exactly {expected_archive}"
+        output_dir.join(case.expected_archive).is_file(),
+        "the {} archive must be named exactly {}",
+        case.package,
+        case.expected_archive
     );
 }
 
