@@ -149,17 +149,25 @@ re-pin therefore selects a new slot.
   fails, so a warm run can still read the snapshot. Full verification takes
   seconds on the real snapshot, so warm runs do not pay it up front. Instead
   `run` compares the driver file's identity before and after the child, since
-  Dylint persists a rebuild by renaming a new file into place. When a warm run
-  rebuilt the driver, `run` verifies the snapshot before reporting success. A
-  snapshot that fails fails the run and clears the ready marker, and the next
-  cold run removes that driver before rebuilding.
-- The ready marker records the identity of the driver whose snapshot was
-  verified, and a run shares the driver only while that identity still matches.
-  A run that starts while another is still verifying its rebuild therefore sees
+  Dylint persists a rebuild by renaming a new file into place, even when the
+  new file holds the same bytes. When a warm run rebuilt the driver, `run`
+  verifies the snapshot before reporting success. A snapshot that fails fails
+  the run and clears the ready marker, and the next cold run removes that
+  driver before rebuilding.
+- The ready marker records the length and SHA-256 of the driver whose snapshot
+  was verified, and a run shares the driver only while its bytes still match. A
+  run that starts while another is still verifying its rebuild therefore sees
   an unverified driver and takes the cold path, whose exclusive lock waits for
   that run, rather than using it. A successful warm-rebuild verification
-  records the new identity. A marker from an earlier release records none, so
-  the first run after an upgrade is cold.
+  records the new content. A marker from an earlier release records no content,
+  so the first run after an upgrade is cold.
+- The marker records content, not the file's identity, because a cache restore
+  or a copied bootstrap directory recreates the file with a new inode and
+  creation time. A marker that named the file called every restored, verified
+  driver cold, and every consumer rebuilt it on every run (32 to 157 s). The
+  file identity remains the signal that the child of one run persisted a new
+  driver, which holds for the life of that run and needs no persistence.
+  Reading the driver to hash it costs a fraction of a second on a warm run.
 
 ### Installed layout and dispatch
 
