@@ -389,6 +389,12 @@ breaching them.
   `verify-binstall*`, `Kani and Verus`, `coverage-check`, and the CodeScene
   check are green; `linux-full`'s `Lint` found one further Clippy issue,
   `unnecessary_wraps` on `params_from_fixture`, now repaired.
+- [x] (2026-12-18) Hosted `linux-full` on `0b8500df0` passed `Lint`;
+  `test-workflow-contracts` then failed collecting `release_assets_test.py`
+  because `release_assets.py`'s `@dataclass(frozen=True)` looks its module up in
+  `sys.modules` while `_load_release_assets` had not registered it. The loader
+  now registers the module before `exec_module`, matching the
+  `nextest_split_benchmark` test loader.
 - [ ] Hosted CI green and merge (owned by `pr-babysitting`).
 - [x] (2026-12-16) `EP-M4` documentation, migration guide, ADR note, and
   roadmap closure written; follow-up issues #745–#748 opened and linked from

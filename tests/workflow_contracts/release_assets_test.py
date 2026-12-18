@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import io
+import sys
 import tarfile
 import types
 import typing as typ
@@ -33,6 +34,9 @@ def _load_release_assets() -> types.ModuleType:
     spec = importlib.util.spec_from_file_location("release_assets", SCRIPT)
     assert spec is not None and spec.loader is not None, "cannot load release_assets"
     module = importlib.util.module_from_spec(spec)
+    # A dataclass looks its own module up by name while decorating, so the
+    # module must be registered before it executes.
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
