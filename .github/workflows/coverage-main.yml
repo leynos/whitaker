@@ -207,13 +207,13 @@ jobs:
           echo "${HOME}/.cache/whitaker-dylint-tools/bin" >> "$GITHUB_PATH"
 
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@18b1216eba7f8039b0f8d131d5473787f0edce68  # v2.85.3
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457  # v2.90.19
         with:
           tool: nextest@0.9.114
           fallback: none
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@18b1216eba7f8039b0f8d131d5473787f0edce68  # v2.85.3
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457  # v2.90.19
         with:
           tool: cargo-llvm-cov@0.6.24
           fallback: none
@@ -435,13 +435,13 @@ jobs:
         run: make dylint-tools
 
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@18b1216eba7f8039b0f8d131d5473787f0edce68  # v2.85.3
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457  # v2.90.19
         with:
           tool: nextest@0.9.114
           fallback: none
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@18b1216eba7f8039b0f8d131d5473787f0edce68  # v2.85.3
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457  # v2.90.19
         with:
           tool: cargo-llvm-cov@0.6.24
           fallback: none

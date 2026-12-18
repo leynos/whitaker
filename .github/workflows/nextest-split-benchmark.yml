@@ -118,7 +118,7 @@ jobs:
           make --no-print-directory dylint-env >> "$GITHUB_ENV"
 
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@18b1216eba7f8039b0f8d131d5473787f0edce68  # v2.85.3
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457  # v2.90.19
         with:
           tool: nextest@0.9.114
           fallback: none
