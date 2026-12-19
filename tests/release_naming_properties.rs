@@ -179,41 +179,63 @@ proptest! {
     }
 }
 
+/// Return the archive extension and executable suffix for `target`.
+fn archive_extension_and_suffix(target: &TargetTriple) -> (&'static str, &'static str) {
+    if target.is_windows() {
+        ("zip", ".exe")
+    } else {
+        ("tgz", "")
+    }
+}
+
+/// Assert the fixed-version names for one `(binary, target)` pair.
+fn assert_fixed_pair_names(
+    version: &str,
+    release: &ReleaseVersion,
+    binary: ReleaseBinary,
+    target: &TargetTriple,
+) {
+    let facts = manifest_facts(binary);
+    let (extension, suffix) = archive_extension_and_suffix(target);
+    let expected_archive = format!("{}-{}-v{version}.{extension}", facts.package_name, target);
+    assert_eq!(
+        archive_filename(binary, release, target),
+        expected_archive,
+        "fixed row {version}: archive filename for {binary:?} {target:?}"
+    );
+    let expected_member = format!(
+        "{}-{}-v{version}/{}{suffix}",
+        facts.package_name, target, facts.bin_name
+    );
+    assert_eq!(
+        format!(
+            "{}/{}",
+            inner_dir_name(binary, release, target),
+            binary_filename(binary, target)
+        ),
+        expected_member,
+        "fixed row {version}: member path for {binary:?} {target:?}"
+    );
+}
+
+/// Assert the fixed literal rows render names for every pair.
+fn assert_fixed_version_names(version: &str, release: &ReleaseVersion) {
+    let result = check_names_for_version(version);
+    assert!(
+        result.is_ok(),
+        "fixed version {version}: {}",
+        result.err().unwrap_or_default()
+    );
+    for (binary, target) in pairs() {
+        assert_fixed_pair_names(version, release, binary, &target);
+    }
+}
+
 #[test]
 fn fixed_versions_render_expected_names() {
     for version in ["0.0.0", "0.4.0", "10.20.30-rc.1+build.5"] {
-        let result = check_names_for_version(version);
-        assert!(
-            result.is_ok(),
-            "fixed version {version}: {}",
-            result.err().unwrap_or_default()
-        );
         let release = ReleaseVersion::try_from(version).expect("fixed version is admissible");
-        for (binary, target) in pairs() {
-            let facts = manifest_facts(binary);
-            let extension = if target.is_windows() { "zip" } else { "tgz" };
-            let expected_archive =
-                format!("{}-{}-v{version}.{extension}", facts.package_name, target);
-            assert_eq!(
-                archive_filename(binary, &release, &target),
-                expected_archive,
-                "fixed row {version}: archive filename for {binary:?} {target:?}"
-            );
-            let suffix = if target.is_windows() { ".exe" } else { "" };
-            let expected_member = format!(
-                "{}-{}-v{version}/{}{suffix}",
-                facts.package_name, target, facts.bin_name
-            );
-            assert_eq!(
-                format!(
-                    "{}/{}",
-                    inner_dir_name(binary, &release, &target),
-                    binary_filename(binary, &target)
-                ),
-                expected_member,
-                "fixed row {version}: member path for {binary:?} {target:?}"
-            );
-        }
+        assert_fixed_version_names(version, &release);
     }
 }
 

@@ -249,7 +249,7 @@ and two dev-dependency lines. Documentation covers nine files at about 350
 lines.
 
 Budget escalation (2026-12-18, review round 02): the measured rename-aware diff
-against `335b0a8a4` (excluding this ExecPlan) is 76 files and 5,876 net code
+against `335b0a8a4` (excluding this ExecPlan) is 76 files and 5,903 net code
 lines, above the 40-file and 2,200-line limits. The review added verification
 scope and required splitting four over-400 files into sibling modules; the
 escalation is recorded in `Artefacts and notes`. Configuration (+4) and
@@ -436,6 +436,12 @@ breaching them.
   `behaviour_release_packaging_cli`, and `behaviour_packaging_cli`; local
   `cs check` reports 10.00 on every changed/new code file; hosted CI is pending
   at this checkpoint.
+- [x] (2026-12-19) Hosted `linux-full` on `1e6f6cad7` failed `lint-whitaker`:
+  `bumpy_road_function` flagged `fixed_versions_render_expected_names`. The
+  fixed-version assertions were split into small helpers; focused Whitaker
+  (`-p whitaker --test release_naming_properties --all-features`), focused
+  Clippy (`--all-features -- -D warnings`), and the `release_naming_properties`
+  tests (10/10) pass on the repair.
 - [ ] Hosted CI green and merge (owned by `pr-babysitting`).
 - [x] (2026-12-16) `EP-M4` documentation, migration guide, ADR note, and
   roadmap closure written; follow-up issues #745–#748 opened and linked from
@@ -558,7 +564,7 @@ breaching them.
   (364) and `release_asset_versions.py` (232); `verify_binstall_local.py` (235)
   with `verify_binstall_runner.py` (307) alongside the existing
   `verify_binstall_artefacts.py` and `verify_binstall_server.py`;
-  `tests/release_naming_properties.rs` (262) with
+  `tests/release_naming_properties.rs` (284) with
   `tests/release_naming_support/mod.rs` (249);
   `tests/workflow_contracts/release_assets_test.py` (297) with
   `release_archive_members_test.py` (150) and `release_asset_versions_test.py`
@@ -2260,7 +2266,7 @@ Assessment-ID `3-5-3-20261218-02`, base
    failure uploads nothing and a re-run completes a partial publication from an
    earlier upload failure; `scripts/publish_crates.py`'s docstring matches.
 8. Budget escalation: rename-aware diff against `335b0a8a4` now has 76
-   non-ExecPlan files, 5,876 net code lines, 4 configuration lines, 291
+   non-ExecPlan files, 5,903 net code lines, 4 configuration lines, 291
    documentation lines, and 41 snapshot/Dylint-configuration lines (the
    assessment measured 65 files and 5,104 net code lines before the split
    repairs at head `b5a46d838`; the code total rose because new sibling modules
