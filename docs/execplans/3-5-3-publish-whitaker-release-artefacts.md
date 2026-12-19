@@ -478,6 +478,19 @@ breaching them.
   `actionlint` pass; the real all-target negative control passes with the
   complete-path check; local `cs check` reports 10.00 on every changed Python
   file.
+- [x] (2026-12-19) Hosted CI on `0086f3916` is green: `linux-full` 17m17s,
+  `windows-compat` 1h9m27s, `coverage-check` 41m12s, `Kani and Verus`,
+  `Verify binstall` (`verify-binstall-local` plus the four manifest jobs),
+  CodeScene, and Gecko all succeed; `mergeStateStatus` is CLEAN.
+- [x] (2026-12-19) Assessment `3-5-3-20261219-05` findings repaired:
+  `verify_binstall_local_test.py` is split into it and
+  `verify_binstall_runner_test.py` (263 and 178 lines); the EP-M3 focused
+  commands and acceptance text now distinguish host-only dry-run verification
+  from the all-target, two-version CI check. Local validation: focused workflow
+  contracts 47 passed; full `make test-workflow-contracts` 1,223 passed;
+  `make fmt`, `make check-fmt`, `make lint-python`, `make markdownlint`,
+  `make interrogate` (100%), and `actionlint` pass; local `cs check` reports
+  10.00 on both split test files.
 - [ ] Hosted CI green and merge (owned by `pr-babysitting`).
 - [x] (2026-12-16) `EP-M4` documentation, migration guide, ADR note, and
   roadmap closure written; follow-up issues #745–#748 opened and linked from
@@ -607,6 +620,15 @@ breaching them.
   (189); and the process-level packager cases in
   `installer/tests/behaviour_release_packaging_cli.rs` (287). No changed code
   file now exceeds 400 lines (measured 2026-12-19).
+- Observation: assessment `3-5-3-20261219-05` found
+  `tests/workflow_contracts/verify_binstall_local_test.py` at 402 lines after
+  the assessment-04 additions. It is split into `verify_binstall_local_test.py`
+  (263) and `verify_binstall_runner_test.py` (178), restoring the
+  under-400-line invariant. The same assessment found the EP-M3 focused
+  commands passed no `--target` to the verifier after a host-only dry run, and
+  the acceptance text attributed both versions to that dry run; both now
+  distinguish the host-only dry run from the CI all-target, two-version
+  packaging.
 - Observation: the first compile of the focused test set surfaced four Rust
   errors the reviewer's eye missed: two missing `ReleaseBinary` arguments and
   one dropped-temporary borrow in `release_packaging_tests.rs`, and a missing
@@ -901,6 +923,13 @@ breaching them.
   versions so a pre-release workspace version is checked once; and the build
   leg independently requires a `v`-prefixed tag before building. Date/Author:
   2026-12-19, implementation agent from assessment `3-5-3-20261219-04`.
+- D-17. Decision: assessment `3-5-3-20261219-05` reconciliation (2026-12-19).
+  `verify_binstall_local_test.py` is split into it and
+  `verify_binstall_runner_test.py` so both stay under 400 lines; the EP-M3
+  focused commands pass `--target "$host_target"` and the acceptance text
+  distinguishes the host-only dry-run check from the all-target, two-version
+  `verify-binstall-local` CI job. Date/Author: 2026-12-19, implementation agent
+  from assessment `3-5-3-20261219-05`.
 
 ## Outcomes & retrospective
 
@@ -1613,7 +1642,8 @@ workspace version that all three crates inherit.
   carrying `+` before an archive can be published or installed.
 - Pure parts (manifest synthesis, origin rewrite, request-log assertions,
   one-case command and assertion helpers) are tested in
-  `tests/workflow_contracts/verify_binstall_local_test.py`. Manifest-version
+  `tests/workflow_contracts/verify_binstall_local_test.py` and
+  `tests/workflow_contracts/verify_binstall_runner_test.py`. Manifest-version
   tests use controlled fixtures or compare with an independently parsed
   workspace version, so a future version bump needs no test edit.
 - Non-vacuity: `--negative-control` corrupts `bin-dir` in the synthesized
@@ -2024,18 +2054,25 @@ Focused commands:
 ```sh
 set -o pipefail
 make test-workflow-contracts 2>&1 | tee /tmp/test-workflow-contracts-whitaker-3-5-3-publish-whitaker-release-artefacts.out
+host_target=$(rustc -vV | awk '/^host: / {print $2}')
 make release-installer-dry-run RELEASE_DIST_DIR=/tmp/whitaker-3-5-3-dist
 scripts/verify_binstall_local.py --dist /tmp/whitaker-3-5-3-dist \
-  --root-manifest Cargo.toml --installer-manifest installer/Cargo.toml
+  --root-manifest Cargo.toml --installer-manifest installer/Cargo.toml \
+  --target "$host_target"
 scripts/verify_binstall_local.py --dist /tmp/whitaker-3-5-3-dist \
-  --root-manifest Cargo.toml --installer-manifest installer/Cargo.toml --negative-control
+  --root-manifest Cargo.toml --installer-manifest installer/Cargo.toml \
+  --target "$host_target" --negative-control
 ```
 
-Expected: the positive run reports only expected request paths (two GETs per
-asset with binstall 1.16.6) and matching hashes, for every package and target,
-at both the release version and the pre-release version, and exits 0. The
-negative control reports a successful GET followed by binstall's non-zero exit,
-and itself exits 0.
+Expected: the dry run packages the host target at the workspace version, and
+these host-only checks verify that output. The positive run reports only
+expected request paths (two GETs per asset with binstall 1.16.6) and matching
+hashes for both packages on the host target, and exits 0. The negative control
+reports a successful GET followed by binstall's non-zero exit, and itself exits
+0. The `verify-binstall-local` CI job is the all-target, two-version check: it
+packages host-built bytes for both packages under all five targets at the
+workspace version and the hyphen-only pre-release `0.4.0-rc.1`, deduplicating
+when they match, and invokes the verifier over all five targets.
 
 ### `EP-M4` documentation and delivery closure
 
@@ -2240,21 +2277,23 @@ The work is accepted when all of the following hold:
   sidecars. `release_assets.py` reports the set complete, and the built
   `whitaker --version` prints `whitaker <workspace version>`.
 - `make package-root-cli` verifies all three crates.
-- `scripts/verify_binstall_local.py` installs both packages from the dry
-  run's output with the pinned `cargo-binstall`, at the release version and at
-  the hyphen-only pre-release version `0.4.0-rc.1`, for all five targets. Its
-  log shows only expected request paths, with matching hashes, and its negative
-  control fails for the layout reason after the selected archive's 200. The
-  release boundary rejects `+` versions before publication; build-metadata
-  rendering remains covered by the naming property.
+- On the host target, `scripts/verify_binstall_local.py` installs both packages
+  from the dry run's output with the pinned `cargo-binstall` at the workspace
+  version; its log shows only expected request paths, with matching hashes, and
+  its negative control fails for the layout reason after the selected archive's
+  200. Independently, the `verify-binstall-local` CI job packages both packages
+  for all five targets at the workspace version and the hyphen-only pre-release
+  `0.4.0-rc.1` (once each when they match) and verifies all five targets with
+  the same script. The release boundary rejects `+` versions before
+  publication; build-metadata rendering remains covered by the naming property.
 - These new and changed tests pass, and each failed for the intended reason
   before its implementation:
   - `release_naming_properties`, `release_version_tests`, and the
     `release_binary` tests;
   - the new `installer_release.feature` scenarios and the packager CLI cases;
   - `release_cli_artefacts_contract_test.py`, `release_assets_test.py`,
-    `publish_crates_test.py`, `verify_binstall_local_test.py`, and
-    `root_package_contract_test.py`.
+    `publish_crates_test.py`, `verify_binstall_local_test.py`,
+    `verify_binstall_runner_test.py`, and `root_package_contract_test.py`.
 - Every pre-existing installer packaging, binstall, and release test passes,
   with unchanged expectations.
 - `make check-fmt`, `make lint`, `make test`, `make test-doc`,
@@ -2347,7 +2386,8 @@ Assessment-ID `3-5-3-20261218-02`, base
    exceeds the plan's 40-file and 2,200-line limits. The growth is
    review-driven verification scope and the mandated 400-line splits, not
    production code; the escalation is recorded here as required by Tolerances.
-   Every changed code file is now under 400 lines (measured 2026-12-19).
+   Every changed code file is now under 400 lines (measured 2026-12-19 after
+   the assessment-05 test split).
 9. CI-duration comparison. Three most recent green `main` runs at the time of
    measurement: `50234076100` (windows-compat 73m07s, linux-full 18m34s),
    `49973378107` (linux-full 17m44s, windows-compat 1h55m56s), and
@@ -2561,9 +2601,10 @@ publication at `:520-527`. `ci.yml` now calls `make package-root-cli` at line
   the workspace and cannot derive it.
 - `INV-NAME`/`INV-NAMESPACE` tests are `tests/release_naming_properties.rs`;
   the workflow contract tests are `release_cli_artefacts_contract_test.py`,
-  `release_assets_test.py`, `publish_crates_test.py`, and
-  `verify_binstall_local_test.py`. `root_package_contract_test.py` moved to the
-  verified three-crate `package-root-cli` (D-11).
+  `release_assets_test.py`, `publish_crates_test.py`,
+  `verify_binstall_local_test.py`, and `verify_binstall_runner_test.py`.
+  `root_package_contract_test.py` moved to the verified three-crate
+  `package-root-cli` (D-11).
 
 ## Interfaces and dependencies
 
