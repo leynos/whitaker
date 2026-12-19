@@ -250,17 +250,45 @@ def test_verify_binstall_lexicon_defines_the_cli_job_with_a_floor_gate() -> None
 
 
 def test_verify_binstall_lexicon_defines_the_local_job() -> None:
-    """The local job runs the real binstall against locally served archives."""
+    """The local job resolves every target without narrowing the check."""
     job = _job("verify-binstall-local", "verify-binstall.yml")
     scripts = _all_runs(job)
     assert "scripts/verify_binstall_local.py" in scripts
     assert "--negative-control" in scripts, (
         "the local job must run the negative control"
     )
-    # The runner packages only the host target, so the check must be scoped to
-    # it; without --target it would demand all five targets' archives.
-    assert "--target" in scripts, "the local job must scope the check to the host"
+    verify_scripts = [
+        str(step.get("run", ""))
+        for step in _steps(job)
+        if "scripts/verify_binstall_local.py" in str(step.get("run", ""))
+    ]
+    assert verify_scripts, "the local job must invoke the verifier"
+    for script in verify_scripts:
+        tokens = script.split()
+        assert "--target" not in tokens, (
+            "the local job must let the check default to every supported target"
+        )
+    assert 'for target in "${targets[@]}"; do' in scripts, (
+        "the local job must package each target's archives"
+    )
+    for target in TARGETS:
+        assert target in scripts, f"the local job must package the {target} archives"
     assert job.get("timeout-minutes") == 30, "the local job must be time bounded"
+
+
+def test_verify_binstall_dispatch_selects_cli_or_installer() -> None:
+    """Manual dispatch exposes the same executable selector as reusable calls."""
+    workflow = load_workflow("verify-binstall.yml")
+    triggers = workflow.get("on") or workflow.get(True) or {}
+    for trigger in ("workflow_call", "workflow_dispatch"):
+        inputs = (triggers.get(trigger) or {}).get("inputs") or {}
+        verify = inputs.get("verify") or {}
+        assert verify.get("default") == "installer", (
+            f"{trigger} must default verify to installer"
+        )
+        assert verify.get("type") == "string", (
+            f"{trigger} verify input must be a string"
+        )
 
 
 def test_the_pull_request_trigger_covers_the_local_check_inputs() -> None:
@@ -276,7 +304,10 @@ def test_the_pull_request_trigger_covers_the_local_check_inputs() -> None:
         "installer/src/binstall_metadata.rs",
         "scripts/verify_binstall_artefacts.py",
         "scripts/verify_binstall_local.py",
+        "scripts/verify_binstall_runner.py",
         "scripts/verify_binstall_server.py",
+        "scripts/release_asset_layout.py",
+        "scripts/release_asset_versions.py",
     ):
         assert expected in joined, f"the local check must run for {expected}"
 

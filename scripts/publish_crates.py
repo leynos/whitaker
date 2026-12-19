@@ -11,8 +11,9 @@ or a registry hiccup) would otherwise need hand-repair. This script asks the
 registry which of the named versions already exist, then publishes only the
 missing ones in one ``cargo publish`` invocation. That command packages and
 verifies every named crate against a local staging registry before uploading
-any, so the set arrives atomically or not at all, and a re-run completes a
-partial publication instead of failing on the crates already present.
+any, so a verification failure uploads nothing; a re-run completes a partial
+publication from an earlier upload failure instead of failing on the crates
+already present.
 
 The script uses the standard library only, because it runs on a release runner
 before any Python package is installed. It never sends a credential to the

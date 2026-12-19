@@ -15,13 +15,15 @@ then asserts every request path the server logged, that at least one returned
 200, and that the installed binary is byte-identical to the packaged member.
 
 The check runs once per target named with ``--target``, defaulting to all five.
-A pull-request job packages only the host target, so it passes ``--target`` for
-that triple; the Windows ``.zip`` override and ``.exe`` member are covered by
-the naming property test and by the three-OS ``verify-binstall-cli`` job after
-release. Passing ``--version`` more than once runs the same check for each
-version, so a pre-release version such as ``0.4.0-rc.1`` proves that a ``-``
-pre-release survives binstall's rendering. Build metadata (``+build``) is not
-part of a version's precedence and binstall strips it, so it is not tested.
+The pull-request job packages host-built bytes under every supported target
+triple and runs the default, so the real binstall resolves every archive name,
+extension, and member path, including the Windows ``.zip`` override and
+``.exe`` member; it does not execute the cross-target binaries. Passing
+``--version`` more than once runs the same check for each version, so a
+pre-release version such as ``0.4.0-rc.1`` proves that a ``-`` pre-release
+survives binstall's rendering. Build metadata (``+build``) is not part of a
+version's precedence and binstall strips it, so this check does not exercise
+it; the naming property covers that rendering instead.
 
 The script uses the standard library only, except that ``openssl`` (present on
 every CI runner) makes the throwaway certificate. It binds only ``127.0.0.1``
@@ -45,309 +47,25 @@ from __future__ import annotations
 
 import argparse
 import shutil
-import subprocess  # noqa: S404 - cargo binstall is the tool under test.
 import sys
-import tarfile
 import tempfile
 import tomllib
 import typing as typ
-import zipfile
 from dataclasses import dataclass
-from hashlib import sha256
 from pathlib import Path
 
 from verify_binstall_artefacts import (
     PACKAGES,
     TARGETS,
-    WINDOWS_TARGET,
     VerificationError,
-    archive_name,
-    corrupt_bin_dir,
-    member_name,
     publish_dist,
-    read_binstall_table,
-    rewrite_origin,
-    synthesize_manifest,
     verify_dist,
 )
-from verify_binstall_server import LocalServer, RequestLog, make_certificate
+from verify_binstall_runner import CaseTargets, RunContext, run_case
+from verify_binstall_server import LocalServer, make_certificate
 
 if typ.TYPE_CHECKING:  # pragma: no cover - typing only
     from collections.abc import Sequence
-
-#: binstall's exit code when every strategy it may use is disabled and none
-#: applies; the negative control requires a non-zero outcome.
-DISABLED_STRATEGY_EXIT: typ.Final[int] = 94
-
-#: The hash buffer size; large enough to keep syscalls low without loading an
-#: archive into memory.
-READ_BUFFER_SIZE: typ.Final[int] = 64 * 1024
-
-
-@dataclass(frozen=True)
-class InstallCase:
-    """One package, version, and target to install, and where its files live."""
-
-    package: str
-    version: str
-    target: str
-    manifest: Path
-    root: Path
-    cert: Path
-
-
-def binstall_command(case: InstallCase, binstall: Sequence[str]) -> list[str]:
-    """Return the ``cargo binstall`` argument vector for one case.
-
-    Parameters
-    ----------
-    case
-        The package, version, target, and paths to install.
-    binstall
-        The command prefix that runs binstall.
-
-    Returns
-    -------
-    list[str]
-        The full argument vector, with compile and quick-install disabled.
-    """
-    return [
-        *binstall,
-        "--no-confirm",
-        "--no-track",
-        "--disable-strategies",
-        "compile,quick-install",
-        "--root-certificates",
-        str(case.cert),
-        "--manifest-path",
-        str(case.manifest),
-        "--root",
-        str(case.root),
-        "--install-path",
-        str(case.root / "bin"),
-        "--targets",
-        case.target,
-        f"{case.package}@{case.version}",
-    ]
-
-
-def installed_binary(root: Path, package: str, target: str) -> Path:
-    """Return the path binstall installs the binary to."""
-    suffix = ".exe" if target == WINDOWS_TARGET else ""
-    return root / "bin" / f"{package}{suffix}"
-
-
-def file_digest(path: Path) -> str:
-    """Return the SHA-256 digest of a file."""
-    hasher = sha256()
-    with path.open("rb") as handle:
-        while chunk := handle.read(READ_BUFFER_SIZE):
-            hasher.update(chunk)
-    return hasher.hexdigest()
-
-
-def extract_member(archive: Path, member: str, destination: Path) -> Path:
-    """Extract one member of an archive to ``destination``.
-
-    Parameters
-    ----------
-    archive
-        A ``.tgz`` or ``.zip`` archive.
-    member
-        The member path to extract.
-    destination
-        Where to write the extracted member.
-
-    Returns
-    -------
-    Path
-        ``destination``.
-
-    Raises
-    ------
-    VerificationError
-        If the member is absent.
-    """
-    if archive.suffix == ".zip":
-        with zipfile.ZipFile(archive) as handle, handle.open(member) as source:
-            destination.write_bytes(source.read())
-        return destination
-    with tarfile.open(archive, "r:gz") as handle:
-        extracted = handle.extractfile(member)
-        if extracted is None:
-            raise VerificationError(f"{archive.name} has no member {member!r}")
-        with extracted:
-            destination.write_bytes(extracted.read())
-    return destination
-
-
-def assert_requests(log: RequestLog, version: str, targets: Sequence[str]) -> None:
-    """Assert every request was for an expected archive and one succeeded.
-
-    Parameters
-    ----------
-    log
-        The server's request log.
-    version
-        The version served.
-    targets
-        The targets the check resolves.
-
-    Raises
-    ------
-    VerificationError
-        If a request path is unexpected or none returned 200.
-    """
-    allowed = {
-        f"/v{version}/{archive_name(package, target, version)}"
-        for package in PACKAGES
-        for target in targets
-    }
-    unexpected = sorted({path for path in log.paths() if path not in allowed})
-    if unexpected:
-        raise VerificationError(f"unexpected request paths: {unexpected}")
-    if not log.succeeded():
-        raise VerificationError("no request returned 200")
-
-
-@dataclass(frozen=True)
-class RunContext:
-    """The shared state every case in one run uses."""
-
-    dist: Path
-    work: Path
-    cert: Path
-    binstall: Sequence[str]
-    negative_control: bool
-
-
-@dataclass(frozen=True)
-class CaseTargets:
-    """The package, version, target, and real manifest one case installs from."""
-
-    package: str
-    version: str
-    target: str
-    source_manifest: Path
-
-
-def run_case(context: RunContext, server: LocalServer, selected: CaseTargets) -> None:
-    """Run one binstall case against the running local server.
-
-    Parameters
-    ----------
-    context
-        The archives, scratch directory, certificate, and run options.
-    server
-        The running local server.
-    selected
-        The package, version, target, and manifest to install from.
-    """
-    table = rewrite_origin(read_binstall_table(selected.source_manifest), server.port)
-    if context.negative_control:
-        table = corrupt_bin_dir(table)
-    case = InstallCase(
-        package=selected.package,
-        version=selected.version,
-        target=selected.target,
-        # Each version needs its own manifest and install root: binstall
-        # refuses to overwrite an existing binary (os error 17), so two
-        # versions sharing one root would collide.
-        manifest=context.work
-        / f"{selected.package}-{selected.target}-{selected.version}.Cargo.toml",
-        root=context.work
-        / f"root-{selected.package}-{selected.target}-{selected.version}",
-        cert=context.cert,
-    )
-    synthesize_manifest(
-        selected.source_manifest, selected.version, table, case.manifest
-    )
-
-    before = len(server.log.entries)
-    completed = subprocess.run(  # noqa: S603 - a fixed argument vector.
-        binstall_command(case, context.binstall),
-        check=False,
-        capture_output=True,
-    )
-    case_log = RequestLog(entries=server.log.entries[before:])
-
-    if context.negative_control:
-        _check_negative_control(case_log, completed)
-    else:
-        _check_positive_case(context, selected, case, case_log, completed)
-
-
-def _check_negative_control(
-    case_log: RequestLog, completed: subprocess.CompletedProcess[bytes]
-) -> None:
-    """Require a fetched archive and a non-zero exit from the negative control.
-
-    Parameters
-    ----------
-    case_log
-        The requests this case made.
-    completed
-        The finished ``cargo binstall`` process.
-
-    Raises
-    ------
-    VerificationError
-        If nothing was fetched or the install unexpectedly succeeded.
-    """
-    if not case_log.succeeded():
-        raise VerificationError("the negative control fetched nothing")
-    if completed.returncode == 0:
-        raise VerificationError("the negative control installed successfully")
-
-
-def _check_positive_case(
-    context: RunContext,
-    selected: CaseTargets,
-    case: InstallCase,
-    case_log: RequestLog,
-    completed: subprocess.CompletedProcess[bytes],
-) -> None:
-    """Require a successful install whose bytes match the packaged member.
-
-    Parameters
-    ----------
-    context
-        The archives, scratch directory, certificate, and run options.
-    selected
-        The package, version, target, and manifest the case installed from.
-    case
-        The rendered install case, holding the install root.
-    case_log
-        The requests this case made.
-    completed
-        The finished ``cargo binstall`` process.
-
-    Raises
-    ------
-    VerificationError
-        If the install failed, a request path was unexpected, or the installed
-        bytes differ from the packaged member.
-    """
-    package, version, target = selected.package, selected.version, selected.target
-    if completed.returncode != 0:
-        # binstall logs to standard output, so both streams go in the message.
-        detail = (completed.stdout + completed.stderr).decode(errors="replace")
-        raise VerificationError(
-            f"binstall failed for {package}@{version} {target} "
-            f"(exit {completed.returncode}): {detail}"
-        )
-    assert_requests(case_log, version, (target,))
-    installed = installed_binary(case.root, package, target)
-    reference = extract_member(
-        context.dist / archive_name(package, target, version),
-        member_name(package, target, version),
-        context.work / f"reference-{package}-{target}.bin",
-    )
-    if file_digest(installed) != file_digest(reference):
-        raise VerificationError(
-            f"{package}@{version} {target}: installed bytes differ from "
-            "the packaged member"
-        )
 
 
 @dataclass(frozen=True)

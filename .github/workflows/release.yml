@@ -260,9 +260,10 @@ jobs:
           retention-days: 5
 
   release-compatibility:
-    # A partial release may contain no x86_64 Linux artefacts. In that case
-    # there is nothing to verify, but any available x86_64 set must be complete
-    # and runnable before publication proceeds.
+    # Publication is fail-closed on build failures: both build matrices must
+    # succeed, and the x86_64 Linux set must be complete and runnable, before
+    # the publish job may run. Running this job after a failed producer lets it
+    # fail with a named error instead of being silently skipped.
     if: ${{ !cancelled() }}
     needs:
       - build-installer
@@ -271,6 +272,16 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Require successful build matrices
+        run: |
+          set -euxo pipefail
+          installer_result="${{ needs.build-installer.result }}"
+          dependency_result="${{ needs.build-dependency-binaries.result }}"
+          if [[ "$installer_result" != "success" || "$dependency_result" != "success" ]]; then
+            echo "::error::Release build matrices must both succeed (build-installer=${installer_result}, build-dependency-binaries=${dependency_result}); refusing to publish a partial release."
+            exit 1
+          fi
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -316,10 +327,6 @@ jobs:
             dependency_archives+=(dist/"${package}"-x86_64-unknown-linux-gnu-v*.tgz)
             dependency_binaries+=("${binary}")
           done < /tmp/dependency-binaries.tsv
-          if [[ "${#installer_archives[@]}" -eq 0 && "${#cli_archives[@]}" -eq 0 && "${#dependency_archives[@]}" -eq 0 ]]; then
-            echo "No x86_64 Linux artefacts were produced; skipping compatibility verification."
-            exit 0
-          fi
           # A release from 0.4.0 carries a CLI archive; one before it does not.
           version=$(scripts/release_assets.py manifest-version Cargo.toml | cut -d= -f2)
           expected=$(scripts/release_assets.py cli-archives-expected "$version" | cut -d= -f2)
@@ -395,11 +402,11 @@ jobs:
           if-no-files-found: error
 
   publish:
-    # Publish whatever the build legs produced instead of discarding the
-    # successful legs when one fails: !cancelled() keeps this job running
-    # after a failed need, and the artefact downloads below tolerate absent
-    # legs. The job still fails when nothing at all was built.
-    if: ${{ !cancelled() && needs.release-compatibility.result == 'success' && (github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '')) }}
+    # Fail closed: both build matrices and the compatibility gate must have
+    # succeeded before any release asset is uploaded. The artefact downloads
+    # below still tolerate an individual missing leg so the completeness gate
+    # reports it by name rather than a download action failing opaquely.
+    if: ${{ !cancelled() && needs.build-installer.result == 'success' && needs.build-dependency-binaries.result == 'success' && needs.release-compatibility.result == 'success' && (github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '')) }}
     needs:
       - build-installer
       - build-dependency-binaries

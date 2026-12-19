@@ -195,9 +195,10 @@ The tagged `release.yml` does this for a release through
 `scripts/publish_crates.py` (D-4). The script asks crates.io which of the three
 versions already exist, skips those, then publishes the remainder in one
 `cargo publish -p … -p …`. Multi-package publication packages and verifies
-every named crate against a local staging registry before uploading any, so the
-set arrives together or not at all, and re-running the job completes a partial
-publication instead of failing on the crates already present.
+every named crate against a local staging registry before uploading any, so a
+verification failure uploads nothing; re-running the job completes a partial
+publication from an earlier upload failure instead of failing on the crates
+already present.
 
 ## Rolling release publication
 
@@ -312,10 +313,12 @@ one of the two.
   builds from source. `release_assets.py cli-archives-expected` is the single
   source of that floor; the binstall verification jobs skip the CLI below it
   and fail on a missing archive above it.
-- **Fail-closed on a partial leg.** `release-compatibility` requires the x86_64
-  set to be complete before publication, and `publish` requires every target
-  with any archive to carry both packages. A target whose leg failed blocks the
-  release; a release with an installer and no CLI archive is incomplete.
+- **Fail-closed on build failures.** `release-compatibility` requires both build
+  matrices to have succeeded and the x86_64 set to be complete and runnable
+  before publication, and `publish` requires both producers and compatibility
+  to have succeeded plus every target with any archive to carry both packages.
+  A failed leg blocks the release; a release with an installer and no CLI
+  archive is incomplete.
 
 ## After publishing
 

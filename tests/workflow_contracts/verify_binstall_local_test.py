@@ -32,6 +32,7 @@ if str(SCRIPTS) not in sys.path:
 VERSION = "0.4.0"
 
 artefacts: types.ModuleType = importlib.import_module("verify_binstall_artefacts")
+runner: types.ModuleType = importlib.import_module("verify_binstall_runner")
 verify: types.ModuleType = importlib.import_module("verify_binstall_local")
 
 
@@ -164,26 +165,26 @@ def test_manifest_version_reads_the_workspace_version() -> None:
 
 def test_request_log_accepts_only_expected_paths() -> None:
     """A log naming an unexpected path is refused."""
-    log = verify.RequestLog()
+    log = runner.RequestLog()
     log.record(f"/v{VERSION}/whitaker-x86_64-unknown-linux-gnu-v0.4.0.tgz", 200)
     log.record("/v0.4.0/whitaker-installer-x86_64-unknown-linux-gnu-v0.4.0.tgz", 200)
-    verify.assert_requests(log, VERSION, ("x86_64-unknown-linux-gnu",))
+    runner.assert_requests(log, VERSION, ("x86_64-unknown-linux-gnu",))
 
 
 def test_request_log_rejects_a_foreign_path() -> None:
     """A request for a path the scheme does not name fails the check."""
-    log = verify.RequestLog()
+    log = runner.RequestLog()
     log.record("/v0.4.0/whitaker-cli-x86_64-unknown-linux-gnu-v0.4.0.tgz", 200)
     with pytest.raises(artefacts.VerificationError, match="unexpected request paths"):
-        verify.assert_requests(log, VERSION, ("x86_64-unknown-linux-gnu",))
+        runner.assert_requests(log, VERSION, ("x86_64-unknown-linux-gnu",))
 
 
 def test_request_log_requires_a_success() -> None:
     """A log with only failures fails the check."""
-    log = verify.RequestLog()
+    log = runner.RequestLog()
     log.record("/v0.4.0/whitaker-x86_64-unknown-linux-gnu-v0.4.0.tgz", 404)
     with pytest.raises(artefacts.VerificationError, match="no request returned 200"):
-        verify.assert_requests(log, VERSION, ("x86_64-unknown-linux-gnu",))
+        runner.assert_requests(log, VERSION, ("x86_64-unknown-linux-gnu",))
 
 
 # ---------------------------------------------------------------------------
@@ -193,7 +194,7 @@ def test_request_log_requires_a_success() -> None:
 
 def test_binstall_command_disables_compile_and_quick_install(tmp_path: Path) -> None:
     """The vector names the pinned manifest, the target, and no fallback route."""
-    case = verify.InstallCase(
+    case = runner.InstallCase(
         package="whitaker",
         version=VERSION,
         target="x86_64-pc-windows-msvc",
@@ -201,7 +202,7 @@ def test_binstall_command_disables_compile_and_quick_install(tmp_path: Path) -> 
         root=tmp_path / "root",
         cert=tmp_path / "cert.pem",
     )
-    command = verify.binstall_command(case, ("cargo", "binstall"))
+    command = runner.binstall_command(case, ("cargo", "binstall"))
     assert command[:2] == ["cargo", "binstall"]
     assert command[command.index("--disable-strategies") + 1] == "compile,quick-install"
     assert command[command.index("--targets") + 1] == "x86_64-pc-windows-msvc"
@@ -215,3 +216,34 @@ def test_script_is_a_uv_script_with_no_dependencies() -> None:
     header = SCRIPT.read_text(encoding="utf-8").splitlines()[:6]
     assert header[0] == "#!/usr/bin/env -S uv run --script"
     assert any("dependencies = []" in line for line in header)
+
+
+def test_main_defaults_to_every_supported_target(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Without ``--target`` the CLI verifies every supported target triple."""
+    captured: list[object] = []
+
+    def fake_verify(_dist: Path, request: object) -> None:
+        """Capture the request instead of starting a server."""
+        captured.append(request)
+
+    monkeypatch.setattr(verify, "verify", fake_verify)
+    root = tmp_path / "Cargo.toml"
+    root.write_text(
+        '[package]\nname = "whitaker"\nversion = "0.4.0"\n', encoding="utf-8"
+    )
+    result = verify.main(
+        [
+            "--dist",
+            str(tmp_path),
+            "--root-manifest",
+            str(root),
+            "--installer-manifest",
+            str(tmp_path / "installer.Cargo.toml"),
+        ]
+    )
+    assert result == 0, "the default-target run should succeed"
+    assert getattr(captured[0], "targets") == artefacts.TARGETS, (
+        "the local check must resolve all five supported targets"
+    )

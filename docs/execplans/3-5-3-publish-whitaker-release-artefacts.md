@@ -248,6 +248,14 @@ Makefile changes come to about 250. That totals roughly 1,970, leaving about
 and two dev-dependency lines. Documentation covers nine files at about 350
 lines.
 
+Budget escalation (2026-12-18, review round 02): the measured rename-aware diff
+against `335b0a8a4` (excluding this ExecPlan) is 76 files and 5,876 net code
+lines, above the 40-file and 2,200-line limits. The review added verification
+scope and required splitting four over-400 files into sibling modules; the
+escalation is recorded in `Artefacts and notes`. Configuration (+4) and
+documentation (+291) remain within their limits, and no changed code file
+exceeds 400 lines.
+
 Historical evidence.
 
 - `4-2-1-add-cargo-binstall-metadata.md` set 10 files and finished at 9, with
@@ -284,14 +292,20 @@ breaching them.
   pattern covers. Roadmap 3.5.3 is marked done with `INV-PUBLISHED` stated as
   post-release evidence.
 - Risk: today's partial-release policy is fail-closed rather than partial.
-  `release-compatibility` downloads the x86_64 installer artefact only when the
-  whole `build-installer` matrix succeeded (`release.yml:253`). Any failed leg
-  therefore fails compatibility and blocks `publish`. Adding `whitaker` to
-  every leg makes a `whitaker`-only failure release-blocking too. Severity:
-  medium. Likelihood: low. Mitigation: this is the desired lockstep behaviour,
-  because a release with an installer and no CLI archive is incomplete. It is
-  documented truthfully in `REQ-ARCHIVES` and `docs/publishing.md`. Repairing
-  the existing download condition is out of scope and goes in a follow-up issue.
+  At the base, `release-compatibility` downloaded the x86_64 installer artefact
+  only when the whole `build-installer` matrix succeeded (`release.yml:253`),
+  so a failed leg normally failed compatibility. Review round 02 found the
+  exception: when both build matrices failed, compatibility downloaded nothing,
+  took its old early-skip path, and succeeded, while `check-complete` accepted
+  wholly absent targets and let `publish` upload the surviving legs. Severity:
+  medium. Likelihood: low. Mitigation (2026-12-18): `release-compatibility` now
+  starts with `Require successful build matrices`, which exits 1 unless both
+  producer matrices report success, and the `publish` condition requires both
+  producer results and compatibility to be `success`. The silent early skip is
+  gone. The guard and conditions are pinned by
+  `release_fail_closed_contract_test.py`; `REQ-ARCHIVES` and
+  `docs/publishing.md` state this behaviour. The earlier follow-up issue for
+  the download condition is superseded by this repair.
 - Risk: a crates.io publication fails part-way. Severity: high. Likelihood:
   low. Mitigation: `scripts/publish_crates.py` (D-4) skips every package whose
   version is already in the registry. It then publishes the remainder with one
@@ -402,10 +416,31 @@ breaching them.
   found the retroactive edit of ADR-0012's §Decision outcome and the stale
   `EP-M1` progress item; the decision text is restored and the 2026-12-16
   implementation note remains the addendum.
+- [x] (2026-12-18) Review round 02 findings repaired and validated locally:
+  fail-closed producer guard; strict single-member archive checker; all-ten
+  process packager cases; all-five-target local binstall packaging; real
+  dependency manifest namespace prefixes with four separate 256-case
+  version-class properties; `workflow_dispatch` `verify` input; and all
+  over-400 code files split. The manual seeded-fault runs are explicitly
+  revised to permanent rejection tests in `Artefacts and notes`. Local
+  validation on this repair: `make check-fmt`, `make markdownlint`,
+  `make test-workflow-contracts` (1,205 passed), focused Ruff checks, and the
+  Python contract suites pass; root `release_naming_properties` 10/10 and
+  `nextest_slow_filter` 28/28 pass. The real local binstall check also passed
+  offline against freshly packaged archives for both packages and both versions
+  across all five targets (including Windows `.zip`/`.exe`), as did its
+  all-target negative control. Installer packaging behaviour tests pass 15/15
+  (all ten package/target cases plus the trimmed packaging cases). Focused
+  Clippy (`--all-features -- -D warnings`) passes for
+  `release_naming_properties`, `nextest_slow_filter`,
+  `behaviour_release_packaging_cli`, and `behaviour_packaging_cli`; local
+  `cs check` reports 10.00 on every changed/new code file; hosted CI is pending
+  at this checkpoint.
 - [ ] Hosted CI green and merge (owned by `pr-babysitting`).
 - [x] (2026-12-16) `EP-M4` documentation, migration guide, ADR note, and
   roadmap closure written; follow-up issues #745–#748 opened and linked from
-  the design document.
+  the design document (#747 later closed as superseded by the fail-closed
+  repair).
 
 ## Surprises & discoveries
 
@@ -461,12 +496,13 @@ breaching them.
 - Observation: the hosted `verify-binstall-local` job failed on its first run
   because `verify_dist` required all five targets' archives, but the job
   packages only the host target (cross-target archives cannot be built on one
-  Linux runner). `verify_dist`, `publish_dist` and the request assertions now
-  use the targets named by `--target`, and the job passes the host triple. The
-  Windows `.zip` override and `.exe` naming remain covered by the naming
-  `proptest` and the three-OS `verify-binstall-cli` job after release. This is
-  the class of defect the opt-in local harness could not catch because it never
-  ran the real job; hosted CI did.
+  Linux runner). That intermediate fix narrowed the job to the host triple.
+  Review round 02 (finding 2) showed this contradicted the plan's all-target
+  requirement: the check now packages the host-built bytes under all five
+  target triples and runs the real binstall against every one, so the Windows
+  `.zip` override and `.exe` member are exercised before release without
+  executing cross-target binaries. The check still accepts `--target` for
+  focused runs, but the job passes none and uses the default set.
 - Observation: a second real Clippy pass caught `shadow_reuse` on the
   `let params = ReleasePackageParams { binary, ..params };` test pattern (three
   sites). The fix threads `binary` into `params_from_fixture` instead of
@@ -512,13 +548,23 @@ breaching them.
   unpublished `0.99.99` reports the exact `cargo publish --locked -p whitaker`
   it would run. This exercises the real registry query and User-Agent path that
   the offline harness stubs, not only the unit tests.
-- Observation: `verify_binstall_local.py` is 927 lines and
+- Observation: `verify_binstall_local.py` was 927 lines and
   `release_assets.py` 620, above the 400-line guidance in `AGENTS.md`. The
-  repository's own `scripts/nextest_split_benchmark.py` is 994 lines, so the
-  limit is not enforced on standalone `uv run --script` entry points, which
-  cannot easily split their shebang-bearing entry file. The Rust test module
-  that did approach 400 (`release_packaging_tests.rs`) was split into
-  `release_packaging_archive_tests.rs`.
+  earlier position was that standalone `uv run --script` entry points could not
+  easily split their shebang-bearing entry file. Review round 02 rejected that
+  and required every changed code file under 400 lines. Both scripts and the
+  other over-limit files were split into entry points plus standard-library
+  sibling modules: `release_assets.py` (198) with `release_asset_layout.py`
+  (364) and `release_asset_versions.py` (232); `verify_binstall_local.py` (235)
+  with `verify_binstall_runner.py` (307) alongside the existing
+  `verify_binstall_artefacts.py` and `verify_binstall_server.py`;
+  `tests/release_naming_properties.rs` (262) with
+  `tests/release_naming_support/mod.rs` (249);
+  `tests/workflow_contracts/release_assets_test.py` (297) with
+  `release_archive_members_test.py` (150) and `release_asset_versions_test.py`
+  (189); and the process-level packager cases in
+  `installer/tests/behaviour_release_packaging_cli.rs` (287). No changed code
+  file now exceeds 400 lines (measured 2026-12-19).
 - Observation: the first compile of the focused test set surfaced four Rust
   errors the reviewer's eye missed: two missing `ReleaseBinary` arguments and
   one dropped-temporary borrow in `release_packaging_tests.rs`, and a missing
@@ -616,8 +662,9 @@ breaching them.
   and the second build reuses most of the first's compiled dependencies. The
   alternative was a separate `build-whitaker` job. It duplicates about 100
   lines of YAML, doubles runner start-up, and protects nothing, because the
-  existing compatibility gate is already fail-closed on any leg failure
-  (`Risks`). Separate per-package workflow artefacts were also considered and
+  compatibility job now guards both build matrices explicitly and `publish`
+  requires both producers and compatibility to succeed (`Risks`; repair of
+  2026-12-18). Separate per-package workflow artefacts were also considered and
   rejected for the same reason. Date/Author: 2026-11-28, plan author, revised
   after review.
 - D-2. Decision: keep the identifiers visible outside Rust (Constraint 8)
@@ -775,10 +822,25 @@ breaching them.
     which breaks Constraint 2; and dropping the local HTTPS check in favour of
     a real pre-release tag, which would need a mutating release action per
     change and would give no pull-request-time signal.
-  - Deferred to follow-up issues: the fail-closed download condition, the
-    `--clobber` re-dispatch semantics, and the writer deduplication (D-7).
+  - Deferred to follow-up issues: the `--clobber` re-dispatch semantics and
+    the writer deduplication (D-7). The fail-closed download condition was
+    implemented in the 2026-12-18 review repair instead.
 
   Date/Author: 2026-11-28, plan author.
+- D-14. Decision: review round 02 reconciliation (2026-12-18). Release
+  publication is fail-closed by an explicit producer-result guard in
+  `release-compatibility` and both producer-result checks in `publish`; the
+  local binstall job packages both packages and both versions under all five
+  targets and runs the default all-target check; `check_archive` requires
+  exactly one regular-file member and rejects extra tar entries and ZIP
+  symlinks; the namespace oracle derives dependency prefixes from the real
+  embedded manifest without hard-coded names; `workflow_dispatch` exposes the
+  same `verify` input as `workflow_call`; and the real-binstall pre-release
+  case is hyphen-only `0.4.0-rc.1` because binstall strips build metadata, with
+  `+` rendering covered by the naming property. The manual seeded-fault
+  obligations are revised to the permanent rejection tests recorded in
+  `Artefacts and notes`. Date/Author: 2026-12-18, implementation agent from
+  assessment `3-5-3-20261218-02`.
 
 ## Outcomes & retrospective
 
@@ -797,8 +859,8 @@ Delivered:
 
 Verified locally so far: `make check-fmt`, `make markdownlint` (including
 `make spelling`), `make nixie`, `make interrogate` (100%), `make lint-python`,
-and `make test-workflow-contracts` (1,188 passed), plus Ruff on every new
-Python file.
+and `make test-workflow-contracts` (1,198 passed on 2026-12-18; 1,205 after the
+2026-12-19 review-round-02 repair), plus Ruff on every new Python file.
 
 Retrospective observations:
 
@@ -1037,9 +1099,11 @@ Requirements derived for this item:
   uploads carries, for each target present, both
   `whitaker-installer-<target>-v<V>` and `whitaker-<target>-v<V>` archives
   (`.zip` for `x86_64-pc-windows-msvc`, otherwise `.tgz`), each with a
-  `.sha256` sidecar. Each `whitaker` archive contains exactly one regular file,
-  `whitaker-<target>-v<V>/whitaker` (`whitaker.exe` on Windows). A failed leg
-  blocks publication, which is the existing fail-closed behaviour.
+  `.sha256` sidecar. Each archive contains exactly one regular file,
+  `whitaker-<target>-v<V>/whitaker` (`whitaker.exe` on Windows), and likewise
+  for `whitaker-installer`. Both build matrices must succeed and the
+  compatibility job must pass before publication; a failed leg or an incomplete
+  x86_64 set blocks publication.
 - `REQ-BINSTALL`:
   `cargo binstall --disable-strategies compile,quick-install whitaker@<V>`
   installs that binary on Linux, macOS, and Windows.
@@ -1183,7 +1247,11 @@ workspace version that all three crates inherit.
   - `release_assets.py check-complete dist/ --version V` fails unless every
     target that has any archive has both packages' archives and all their
     sidecars, and every sidecar verifies against its archive.
-  - `release-compatibility` requires exactly one
+  - `release_assets.py check-archive` requires exactly one member, a regular
+    file (not a GNU sparse entry), at the expected path; extra tar members and
+    ZIP symlinks are rejected.
+  - `release-compatibility` explicitly fails unless both build matrices
+    succeeded, and requires exactly one
     `whitaker-x86_64-unknown-linux-gnu-v*.tgz` whenever any x86_64 artefact
     is present. It checks that binary against `GLIBC_2.35`, and its
     `--version` output must equal `whitaker V`.
@@ -1199,7 +1267,7 @@ workspace version that all three crates inherit.
   requests exactly `asset(p, t, v)` and looks for exactly `member(p, t, v)`.
   `INV-E2E` checks this against the real tool by recording the requested paths.
 - `INV-E2E` (`REQ-BINSTALL`, before publication): the real `cargo-binstall`,
-  at the `EP-M0` version, installs each `p ∈ P` for the host target when:
+  at the `EP-M0` version, installs each `p ∈ P` for every `t ∈ T` when:
   - the archives were produced by the real packager from real builds;
   - each manifest is synthesized from the real one, with its `[package]`
     name, version, and `autobins`, all `[[bin]]` entries, `[features]`, and
@@ -1212,8 +1280,9 @@ workspace version that all three crates inherit.
   one must return 200, and the installed binary's SHA-256 must equal the
   packaged binary's. Binstall 1.16.6 issues two GETs per asset (a probe that it
   aborts, then the download), so the check must not require exactly one. The
-  check runs with `--targets t` for every `t ∈ T`, because binstall installs a
-  cross-target binary from its archive without executing it.
+  pull-request job packages host-built bytes under every `t ∈ T` and runs the
+  check with no `--target` narrowing, so it resolves every target because
+  binstall installs a cross-target binary from its archive without executing it.
 - `INV-PUBLISHED` (`REQ-BINSTALL`, after publication): for tags at or above
   0.4.0, `verify-binstall-cli` installs `whitaker@<tag>` from GitHub and
   crates.io on Linux, macOS, and Windows. The installed `whitaker --version`
@@ -1253,15 +1322,15 @@ workspace version that all three crates inherit.
 
 #### `INV-NAME`
 
-- Method: an exhaustive `rstest` table over all ten `(p, t)` pairs, plus a
-  `proptest` property over versions.
+- Method: an exhaustive check over all ten `(p, t)` pairs, plus a `proptest`
+  property over versions.
 - Rationale: `P × T` is finite and closed, so enumerating it is complete. The
   version enters only by concatenation, and a broad generator with an
   independent oracle exercises that.
-- Domain: `P × T` exhaustively. Versions come from a `prop_oneof!` with one
-  arm per class: plain `MAJOR.MINOR.PATCH` with components up to 99999,
-  pre-release, build metadata, and both together. Fixed rows `0.0.0`, `0.4.0`,
-  and `10.20.30-rc.1+build.5` are added.
+- Domain: `P × T` exhaustively. Each version class has its own `proptest!`
+  test with `ProptestConfig::with_cases(256)`: plain `MAJOR.MINOR.PATCH` with
+  components up to 99999, pre-release, build metadata, and both together. Fixed
+  rows `0.0.0`, `0.4.0`, and `10.20.30-rc.1+build.5` are added.
 - Oracle: a test-local renderer that reads, through `load_cargo_toml_from`:
   - `[package].name`, `pkg-url`, `bin-dir`, and the `overrides` keys from
     the real root and installer manifests;
@@ -1279,15 +1348,17 @@ workspace version that all three crates inherit.
   `../Cargo.toml`.
 - Evidence: `cargo nextest run -p whitaker --test release_naming_properties`.
   Red: it does not compile until `ReleaseBinary` and `ReleaseVersion` exist.
-  Green: 10 table rows pass, plus 256 property cases for each class arm.
+  Green: the fixed rows cover all ten pairs for each of three versions, and
+  each of the four version classes runs 256 property cases. The manifest oracle
+  and helpers live in `tests/release_naming_support/mod.rs`.
 - Non-vacuity: every class arm is its own `proptest!` test, so no class can
-  go unexercised. Seeded faults, run once each, recorded, and reverted:
-  - map `Whitaker` to `"whitaker-cli"` in `package_name`;
-  - drop `.exe` from `binary_filename`;
-  - swap `ext` for Windows;
-  - restore a hard-coded `"whitaker-installer"`.
-
-  Each must fail a `whitaker` row or a Windows row.
+  go unexercised. The four failure modes listed for the plan's original
+  seeded-fault runs are covered by permanent assertions instead: mapping
+  `Whitaker` to `"whitaker-cli"` or restoring a hard-coded
+  `"whitaker-installer"` fails the fixed CLI rows and the manifest oracle;
+  dropping `.exe` or swapping the Windows extension fails the fixed Windows
+  rows. The seeded-fault obligation is explicitly revised in
+  `Artefacts and notes`.
 
 #### `INV-MEMBER`
 
@@ -1295,31 +1366,37 @@ workspace version that all three crates inherit.
   (`CARGO_BIN_EXE_whitaker-package-installer`) for all ten pairs, plus
   `rstest-bdd` scenarios.
 - Artefacts:
-  - new cases in `installer/tests/behaviour_packaging_cli.rs`, split into a
-    sibling `installer/tests/behaviour_release_packaging_cli.rs` if the file
-    would pass 400 lines;
+  - all ten `package × target` process cases live in
+    `installer/tests/behaviour_release_packaging_cli.rs`, a sibling of
+    `installer/tests/behaviour_packaging_cli.rs` that keeps both under 400
+    lines;
   - new scenarios in `installer/tests/features/installer_release.feature`,
     with steps in `installer/tests/behaviour_installer_release.rs`;
   - `installer/src/archive_entry_type_tests.rs`, parametrized over `p`.
 - Evidence: red until `--package` exists (clap rejects the unknown argument
   with exit 2). Green: each archive has exactly one entry, a regular file with
-  the expected path and bytes, asserted with `googletest`'s `elements_are!` and
-  `eq`.
+  the expected path and bytes, asserted with standard equality checks on the
+  member path; the `.tgz` cases also assert Unix mode `0o755`. Refusing a
+  path-escaping version is a process case there too.
 - Non-vacuity: the fake binary has distinctive content and mode `0o755`. A
-  seeded fault must fail: writing the `whitaker` entry under the installer's
-  directory. Re-enabling sparse entries must also fail, for both packages.
+  wrong package directory fails the exact member path assertion, and
+  re-enabling sparse entries fails `archive_entry_type_tests` for both
+  packages. The seeded-fault obligation is explicitly revised in
+  `Artefacts and notes`.
 
 #### `INV-NAMESPACE`
 
 - Method: an exhaustive prefix-freeness check in Rust, and a glob check in
   Python.
-- Rust artefact: `tests/release_naming_properties.rs`. It computes every
-  `pre(p, t)` by stripping `v ++ "." ++ ext(t)` from `archive_filename` at a
-  fixed version, after first asserting the name ends with that suffix. It
-  computes every `pre(d, t)` from `dependency_binaries::parse_manifest` over
-  the real `installer/dependency-binaries.toml`, adds the bundle prefix, and
-  asserts that no element is a proper prefix of another and that all are
-  distinct.
+- Rust artefact: `tests/release_naming_properties.rs` with helpers in
+  `tests/release_naming_support/mod.rs`. It computes every `pre(p, t)` by
+  stripping `v ++ "." ++ ext(t)` from `archive_filename` at a fixed version,
+  after first asserting the name ends with that suffix. For every dependency in
+  the real embedded manifest it derives `pre(d, t)` by stripping
+  `v ++ dependency.version ++ "." ++ ext(t)` from
+  `dependency_binaries::archive_filename`, without hard-coding dependency
+  names, adds the bundle prefix, and asserts that no element is a proper prefix
+  of another and that all are distinct.
 - Python artefact:
   `tests/workflow_contracts/release_cli_artefacts_contract_test.py`. It
   extracts every `dist/...` glob from `release.yml` through `load_workflow`.
@@ -1331,8 +1408,9 @@ workspace version that all three crates inherit.
     `{"whitaker-", "whitaker-installer-"}`, which is not prefix-free.
   - The glob check must report that the naive glob
     `whitaker-*-x86_64-unknown-linux-gnu-v*.tgz` matches both packages.
-  - Seeded fault: a target string starting with `installer-` must fail the
-    prefix check.
+  - Permanent rejection test: a target string starting with `installer-` must
+    fail the prefix check; this replaces the manual seeded-fault run (see
+    `Artefacts and notes`).
 
 #### `INV-INSTALLER-STABLE`
 
@@ -1391,14 +1469,19 @@ workspace version that all three crates inherit.
     digest does not match its archive each fail with a named reason;
   - a target with neither package passes.
 - `cli-archives-expected` cases: `0.3.0`, `0.3.9`, and `0.4.0-rc.1` give
-  `false`; `0.4.0`, `0.4.1`, and `1.0.0` give `true`.
+  `false`; `0.4.0`, `0.4.0+build.5`, `0.4.1`, and `1.0.0` give `true`.
 - Hypothesis property: generated SemVer pairs agree with a reference
   comparator written in the test from the SemVer precedence rules.
 - `release-compatibility` glob logic: covered by `INV-NAMESPACE`'s extraction
   test. The step itself calls `release_assets.py check-archive` for the
   `whitaker` archive's single member.
-- Artefacts: `scripts/release_assets.py` and
-  `tests/workflow_contracts/release_assets_test.py`.
+- Strict member cases: an extra tar directory member, an extra tar symlink, a
+  lone tar directory, a GNU sparse tar entry, a ZIP symlink, a ZIP directory
+  mode, and a DOS directory attribute are each refused; ZIP entries without
+  Unix type bits and with `S_IFREG` are accepted.
+- Artefacts: `scripts/release_assets.py` with `release_asset_layout.py` and
+  `release_asset_versions.py`, plus `release_assets_test.py`,
+  `release_archive_members_test.py`, and `release_asset_versions_test.py`.
 - Non-vacuity: a Hypothesis strategy draws `equal = st.booleans()` and builds
   equal or unequal pairs from it. `@example` pins one of each.
 
@@ -1424,9 +1507,11 @@ workspace version that all three crates inherit.
 - Method: `scripts/verify_binstall_local.py`, standard library only, run in a
   new `verify-binstall-local` job.
 - What the script does:
-  - takes `--dist`, the two manifest paths, and an optional `--binstall`;
-  - refuses a `--dist` that does not contain exactly the expected archives
-    and sidecars;
+  - takes `--dist`, the two manifest paths, repeatable `--version` and
+    `--target`, and optional `--binstall`; both selectors default to their full
+    set;
+  - refuses a `--dist` that does not contain every expected archive and
+    sidecar for the selected versions and targets;
   - synthesizes the manifests as described in `INV-E2E`;
   - starts a threaded `http.server` on `127.0.0.1:0` (an ephemeral port),
     wrapped in TLS with a throwaway certificate (`openssl req -x509` with
@@ -1435,8 +1520,7 @@ workspace version that all three crates inherit.
   - runs `cargo binstall` with `--no-confirm`, `--no-track`,
     `--disable-strategies compile,quick-install`,
     `--root-certificates <cert>`, `--manifest-path <synth>`, `--root <tmp>`,
-    `--install-path <tmp>/bin`, and `--targets <t>` for `<p>@<v>`, once for
-    each of the five targets;
+    `--install-path <tmp>/bin`, and `--targets <t>` for `<p>@<v>`;
   - asserts the request log (every path expected, at least one 200) and the
     binary hash.
 
@@ -1444,11 +1528,18 @@ workspace version that all three crates inherit.
   probe GET raises, so the job log stays readable.
 
   A `try`/`finally` removes the temporary directory and key.
-- A second run repackages the same binaries under version
-  `0.4.0-rc.1+b.5`, so `+` and `-` pass through binstall's rendering. It
-  asserts install success and the requested path, not `--version`.
-- Pure parts (manifest synthesis, origin rewrite, request-log assertions)
-  are tested in `tests/workflow_contracts/verify_binstall_local_test.py`.
+- The job packages the host-built bytes for both packages under all five
+  target triples at the release version and at the hyphen-only pre-release
+  `0.4.0-rc.1`, then invokes the script with no `--target`, so every pair is
+  resolved at both versions. It asserts install success, the requested path,
+  and the installed bytes, not `--version`.
+- Build metadata (`+b.5`) is not passed through binstall: the real tool strips
+  it, so a `0.4.0-rc.1+b.5` run requests `v0.4.0-rc.1`. That rendering is
+  covered by the naming property's fixed row `10.20.30-rc.1+build.5` and its
+  build-metadata property; the local tool check does not repeat it.
+- Pure parts (manifest synthesis, origin rewrite, request-log assertions,
+  one-case command and assertion helpers) are tested in
+  `tests/workflow_contracts/verify_binstall_local_test.py`.
 - Non-vacuity: `--negative-control` corrupts `bin-dir` in the synthesized
   manifest. It requires binstall to exit non-zero (94 in the planning probe)
   after the server has logged a successful GET of the right asset, so the
@@ -1459,7 +1550,11 @@ workspace version that all three crates inherit.
   do not depend on the build profile. It runs on pull requests that touch
   `installer/src/release_*.rs`, `installer/src/bin/package_installer_bin.rs`,
   `installer/src/binstall_metadata.rs`, either manifest, `verify-binstall.yml`,
-  or `scripts/verify_binstall_local.py`. It does not run on Makefile changes.
+  or any of `scripts/release_asset_layout.py`,
+  `scripts/release_asset_versions.py`, `scripts/release_assets.py`,
+  `scripts/verify_binstall_artefacts.py`, `scripts/verify_binstall_local.py`,
+  `scripts/verify_binstall_runner.py`, and `scripts/verify_binstall_server.py`.
+  It does not run on Makefile changes.
 - Coverage: because binstall installs cross-target binaries without running
   them, the Linux job resolves all five targets, including the Windows `.zip`
   override and `.exe` suffix (verified 2026-12-03). The remaining gap before
@@ -1566,7 +1661,7 @@ The end-to-end check is exercised by `verify-binstall-local` rather than an
 ```gherkin
 Feature: Installing the root CLI from its release archive
   Scenario: cargo-binstall installs whitaker from the packaged archive
-    Given the release archives for the host target are served over HTTPS
+    Given the release archives for every supported target are served over HTTPS
     And a manifest carrying the root package's binstall table
     When cargo binstall installs "whitaker" with compile and quick-install disabled
     Then every request the server logged was for the whitaker archive of the requested target
@@ -1828,17 +1923,20 @@ Green:
 1. `scripts/verify_binstall_local.py`: implement per `INV-E2E`, including the
    pre-release version run and `--negative-control`.
 2. `verify-binstall.yml`:
-   - Add `verify-binstall-cli` (`workflow_call` and `workflow_dispatch` with
-     `tag`), with the three-OS matrix, the pinned `taiki-e/install-action`
-     with `cargo-binstall@1.16.6`, and `GITHUB_TOKEN`. It checks out
-     `release_assets.py` at the tag or `scripts-ref` and sets up `uv`.
+   - Add `verify-binstall-cli` with a `verify` selector on both
+     `workflow_call` and `workflow_dispatch` (`installer` or `cli`, default
+     `installer`), the three-OS matrix, the pinned
+     `taiki-e/install-action` with `cargo-binstall@1.16.6`, and
+     `GITHUB_TOKEN`. It checks out `release_assets.py` at the tag or
+     `scripts-ref` and sets up `uv`.
    - Extend `verify-binstall-manifest` with a `package` dimension. Each cell
      reads the version from `[workspace.package]` through a
      `release_assets.py manifest-version MANIFEST` subcommand (`tomllib`,
      run with `uv`, no Rust setup). The subcommand fails unless the package
      inherits `version.workspace`.
    - Add `verify-binstall-local` per `INV-E2E`.
-   - Extend `pull_request.paths` with the paths `INV-E2E` names.
+   - Extend `pull_request.paths` with the paths `INV-E2E` names, including
+     the split script modules.
 3. `release.yml`: add a `verify-binstall-cli` caller job after `publish`,
    alongside `verify-binstall`.
 4. Record the `EP-M0` binstall-version decision in a workflow comment.
@@ -1904,10 +2002,12 @@ Assigned: `GAP-DOCS`, `REQ-DOCS`; D-2, D-7, D-9.
 9. Open follow-up issues for:
    - the externally visible renames (D-2);
    - writer deduplication and reproducible installer archives (D-7);
-   - the fail-closed `release-compatibility` download condition;
    - the `--clobber` re-dispatch semantics.
 
-   Link each from the design subsection.
+   Link each from the design subsection. The fail-closed
+   `release-compatibility` download condition was implemented in the 2026-12-18
+   review repair, so it needs no follow-up issue. `EP-M4` item 6 documents the
+   guard in `docs/developers-guide.md`.
 10. `docs/roadmap.md`: mark 3.5.3 done (`[x]`) only after every acceptance
     item below passes. `INV-PUBLISHED` is post-release by construction and is
     stated as such.
@@ -2056,16 +2156,18 @@ The work is accepted when all of the following hold:
   `--output-dir d`, creates `d/whitaker-x86_64-pc-windows-msvc-v0.4.0.zip`. Its
   only entry is `whitaker-x86_64-pc-windows-msvc-v0.4.0/whitaker.exe`.
 - The same command with `--crate-version ../0.4.0` exits 1 with an
-  invalid-release-version error and leaves `d` empty.
+  invalid-release-version error and does not create `d`.
 - `make release-installer-dry-run` on Linux creates both archives and both
   sidecars. `release_assets.py` reports the set complete, and the built
   `whitaker --version` prints `whitaker <workspace version>`.
 - `make package-root-cli` verifies all three crates.
 - `scripts/verify_binstall_local.py` installs both packages from the dry
   run's output with the pinned `cargo-binstall`, at the release version and at
-  a pre-release version, for all five targets. Its log shows only expected
-  request paths, with matching hashes, and its negative control fails for the
-  layout reason.
+  the hyphen-only pre-release version `0.4.0-rc.1`, for all five targets. Its
+  log shows only expected request paths, with matching hashes, and its negative
+  control fails for the layout reason. Build-metadata `+b.5` rendering is
+  covered by the naming property, not by the real binstall check, because
+  binstall strips build metadata from the version it resolves.
 - These new and changed tests pass, and each failed for the intended reason
   before its implementation:
   - `release_naming_properties`, `release_version_tests`, and the
@@ -2115,6 +2217,93 @@ a milestone fails its gates after three attempts at the same cause, stop,
 record the state in `Progress` and `Decision log`, and escalate.
 
 ## Artefacts and notes
+
+### Review round 02 repairs (2026-12-18)
+
+Assessment-ID `3-5-3-20261218-02`, base
+`335b0a8a4480263e76313c5db51755bc344cc19a`, head
+`b5a46d838e26d507bc7ae5931edf6b9f3ed89150`, plan blob
+`1cb9138ae296e209686541fd9c31844f61daf445`. Findings and repairs:
+
+1. Fail-closed release: added `Require successful build matrices` to
+   `release-compatibility` (exits 1 unless both producer matrices succeeded),
+   removed the silent early skip, and made `publish` require both producer
+   results and compatibility to be `success`. Contract test:
+   `release_fail_closed_contract_test.py`; opt-in healing test updated.
+2. All-target local binstall: `verify-binstall-local` now packages host-built
+   bytes for both packages and versions under all five target triples and runs
+   the real binstall with no `--target` narrowing, so Windows `.zip` and `.exe`
+   extraction is exercised. `release_cli_artefacts_contract_test.py` pins it.
+3. Strict archive checker: `check_archive` now requires exactly one member
+   total, a regular tar entry not GNU sparse, and a ZIP entry that is not a
+   directory and (when Unix bits are present) has file type `S_IFREG`.
+   Regression tests in `release_archive_members_test.py` cover extra tar
+   directory, extra tar symlink, a sole tar directory, a GNU sparse tar entry,
+   ZIP symlink, ZIP directory mode, and the DOS directory attribute. A contract
+   test checks the producer guard runs before checkout and the compatibility
+   steps.
+4. Namespace proof: `tests/release_naming_support/mod.rs` derives every
+   dependency prefix from the real embedded manifest via `parse_manifest` and
+   `archive_filename`, stripping `v<version>.<ext>`; no dependency name is
+   hard-coded. The prefix-freeness check consumes the real set.
+5. Dispatch selector: `workflow_dispatch` gains the `verify` input matching
+   `workflow_call` (`installer` default, `cli` selects the CLI job).
+6. Additional evidence: four separate 256-case `proptest!` blocks, one per
+   version class; all-ten process packager cases in
+   `behaviour_release_packaging_cli.rs`; the `0.4.0-rc.1` vs `+b.5` conflict
+   resolved in favour of hyphen-only for the real binstall check, with build
+   metadata covered by the naming property; the local verifier's default of all
+   five targets pinned by a CLI test; budget escalation recorded below;
+   CI-duration comparison recorded below; seeded-fault obligations explicitly
+   revised below.
+7. Documentation truthfulness: `docs/publishing.md` now says a verification
+   failure uploads nothing and a re-run completes a partial publication from an
+   earlier upload failure; `scripts/publish_crates.py`'s docstring matches.
+8. Budget escalation: rename-aware diff against `335b0a8a4` now has 76
+   non-ExecPlan files, 5,876 net code lines, 4 configuration lines, 291
+   documentation lines, and 41 snapshot/Dylint-configuration lines (the
+   assessment measured 65 files and 5,104 net code lines before the split
+   repairs at head `b5a46d838`; the code total rose because new sibling modules
+   and tests were added, including `release_archive_members_test.py`). This
+   exceeds the plan's 40-file and 2,200-line limits. The growth is
+   review-driven verification scope and the mandated 400-line splits, not
+   production code; the escalation is recorded here as required by Tolerances.
+   Every changed code file is now under 400 lines (measured 2026-12-19).
+9. CI-duration comparison. Three most recent green `main` runs at the time of
+   measurement: `50234076100` (windows-compat 73m07s, linux-full 18m34s),
+   `49973378107` (linux-full 17m44s, windows-compat 1h55m56s), and
+   `49937330270` (windows-compat 1h54m50s, linux-full 18m15s). Medians:
+   windows-compat 1h54m50s, linux-full 18m15s. Branch head `b5a46d838` run
+   `50381173453`: linux-full 17m40s, windows-compat 1h14m39s; verify-binstall
+   run `50381172828` local job about 2m01s. All within the 10-minute
+   windows-compat and 8-minute linux-full tolerances; the 30-minute local job
+   limit is satisfied. Re-record the new head's durations after CI.
+
+### Seeded-fault obligations revised (2026-12-18)
+
+Review round 02 asked for the plan's seeded-fault results to be completed or
+for the obligations to be explicitly revised. The shared compile-admission pool
+was saturated, so manual source-mutation runs were not performed in this round;
+the obligations are revised to the permanent tests below, which retain the same
+rejection power and run in the normal suites:
+
+- `INV-NAME`: the fixed literal rows for `0.0.0`, `0.4.0`, and
+  `10.20.30-rc.1+build.5` cover all ten pairs. A `whitaker-cli` package name or
+  a hard-coded `whitaker-installer` name fails the CLI rows and the manifest
+  oracle; dropping `.exe` or swapping the Windows extension fails the fixed
+  Windows rows. The four 256-case version-class properties cover the generated
+  version space against the real manifests.
+- `INV-MEMBER`: all ten process-level packager cases in
+  `behaviour_release_packaging_cli.rs` assert the exact single member path,
+  distinctive bytes, and `0o755` mode for Unix; a member under the wrong
+  package directory fails the exact member-path assertion.
+  `archive_entry_type_tests` keeps the sparse-entry rejection for both
+  packages, and the escaping-version refusal is a process case.
+- `INV-NAMESPACE`: the permanent tests
+  `the_prefix_check_rejects_a_nested_pair` and
+  `a_target_starting_with_installer_is_rejected_by_the_prefix_check` reject
+  nested prefixes, and `release_prefixes_are_prefix_free` checks the real
+  package, dependency, and bundle prefix set.
 
 Planning probe (2026-11-27, `cargo-binstall` 1.22.0, in a scratch directory
 under `/tmp`, since deleted). A fake `whitaker` script was packaged as
@@ -2247,6 +2436,14 @@ binstall's probe, which it aborts, so the server saw a `BrokenPipeError`. No
 other path was requested. The `+` in `0.4.0-rc.1+b.5` reached the server
 unencoded.
 
+Superseded on 2026-12-16 and reconfirmed in review round 02: the `+b.5` rows
+above did not reproduce against the real crate metadata. binstall strips SemVer
+build metadata from the version it resolves, requesting `v0.4.0-rc.1` while the
+synthesized archive was named `v0.4.0-rc.1+b.5`, so the fetch 404ed and fell
+back. The local job and script now use the hyphen-only `0.4.0-rc.1`; do not
+cite the `+b.5` rows as evidence for build-metadata handling. The naming
+property's fixed row covers `+` rendering without binstall.
+
 Release-workflow parity: `git diff 755c1f2c origin/main` is empty for
 `release.yml`, `verify-binstall.yml`, the packaging modules,
 `installer/Cargo.toml`, and `scripts/check-release-published.sh`. The plan's
@@ -2362,12 +2559,17 @@ New scripts. All use `uv run --script`, Python 3.13 or later,
     `[workspace.package]` and fails unless the manifest's package inherits
     it.
 
-  All exit 1 with a named reason on failure, and 2 on usage errors.
+  All exit 1 with a named reason on failure, and 2 on usage errors. Its pure
+  layout/checksum rules live in `release_asset_layout.py` and its SemVer and
+  manifest rules in `release_asset_versions.py`.
 - `scripts/publish_crates.py --package NAME… --version V`, with an optional
   `--registry-api URL` (tests only) and `--dry-run`.
 - `scripts/verify_binstall_local.py`. It takes `--dist DIR`,
   `--root-manifest PATH`, and `--installer-manifest PATH`, with optional
-  `--target TRIPLE`, `--binstall PATH`, and `--negative-control`.
+  repeatable `--version VERSION` and `--target TRIPLE` (both default to their
+  full sets), `--binstall PATH`, and `--negative-control`. Its per-case command
+  and assertions live in `verify_binstall_runner.py`, beside the existing
+  `verify_binstall_artefacts.py` and `verify_binstall_server.py`.
 
 Dependencies: no new runtime dependency. `googletest` and `pretty_assertions`
 become dev-dependencies of `whitaker-installer`, at workspace versions 0.14.3

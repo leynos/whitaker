@@ -1035,14 +1035,16 @@ The design choices that matter:
   `[workspace.package].version`, and the release fails unless the tag is `v`
   followed by that version. The release publishes all three crates through
   `scripts/publish_crates.py`, which skips a version the registry already has
-  and publishes the rest in one verified `cargo publish`, so a re-run completes
-  a partial publication.
+  and publishes the rest in one verified `cargo publish`, so a verification
+  failure uploads nothing and a re-run completes a partial publication from an
+  earlier upload failure.
 - **Verification.** Before publication, `verify-binstall-local` runs the real
   `cargo binstall` against archives the real packager produced, served over
   local HTTPS under the release's URL shape, for every target. After
   publication, `verify-binstall` and `verify-binstall-cli` install the released
-  archives on Linux, macOS, and Windows. `release-compatibility` runs both
-  binaries and compares their `--version` output, and
+  archives on Linux, macOS, and Windows. `release-compatibility` fails unless
+  both build matrices succeeded, then runs both binaries and compares their
+  `--version` output; `publish` requires both producers and compatibility, and
   `release_assets.py check-complete` refuses a target carrying only one archive.
 - **The packager's name is retained.** The `whitaker-package-installer`
   binary, the `build-installer` job, the `installer-<target>` artefact, and the
@@ -1059,8 +1061,10 @@ Deferred follow-ups, each with a tracked issue:
 - [Issue #746](https://github.com/leynos/whitaker/issues/746): merge the
   duplicated tar and zip writers and make installer archives byte-reproducible
   (D-7).
-- [Issue #747](https://github.com/leynos/whitaker/issues/747): make the
-  `release-compatibility` artefact download per-target rather than per-matrix.
+- [Issue #747](https://github.com/leynos/whitaker/issues/747) (closed as
+  superseded): its per-target download proposal would publish despite a failed
+  leg, contrary to the fail-closed contract; review round 02 implemented the
+  explicit producer guard and removed the silent skip instead.
 - [Issue #748](https://github.com/leynos/whitaker/issues/748): refuse a
   re-dispatch that would clobber a published archive, replacing
   `gh release upload --clobber`.

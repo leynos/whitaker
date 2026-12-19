@@ -45,6 +45,13 @@ on:
         description: "Published release tag to verify (e.g. v0.4.0)"
         required: true
         type: string
+      verify:
+        description: >-
+          Which executable the post-publication job installs: "installer"
+          (default) or "cli".
+        required: false
+        default: installer
+        type: string
       scripts-ref:
         description: >-
           Ref to take the verification scripts from instead of the tag, to
@@ -69,7 +76,10 @@ on:
       - installer/src/bin/package_installer_bin.rs
       - scripts/verify_binstall_artefacts.py
       - scripts/verify_binstall_local.py
+      - scripts/verify_binstall_runner.py
       - scripts/verify_binstall_server.py
+      - scripts/release_asset_layout.py
+      - scripts/release_asset_versions.py
       - scripts/release_assets.py
 
 permissions:
@@ -346,36 +356,44 @@ jobs:
           cargo build --locked -p whitaker
           cargo build --locked -p whitaker-installer --bin whitaker-package-installer --features release-tools
 
-      - name: Package both archives for the host target
+      - name: Package both archives for every supported target
         id: package
         run: |
           set -euxo pipefail
-          host=$(rustc -vV | awk -F ': ' '/host:/ {print $2}')
           version=$(scripts/release_assets.py manifest-version Cargo.toml | cut -d= -f2)
           prerelease="0.4.0-rc.1"
           mkdir -p dist
+          targets=(
+            x86_64-unknown-linux-gnu
+            aarch64-unknown-linux-gnu
+            x86_64-apple-darwin
+            aarch64-apple-darwin
+            x86_64-pc-windows-msvc
+          )
           for packaged_version in "$version" "$prerelease"; do
             for package in whitaker-installer whitaker; do
-              ./target/debug/whitaker-package-installer \
-                --package "$package" \
-                --crate-version "$packaged_version" \
-                --target "$host" \
-                --binary-path "./target/debug/${package}" \
-                --output-dir dist
+              for target in "${targets[@]}"; do
+                ./target/debug/whitaker-package-installer \
+                  --package "$package" \
+                  --crate-version "$packaged_version" \
+                  --target "$target" \
+                  --binary-path "./target/debug/${package}" \
+                  --output-dir dist
+              done
             done
           done
           scripts/generate_checksums.py dist/
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "prerelease=${prerelease}" >> "$GITHUB_OUTPUT"
-          echo "host=${host}" >> "$GITHUB_OUTPUT"
 
-      # The check installs from the archives the packager just produced for the
-      # host target. Cross-target archives cannot be built on this runner, so
-      # the check is scoped to the host; the Windows `.zip` override and `.exe`
-      # naming are covered by the naming `proptest` and by the three-OS
-      # `verify-binstall-cli` job after release. It runs at the release version
-      # and at a pre-release version, so `+` and `-` survive binstall's
-      # rendering.
+      # The check installs from the archives the packager just produced for all
+      # five targets. The packager names and archives bytes for any target
+      # triple; binstall resolves and extracts every cross-target archive
+      # without executing it, so this runner exercises the Windows `.zip`
+      # override and `.exe` member as well as every Unix archive. It runs at
+      # the release version and at a hyphen-only pre-release version, which
+      # binstall preserves; build metadata (`+`) is stripped by binstall and is
+      # covered by the naming property instead.
       - name: Verify binstall resolution at the release and pre-release versions
         env:
           # binstall still reads its own default manifest from the crates.io
@@ -383,25 +401,20 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.package.outputs.version }}
           PRERELEASE: ${{ steps.package.outputs.prerelease }}
-          HOST_TARGET: ${{ steps.package.outputs.host }}
         run: |
           set -euxo pipefail
           scripts/verify_binstall_local.py --dist dist \
             --root-manifest Cargo.toml \
             --installer-manifest installer/Cargo.toml \
-            --target "$HOST_TARGET" \
             --version "$VERSION" \
             --version "$PRERELEASE"
 
       - name: Prove the check can fail (negative control)
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.package.outputs.version }}
-          HOST_TARGET: ${{ steps.package.outputs.host }}
         run: |
           set -euxo pipefail
           scripts/verify_binstall_local.py --dist dist \
             --root-manifest Cargo.toml \
             --installer-manifest installer/Cargo.toml \
-            --target "$HOST_TARGET" \
             --negative-control
