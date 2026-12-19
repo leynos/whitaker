@@ -434,14 +434,17 @@ breaching them.
   Clippy (`--all-features -- -D warnings`) passes for
   `release_naming_properties`, `nextest_slow_filter`,
   `behaviour_release_packaging_cli`, and `behaviour_packaging_cli`; local
-  `cs check` reports 10.00 on every changed/new code file; hosted CI is pending
-  at this checkpoint.
+  `cs check` reports 10.00 on every changed/new code file; hosted CI follows in
+  the next entry.
 - [x] (2026-12-19) Hosted `linux-full` on `1e6f6cad7` failed `lint-whitaker`:
   `bumpy_road_function` flagged `fixed_versions_render_expected_names`. The
   fixed-version assertions were split into small helpers; focused Whitaker
   (`-p whitaker --test release_naming_properties --all-features`), focused
   Clippy (`--all-features -- -D warnings`), and the `release_naming_properties`
   tests (10/10) pass on the repair.
+- [x] (2026-12-19) Hosted CI on `6035c4491` is green: `linux-full` 17m53s,
+  `windows-compat` 1h45m58s, `coverage-check` 49m17s, `Kani and Verus` SUCCESS,
+  `verify-binstall-local` 2m03s (run 50425204206), and CodeScene SUCCESS.
 - [ ] Hosted CI green and merge (owned by `pr-babysitting`).
 - [x] (2026-12-16) `EP-M4` documentation, migration guide, ADR note, and
   roadmap closure written; follow-up issues #745–#748 opened and linked from
@@ -2281,9 +2284,11 @@ Assessment-ID `3-5-3-20261218-02`, base
    `49937330270` (windows-compat 1h54m50s, linux-full 18m15s). Medians:
    windows-compat 1h54m50s, linux-full 18m15s. Branch head `b5a46d838` run
    `50381173453`: linux-full 17m40s, windows-compat 1h14m39s; verify-binstall
-   run `50381172828` local job about 2m01s. All within the 10-minute
-   windows-compat and 8-minute linux-full tolerances; the 30-minute local job
-   limit is satisfied. Re-record the new head's durations after CI.
+   run `50381172828` local job about 2m01s. Repair head `6035c4491` run
+   `50425204183`: linux-full 17m53s, windows-compat 1h45m58s, coverage-check
+   49m17s. All within the 10-minute windows-compat and 8-minute linux-full
+   tolerances; the 30-minute local job limit is satisfied by the 2m03s
+   `verify-binstall-local` job.
 
 ### Seeded-fault obligations revised (2026-12-18)
 
