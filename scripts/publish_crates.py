@@ -18,7 +18,8 @@ already present.
 The script uses the standard library only, because it runs on a release runner
 before any Python package is installed. It never sends a credential to the
 registry API: only ``cargo`` receives ``CARGO_REGISTRY_TOKEN``, through the
-environment it already reads.
+environment it already reads. A version carrying SemVer build metadata is
+refused, because ``cargo binstall`` strips ``+`` and cannot install the archive.
 
 Examples
 --------
@@ -61,6 +62,31 @@ HTTP_NOT_FOUND: typ.Final[int] = 404
 
 class PublishError(Exception):
     """The registry answered ambiguously, or ``cargo publish`` failed."""
+
+
+def reject_build_metadata(version: str) -> None:
+    """Reject a release version carrying SemVer build metadata.
+
+    ``cargo binstall`` strips build metadata from the resolved version, so a
+    published crate version named with ``+`` cannot be installed from its
+    release archive. Publication refuses such a version before asking the
+    registry.
+
+    Parameters
+    ----------
+    version
+        The version every package must carry.
+
+    Raises
+    ------
+    PublishError
+        If ``version`` contains ``+``.
+    """
+    if "+" in version:
+        raise PublishError(
+            f"release version {version!r} contains SemVer build metadata ('+'); "
+            "cargo binstall strips it, so published versions must omit build metadata"
+        )
 
 
 def is_published(registry_api: str, name: str, version: str) -> bool:
@@ -211,8 +237,10 @@ def publish(
     Raises
     ------
     PublishError
-        If a registry answer is ambiguous or ``cargo publish`` fails.
+        If ``version`` carries build metadata, a registry answer is ambiguous,
+        or ``cargo publish`` fails.
     """
+    reject_build_metadata(version)
     missing = unpublished_packages(registry_api, packages, version)
     if not missing:
         print(f"publish_crates: all of {list(packages)} are published at {version}")

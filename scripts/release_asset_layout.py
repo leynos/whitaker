@@ -16,6 +16,9 @@ import zipfile
 from hashlib import sha256
 from pathlib import Path
 
+if typ.TYPE_CHECKING:  # pragma: no cover - typing only
+    from collections.abc import Sequence
+
 #: The two release executables, whose package names lead their archive names.
 PACKAGES: typ.Final[tuple[str, ...]] = ("whitaker", "whitaker-installer")
 
@@ -286,13 +289,40 @@ def _require_single_file(
         )
 
 
-def check_complete(dist: Path, version: str) -> tuple[int, int, int]:
-    """Assert the release set under ``dist`` is complete for ``version``.
+def reject_build_metadata(version: str) -> None:
+    """Reject a release version carrying SemVer build metadata.
 
-    A target with no archive of either package is skipped: a partial release
-    may have lost a whole leg, which the workflow reports separately. A target
-    with one package's archive must have both packages' archives and both
-    sidecars, so a half-built target fails here.
+    ``cargo binstall`` strips build metadata from the version it resolves, so
+    it requests an archive without the ``+`` suffix and a release named with
+    it can never be installed. The packager still renders every admissible
+    version literally; publication and the local dry run reject build metadata
+    here before any archive can reach a release.
+
+    Parameters
+    ----------
+    version
+        The release version, without a leading ``v``.
+
+    Raises
+    ------
+    ReleaseAssetError
+        If ``version`` contains ``+``.
+    """
+    if "+" in version:
+        raise ReleaseAssetError(
+            f"release version {version!r} contains SemVer build metadata ('+'); "
+            "cargo binstall strips it, so archives named with it cannot be installed"
+        )
+
+
+def check_complete(
+    dist: Path, version: str, targets: Sequence[str] = TARGETS
+) -> tuple[int, int, int]:
+    """Assert ``dist`` holds both archives and sidecars for every required target.
+
+    Publication requires all five supported targets by default. The dry run
+    passes only its host target, so the same check serves both the full release
+    inventory and the host-only local build.
 
     Parameters
     ----------
@@ -300,64 +330,61 @@ def check_complete(dist: Path, version: str) -> tuple[int, int, int]:
         The directory holding the release artefacts.
     version
         The release version, without a leading ``v``.
+    targets
+        The targets that must each carry both packages' archives and sidecars;
+        defaults to every supported target.
 
     Returns
     -------
     tuple[int, int, int]
-        ``(targets_present, archives_verified, sidecars_verified)``.
+        ``(targets_verified, archives_verified, sidecars_verified)``.
 
     Raises
     ------
     ReleaseAssetError
-        If a target is half-built, a sidecar is missing or wrong, or the
-        directory holds no archives at all.
+        If ``version`` carries build metadata, a required target is missing or
+        half-built, or a sidecar is missing or wrong.
     """
+    reject_build_metadata(version)
+    if not targets:
+        raise ReleaseAssetError("no targets requested")
     if not dist.is_dir():
         raise ReleaseAssetError(f"not a directory: {dist}")
-    targets_present = 0
     archives_verified = 0
-    for target in TARGETS:
-        verified = _verified_for_target(dist, target, version)
-        if verified is None:
-            continue
-        targets_present += 1
-        archives_verified += verified
-    if archives_verified == 0:
-        raise ReleaseAssetError(f"no release archives for {version} under {dist}")
-    return targets_present, archives_verified, archives_verified
+    for target in targets:
+        archives_verified += _verified_for_target(dist, target, version)
+    return len(targets), archives_verified, archives_verified
 
 
-def _verified_for_target(dist: Path, target: str, version: str) -> int | None:
-    """Verify one target's archives, returning how many were present.
+def _verified_for_target(dist: Path, target: str, version: str) -> int:
+    """Verify one required target's archives, returning how many were present.
 
     Parameters
     ----------
     dist
         The directory holding the release artefacts.
     target
-        A target triple from :data:`TARGETS`.
+        A required target triple.
     version
         The release version, without a leading ``v``.
 
     Returns
     -------
-    int | None
-        The number of archives verified, or ``None`` when the target has no
-        archive of either package.
+    int
+        The number of archives verified.
 
     Raises
     ------
     ReleaseAssetError
-        If the target is half-built or a sidecar is missing or wrong.
+        If the target is missing or half-built, or a sidecar is missing or
+        wrong.
     """
     names = [archive_name(package, target, version) for package in PACKAGES]
     present = [dist / name for name in names if (dist / name).is_file()]
-    if not present:
-        return None
     if len(present) != len(names):
         missing = sorted(set(names) - {path.name for path in present})
         raise ReleaseAssetError(
-            f"target {target} is half-built for {version}; missing {missing}"
+            f"target {target} is missing or half-built for {version}; missing {missing}"
         )
     for path in present:
         verify_sidecar(path)

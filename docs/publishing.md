@@ -291,8 +291,16 @@ workflows publish it alongside the other assets:
 The tagged `release.yml` builds, checks, and uploads, for each of the five
 supported targets, one archive per release executable and a `.sha256` sidecar
 each. `check_glibc_baseline.py` runs over both x86_64 Linux binaries, and
-`scripts/release_assets.py check-complete` refuses a target that carries only
-one of the two.
+`scripts/release_assets.py check-complete` requires both archives and both
+sidecars for every one of the five targets; the dry run passes `--host-target`
+to check only its host target. Build-artefact download failures fail the
+`publish` job rather than being tolerated.
+
+Release versions must omit SemVer build metadata (`+`): `cargo-binstall` strips
+build metadata from the version it resolves, so an archive named with `+`
+cannot be installed. The build leg, publication tag check, `check-complete`,
+`publish_crates.py`, the local binstall verifier, and the dry-run recipe all
+reject such versions.
 
 - **Naming and layout.** `whitaker-installer-<target>-v<version>.tgz` and
   `whitaker-<target>-v<version>.tgz` (`.zip` on `x86_64-pc-windows-msvc`). Each

@@ -23,8 +23,10 @@ Subcommands
     that its ``.sha256`` sidecar verifies.
 ``check-complete``
     Assert the release set under ``DIST`` is complete for ``--version``: every
-    target that has any archive has both packages' archives and both sidecars,
-    and every sidecar verifies.
+    supported target has both packages' archives and both sidecars, and every
+    sidecar verifies. ``--host-target`` narrows the required targets to the
+    dry run's host triple. Build-metadata versions are refused because
+    ``cargo binstall`` strips ``+``.
 ``cli-archives-expected``
     Print ``expected=true`` or ``expected=false`` for ``VERSION``, according to
     the first version that carries ``whitaker-*`` archives.
@@ -67,6 +69,7 @@ from release_asset_layout import (
     is_regular_file_member,
     member_name,
     member_path,
+    reject_build_metadata,
     sidecar_digest,
     verify_sidecar,
 )
@@ -99,6 +102,7 @@ __all__ = [
     "member_name",
     "member_path",
     "parse_semver",
+    "reject_build_metadata",
     "sidecar_digest",
     "verify_sidecar",
 ]
@@ -113,9 +117,10 @@ def _check_archive_command(args: argparse.Namespace) -> int:
 
 def _check_complete_command(args: argparse.Namespace) -> int:
     """Run ``check-complete`` and return its exit code."""
-    targets, archives, sidecars = check_complete(args.dist, args.version)
+    targets = (args.host_target,) if args.host_target else TARGETS
+    checked, archives, sidecars = check_complete(args.dist, args.version, targets)
     print(
-        f"release_assets: complete ({targets} target(s), {archives} archive(s), "
+        f"release_assets: complete ({checked} target(s), {archives} archive(s), "
         f"{sidecars} checksum(s))"
     )
     return 0
@@ -153,6 +158,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     check_complete_parser.add_argument("dist", type=Path)
     check_complete_parser.add_argument("--version", required=True)
+    check_complete_parser.add_argument(
+        "--host-target",
+        metavar="TRIPLE",
+        help="require only this host target (the dry run's host-only mode)",
+    )
     check_complete_parser.set_defaults(handler=_check_complete_command)
 
     expected_parser = subcommands.add_parser(

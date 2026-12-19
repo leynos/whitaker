@@ -77,6 +77,10 @@ jobs:
             echo "::error::Tag ${RELEASE_TAG} does not match the workspace version $version"
             exit 1
           fi
+          if [[ "$version" == *+* ]]; then
+            echo "::error::Workspace version $version contains SemVer build metadata ('+'); cargo binstall strips it, so release archives must not use build metadata."
+            exit 1
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       # The installer is built on its own, never with `-p whitaker`: resolver 2
@@ -403,9 +407,8 @@ jobs:
 
   publish:
     # Fail closed: both build matrices and the compatibility gate must have
-    # succeeded before any release asset is uploaded. The artefact downloads
-    # below still tolerate an individual missing leg so the completeness gate
-    # reports it by name rather than a download action failing opaquely.
+    # succeeded before any release asset is uploaded. Build-artefact download
+    # failures fail the job, and completeness then requires all five targets.
     if: ${{ !cancelled() && needs.build-installer.result == 'success' && needs.build-dependency-binaries.result == 'success' && needs.release-compatibility.result == 'success' && (github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && github.event.inputs.tag != '')) }}
     needs:
       - build-installer
@@ -434,8 +437,12 @@ jobs:
             echo "::error::Tag '$RELEASE_TAG' must start with 'v' (e.g. v0.4.0)"
             exit 1
           fi
-          metadata=$(cargo metadata --no-deps --format-version 1)
           TAG="${RELEASE_TAG#v}"
+          if [[ "$TAG" == *+* ]]; then
+            echo "::error::Tag version '$TAG' contains SemVer build metadata ('+'); cargo binstall strips it, so release versions must not use build metadata."
+            exit 1
+          fi
+          metadata=$(cargo metadata --no-deps --format-version 1)
           for package in "whitaker-common" "whitaker-installer" "whitaker"; do
             package_version=$(jq -r --arg name "$package" \
               '.packages[] | select(.name == $name) | .version' <<<"$metadata")
@@ -450,7 +457,6 @@ jobs:
           done
 
       - name: Download all artefacts
-        continue-on-error: true
         uses: actions/download-artifact@v8
         with:
           pattern: installer-*
@@ -458,7 +464,6 @@ jobs:
           path: dist
 
       - name: Download dependency artefacts
-        continue-on-error: true
         uses: actions/download-artifact@v8
         with:
           pattern: dependency-binaries-*
@@ -527,8 +532,8 @@ jobs:
             exit 1
           fi
 
-      # Every target that produced any archive must carry both executables and
-      # both checksums; a half-built target fails here before upload.
+      # Every supported target must carry both executables and both checksums:
+      # a missing or half-built target fails here before upload.
       - name: Verify the release set is complete
         run: |
           set -euo pipefail
@@ -547,14 +552,6 @@ jobs:
             exit 1
           fi
           ls -lh dist/
-          shopt -s nullglob
-          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu \
-            x86_64-apple-darwin aarch64-apple-darwin x86_64-pc-windows-msvc; do
-            matches=(dist/*"${target}"*)
-            if [[ "${#matches[@]}" -eq 0 ]]; then
-              echo "::warning::No artefacts for ${target}; publishing without it."
-            fi
-          done
 
       - name: Create GitHub Release
         run: |

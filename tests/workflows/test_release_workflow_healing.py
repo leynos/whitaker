@@ -152,8 +152,8 @@ def test_release_publish_fails_closed_on_build_leg_failures() -> None:
     for step_name in ("Download all artefacts", "Download dependency artefacts"):
         step = _find_step_by_name(job["steps"], step_name)
         assert step is not None, f"publish is missing the step '{step_name}'"
-        assert step.get("continue-on-error") is True, (
-            f"'{step_name}' must let the completeness gate name an absent leg"
+        assert "continue-on-error" not in step, (
+            f"'{step_name}' must fail rather than tolerate a missing producer artefact"
         )
 
 

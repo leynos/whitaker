@@ -361,6 +361,10 @@ jobs:
         run: |
           set -euxo pipefail
           version=$(scripts/release_assets.py manifest-version Cargo.toml | cut -d= -f2)
+          if [[ "$version" == *+* ]]; then
+            echo "::error::Workspace version $version contains SemVer build metadata ('+'); cargo binstall strips it, so release versions must omit build metadata."
+            exit 1
+          fi
           prerelease="0.4.0-rc.1"
           mkdir -p dist
           targets=(
@@ -392,8 +396,8 @@ jobs:
       # without executing it, so this runner exercises the Windows `.zip`
       # override and `.exe` member as well as every Unix archive. It runs at
       # the release version and at a hyphen-only pre-release version, which
-      # binstall preserves; build metadata (`+`) is stripped by binstall and is
-      # covered by the naming property instead.
+      # binstall preserves; build metadata (`+`) is rejected at the release and
+      # packaging boundaries because binstall strips it.
       - name: Verify binstall resolution at the release and pre-release versions
         env:
           # binstall still reads its own default manifest from the crates.io

@@ -904,6 +904,12 @@ release-installer-dry-run: ## Build and package the host-platform release archiv
 		echo "Failed to extract the workspace version from Cargo metadata"; \
 		exit 1; \
 	fi; \
+	case "$$VERSION" in \
+		*+*) \
+			echo "Release version $$VERSION contains SemVer build metadata ('+'), which cargo binstall strips"; \
+			exit 1; \
+			;; \
+	esac; \
 	$(CARGO) build $(CARGO_LOCKED) $(BUILD_JOBS) -p whitaker-installer --release --target "$$HOST_TRIPLE"; \
 	$(CARGO) build $(CARGO_LOCKED) $(BUILD_JOBS) -p whitaker --release --target "$$HOST_TRIPLE"; \
 	$(CARGO) build $(CARGO_LOCKED) $(BUILD_JOBS) --release -p whitaker-installer --features release-tools --bin whitaker-package-installer --target "$$HOST_TRIPLE"; \
@@ -949,7 +955,8 @@ release-installer-dry-run: ## Build and package the host-platform release archiv
 	scripts/release_assets.py check-archive \
 		"$$DIST_DIR/whitaker-$$HOST_TRIPLE-v$$VERSION.$$EXT" \
 		--member "whitaker-$$HOST_TRIPLE-v$$VERSION/whitaker$$BIN_SUFFIX"; \
-	scripts/release_assets.py check-complete "$$DIST_DIR" --version "$$VERSION"; \
+	scripts/release_assets.py check-complete "$$DIST_DIR" \
+		--version "$$VERSION" --host-target "$$HOST_TRIPLE"; \
 	"$$CLI_BIN" --version
 
 # The Rust suite is executed once per pull request, by the coverage lane.

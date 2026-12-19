@@ -13,6 +13,7 @@ Run via ``make test-workflow-contracts``.
 from __future__ import annotations
 
 import importlib
+import subprocess
 import sys
 import tomllib
 import types
@@ -185,6 +186,104 @@ def test_request_log_requires_a_success() -> None:
     log.record("/v0.4.0/whitaker-x86_64-unknown-linux-gnu-v0.4.0.tgz", 404)
     with pytest.raises(artefacts.VerificationError, match="no request returned 200"):
         runner.assert_requests(log, VERSION, ("x86_64-unknown-linux-gnu",))
+
+
+# ---------------------------------------------------------------------------
+# Negative control
+# ---------------------------------------------------------------------------
+
+
+def _selected(package: str = "whitaker") -> runner.CaseTargets:
+    """Return the selected case for one package and Linux target."""
+    return runner.CaseTargets(
+        package=package,
+        version=VERSION,
+        target="x86_64-unknown-linux-gnu",
+        source_manifest=Path("Cargo.toml"),
+    )
+
+
+def _completed(
+    returncode: int, stdout: str = "", stderr: str = ""
+) -> subprocess.CompletedProcess[bytes]:
+    """Return a finished-process record with UTF-8 output."""
+    return subprocess.CompletedProcess(
+        [], returncode, stdout=stdout.encode(), stderr=stderr.encode()
+    )
+
+
+def _selected_log(package: str = "whitaker", status: int = 200) -> runner.RequestLog:
+    """Return a request log holding one selected-archive request."""
+    log = runner.RequestLog()
+    archive = artefacts.archive_name(package, "x86_64-unknown-linux-gnu", VERSION)
+    log.record(f"/v{VERSION}/{archive}", status)
+    return log
+
+
+def test_negative_control_requires_the_selected_archive_success() -> None:
+    """A request for another package's archive does not satisfy the control."""
+    log = runner.RequestLog()
+    log.record("/v0.4.0/whitaker-installer-x86_64-unknown-linux-gnu-v0.4.0.tgz", 200)
+    with pytest.raises(artefacts.VerificationError, match="selected archive"):
+        runner.assert_negative_control(
+            log, _completed(94, "absent-dir/whitaker"), _selected()
+        )
+
+
+def test_negative_control_rejects_a_successful_install() -> None:
+    """The negative control fails when binstall exits zero."""
+    with pytest.raises(artefacts.VerificationError, match="installed successfully"):
+        runner.assert_negative_control(
+            _selected_log(), _completed(0, "absent-dir/whitaker"), _selected()
+        )
+
+
+def test_negative_control_rejects_an_unrelated_exit() -> None:
+    """A non-94 failure exit does not prove the disabled-strategy path."""
+    with pytest.raises(artefacts.VerificationError, match="expected 94"):
+        runner.assert_negative_control(
+            _selected_log(),
+            _completed(1, "TLS handshake failed"),
+            _selected(),
+        )
+
+
+def test_negative_control_rejects_a_failure_without_the_corrupt_path() -> None:
+    """A failure that never names absent-dir is not attributed to bin-dir."""
+    with pytest.raises(artefacts.VerificationError, match="corrupted bin-dir"):
+        runner.assert_negative_control(
+            _selected_log(),
+            _completed(94, "ERROR Fatal error: Fallback to cargo-install is disabled"),
+            _selected(),
+        )
+
+
+def test_negative_control_accepts_the_corrupt_bin_dir_failure() -> None:
+    """The real corrupt-bin-dir failure names absent-dir and exits 94."""
+    runner.assert_negative_control(
+        _selected_log(),
+        _completed(
+            94,
+            "ERROR Error while downloading and extracting: bin file "
+            ".../absent-dir/whitaker not found",
+        ),
+        _selected(),
+    )
+
+
+def test_verify_rejects_build_metadata_versions(tmp_path: Path) -> None:
+    """A version carrying '+' is refused before any archive is served."""
+    with pytest.raises(artefacts.VerificationError, match="build metadata"):
+        verify.verify(
+            tmp_path,
+            verify.VerifyRequest(
+                manifests={},
+                versions=[f"{VERSION}+b.5"],
+                targets=("x86_64-unknown-linux-gnu",),
+                binstall=("cargo", "binstall"),
+                negative_control=False,
+            ),
+        )
 
 
 # ---------------------------------------------------------------------------

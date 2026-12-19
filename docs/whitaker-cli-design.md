@@ -1044,8 +1044,11 @@ The design choices that matter:
   publication, `verify-binstall` and `verify-binstall-cli` install the released
   archives on Linux, macOS, and Windows. `release-compatibility` fails unless
   both build matrices succeeded, then runs both binaries and compares their
-  `--version` output; `publish` requires both producers and compatibility, and
-  `release_assets.py check-complete` refuses a target carrying only one archive.
+  `--version` output; `publish` requires both producers and compatibility, its
+  build-artefact downloads fail closed, and `release_assets.py check-complete`
+  requires both archives and both sidecars for all five targets (the dry run
+  selects its host target). Release versions with SemVer build metadata are
+  rejected because `cargo-binstall` strips `+`.
 - **The packager's name is retained.** The `whitaker-package-installer`
   binary, the `build-installer` job, the `installer-<target>` artefact, and the
   `release-installer-dry-run` target are documented as covering both

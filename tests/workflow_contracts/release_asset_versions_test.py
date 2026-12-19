@@ -186,4 +186,4 @@ def test_cli_exits_one_with_a_named_reason(
         release_assets.main(["check-complete", str(tmp_path), "--version", VERSION])
         == 1
     )
-    assert "no release archives" in capsys.readouterr().err
+    assert "missing or half-built" in capsys.readouterr().err

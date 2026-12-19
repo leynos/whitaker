@@ -33,7 +33,7 @@ if typ.TYPE_CHECKING:  # pragma: no cover - typing only
     from collections.abc import Sequence
 
 #: binstall's exit code when every strategy it may use is disabled and none
-#: applies; the negative control requires a non-zero outcome.
+#: applies; the negative control requires exactly this outcome.
 DISABLED_STRATEGY_EXIT: typ.Final[int] = 94
 
 #: The hash buffer size; large enough to keep syscalls low without loading an
@@ -138,7 +138,13 @@ def extract_member(archive: Path, member: str, destination: Path) -> Path:
     return destination
 
 
-def assert_requests(log: RequestLog, version: str, targets: Sequence[str]) -> None:
+def assert_requests(
+    log: RequestLog,
+    version: str,
+    targets: Sequence[str],
+    *,
+    packages: Sequence[str] = PACKAGES,
+) -> None:
     """Assert every request was for an expected archive and one succeeded.
 
     Parameters
@@ -149,6 +155,9 @@ def assert_requests(log: RequestLog, version: str, targets: Sequence[str]) -> No
         The version served.
     targets
         The targets the check resolves.
+    packages
+        The packages whose archives may be requested; defaults to both release
+        executables.
 
     Raises
     ------
@@ -157,7 +166,7 @@ def assert_requests(log: RequestLog, version: str, targets: Sequence[str]) -> No
     """
     allowed = {
         f"/v{version}/{archive_name(package, target, version)}"
-        for package in PACKAGES
+        for package in packages
         for target in targets
     }
     unexpected = sorted({path for path in log.paths() if path not in allowed})
@@ -165,6 +174,37 @@ def assert_requests(log: RequestLog, version: str, targets: Sequence[str]) -> No
         raise VerificationError(f"unexpected request paths: {unexpected}")
     if not log.succeeded():
         raise VerificationError("no request returned 200")
+
+
+def assert_archive_request(
+    log: RequestLog, package: str, version: str, target: str
+) -> None:
+    """Assert the selected archive, and no other, returned HTTP 200.
+
+    Parameters
+    ----------
+    log
+        The server's request log.
+    package
+        The package whose archive the case must fetch.
+    version
+        The version served.
+    target
+        The target whose archive the case must fetch.
+
+    Raises
+    ------
+    VerificationError
+        If a request path was unexpected or the selected archive was not
+        served with HTTP 200.
+    """
+    expected = f"/v{version}/{archive_name(package, target, version)}"
+    if (expected, 200) not in log.entries:
+        raise VerificationError(
+            f"selected archive {expected} was not served with HTTP 200; "
+            f"saw {log.entries}"
+        )
+    assert_requests(log, version, (target,), packages=(package,))
 
 
 @dataclass(frozen=True)
@@ -229,15 +269,17 @@ def run_case(context: RunContext, server: LocalServer, selected: CaseTargets) ->
     case_log = RequestLog(entries=server.log.entries[before:])
 
     if context.negative_control:
-        _check_negative_control(case_log, completed)
+        assert_negative_control(case_log, completed, selected)
     else:
         _check_positive_case(context, selected, case, case_log, completed)
 
 
-def _check_negative_control(
-    case_log: RequestLog, completed: subprocess.CompletedProcess[bytes]
+def assert_negative_control(
+    case_log: RequestLog,
+    completed: subprocess.CompletedProcess[bytes],
+    selected: CaseTargets,
 ) -> None:
-    """Require a fetched archive and a non-zero exit from the negative control.
+    """Require the corrupt ``bin-dir`` to cause the negative control failure.
 
     Parameters
     ----------
@@ -245,16 +287,35 @@ def _check_negative_control(
         The requests this case made.
     completed
         The finished ``cargo binstall`` process.
+    selected
+        The package, version, and target this case installed from.
 
     Raises
     ------
     VerificationError
-        If nothing was fetched or the install unexpectedly succeeded.
+        If the selected archive was not served with HTTP 200, the process did
+        not fail with binstall's disabled-strategy exit code, or the failure
+        output does not name the corrupted ``bin-dir``.
     """
-    if not case_log.succeeded():
-        raise VerificationError("the negative control fetched nothing")
+    assert_archive_request(
+        case_log, selected.package, selected.version, selected.target
+    )
     if completed.returncode == 0:
         raise VerificationError("the negative control installed successfully")
+    detail = (completed.stdout + completed.stderr).decode(errors="replace")
+    if completed.returncode != DISABLED_STRATEGY_EXIT:
+        raise VerificationError(
+            "the negative control exited "
+            f"{completed.returncode}, expected {DISABLED_STRATEGY_EXIT} "
+            f"after a fetch with the corrupted bin-dir: {detail}"
+        )
+    suffix = ".exe" if selected.target == WINDOWS_TARGET else ""
+    binary = f"{selected.package}{suffix}"
+    if "absent-dir" not in detail or binary not in detail:
+        raise VerificationError(
+            "the negative control failed without naming the corrupted "
+            f"bin-dir path for {binary}: {detail}"
+        )
 
 
 def _check_positive_case(
@@ -293,7 +354,7 @@ def _check_positive_case(
             f"binstall failed for {package}@{version} {target} "
             f"(exit {completed.returncode}): {detail}"
         )
-    assert_requests(case_log, version, (target,))
+    assert_archive_request(case_log, package, version, target)
     installed = installed_binary(case.root, package, target)
     reference = extract_member(
         context.dist / archive_name(package, target, version),

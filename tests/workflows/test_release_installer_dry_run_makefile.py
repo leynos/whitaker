@@ -144,6 +144,9 @@ def test_release_dry_run_generates_and_validates_checksums(
     assert 'release_assets.py check-complete "$$DIST_DIR"' in (
         release_installer_dry_run_recipe
     ), "release dry run must check the set is complete"
+    assert '--host-target "$$HOST_TRIPLE"' in (release_installer_dry_run_recipe), (
+        "release dry run must scope completeness to its host target"
+    )
 
 
 def test_release_dry_run_packages_and_runs_both_executables(

@@ -4121,12 +4121,13 @@ with a contract test in `tests/workflow_contracts/`:
 - `release_assets.py` holds the naming scheme and the checks that depend on it:
   `check-archive` (exactly one regular-file member and a verifying sidecar,
   rejecting extra directories, symlinks, sparse entries, and the DOS directory
-  attribute), `check-complete` (every target with any archive carries both
-  packages and both sidecars), `cli-archives-expected` (the 0.4.0 CLI-archive
-  floor), and `manifest-version` (a member's inherited workspace version). Its
-  layout and checksum rules live in `release_asset_layout.py` and its SemVer
-  and manifest rules in `release_asset_versions.py`; both are
-  standard-library-only siblings imported by the script.
+  attribute), `check-complete` (all five targets carry both packages and both
+  sidecars; `--host-target` is the dry run's host-only mode; build-metadata
+  versions are refused), `cli-archives-expected` (the 0.4.0 CLI-archive floor),
+  and `manifest-version` (a member's inherited workspace version). Its layout
+  and checksum rules live in `release_asset_layout.py` and its SemVer and
+  manifest rules in `release_asset_versions.py`; both are standard-library-only
+  siblings imported by the script.
 - `publish_crates.py` publishes the three crates through one re-runnable,
   verified `cargo publish`, skipping any version the registry already has.
 - `verify_binstall_local.py` runs the real `cargo binstall` against archives the
@@ -4138,9 +4139,12 @@ with a contract test in `tests/workflow_contracts/`:
   by the script. The `verify-binstall-local` job packages host-built bytes
   under every supported target triple and runs the check at the release version
   and the `0.4.0-rc.1` pre-release version, then runs its `--negative-control`
-  to prove the check can fail. The packager does not execute cross-target
-  bytes; binstall resolves and extracts every target's archive, including the
-  Windows `.zip` override and `.exe` member.
+  to prove the check can fail. The negative control requires the selected
+  archive's successful request, binstall's disabled-strategy exit code, and
+  failure output naming the corrupted `bin-dir`. Build-metadata versions are
+  rejected at the release boundary and by the verifier. The packager does not
+  execute cross-target bytes; binstall resolves and extracts every target's
+  archive, including the Windows `.zip` override and `.exe` member.
 
 These scripts use `uv run --script` with `dependencies = []`, so a release
 never installs a Python package, and each passes Ruff under `ruff.toml`.

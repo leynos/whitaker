@@ -232,44 +232,63 @@ def test_check_complete_accepts_a_complete_set(tmp_path: Path) -> None:
     assert sidecars == archives
 
 
-def test_check_complete_accepts_an_absent_target_but_not_a_half_built_one(
+def test_check_complete_requires_every_supported_target(tmp_path: Path) -> None:
+    """A publication set missing a supported target fails the gate."""
+    _complete_dist(tmp_path, targets=TARGETS[:-1])
+    with pytest.raises(ReleaseAssetError, match="missing or half-built"):
+        check_complete(tmp_path, VERSION)
+
+
+def test_check_complete_host_only_mode_requires_just_the_host_target(
     tmp_path: Path,
 ) -> None:
-    """A target with neither package is skipped; a half-built one fails."""
-    _complete_dist(tmp_path, targets=("x86_64-unknown-linux-gnu",))
-    targets, archives, _ = check_complete(tmp_path, VERSION)
+    """The dry run's host-only mode checks its host target alone."""
+    host = "x86_64-unknown-linux-gnu"
+    _complete_dist(tmp_path, targets=(host,))
+    targets, archives, _ = check_complete(tmp_path, VERSION, targets=(host,))
     assert targets == 1
     assert archives == len(PACKAGES)
 
-    _write_archive(tmp_path, "whitaker", "aarch64-apple-darwin", VERSION)
+
+def test_check_complete_rejects_a_half_built_target(tmp_path: Path) -> None:
+    """A target carrying one package's archive but not the other fails."""
+    _complete_dist(tmp_path)
+    archive = tmp_path / archive_name("whitaker", "aarch64-apple-darwin", VERSION)
+    archive.unlink()
+    archive.with_name(f"{archive.name}.sha256").unlink()
     with pytest.raises(ReleaseAssetError, match="half-built"):
         check_complete(tmp_path, VERSION)
 
 
+def test_check_complete_rejects_build_metadata_versions(tmp_path: Path) -> None:
+    """A version carrying SemVer build metadata cannot be installed by binstall."""
+    with pytest.raises(ReleaseAssetError, match="build metadata"):
+        check_complete(tmp_path, f"{VERSION}+b.5")
+
+
 def test_check_complete_rejects_a_missing_sidecar(tmp_path: Path) -> None:
     """A complete archive set with one sidecar missing is refused."""
-    _complete_dist(tmp_path, targets=("x86_64-unknown-linux-gnu",))
-    sidecar = (
-        tmp_path
-        / f"{archive_name('whitaker', 'x86_64-unknown-linux-gnu', VERSION)}.sha256"
-    )
+    host = "x86_64-unknown-linux-gnu"
+    _complete_dist(tmp_path, targets=(host,))
+    sidecar = tmp_path / f"{archive_name('whitaker', host, VERSION)}.sha256"
     sidecar.unlink()
     with pytest.raises(ReleaseAssetError, match="missing checksum sidecar"):
-        check_complete(tmp_path, VERSION)
+        check_complete(tmp_path, VERSION, targets=(host,))
 
 
 def test_check_complete_rejects_a_wrong_sidecar(tmp_path: Path) -> None:
     """A sidecar whose digest does not verify blocks the set."""
-    _complete_dist(tmp_path, targets=("x86_64-unknown-linux-gnu",))
-    archive = tmp_path / archive_name("whitaker", "x86_64-unknown-linux-gnu", VERSION)
+    host = "x86_64-unknown-linux-gnu"
+    _complete_dist(tmp_path, targets=(host,))
+    archive = tmp_path / archive_name("whitaker", host, VERSION)
     archive.write_bytes(archive.read_bytes() + b"tampered")
     with pytest.raises(ReleaseAssetError, match="checksum mismatch"):
-        check_complete(tmp_path, VERSION)
+        check_complete(tmp_path, VERSION, targets=(host,))
 
 
 def test_check_complete_rejects_an_empty_dist(tmp_path: Path) -> None:
     """A directory with no archives is refused."""
-    with pytest.raises(ReleaseAssetError, match="no release archives"):
+    with pytest.raises(ReleaseAssetError, match="missing or half-built"):
         check_complete(tmp_path, VERSION)
 
 
@@ -281,13 +300,44 @@ def test_check_complete_rejects_an_empty_dist(tmp_path: Path) -> None:
 def test_cli_reports_a_complete_set(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The check-complete subcommand reports the counts on success."""
+    """The host-only mode checks the dry run's host target."""
+    host = "x86_64-unknown-linux-gnu"
+    _complete_dist(tmp_path, targets=(host,))
+    assert (
+        release_assets.main(
+            [
+                "check-complete",
+                str(tmp_path),
+                "--version",
+                VERSION,
+                "--host-target",
+                host,
+            ]
+        )
+        == 0
+    )
+    assert "complete (1 target(s)" in capsys.readouterr().out
+
+
+def test_cli_defaults_to_every_supported_target(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Without --host-target the CLI requires all five targets."""
     _complete_dist(tmp_path, targets=("x86_64-unknown-linux-gnu",))
     assert (
         release_assets.main(["check-complete", str(tmp_path), "--version", VERSION])
-        == 0
+        == 1
     )
-    assert "complete" in capsys.readouterr().out
+    assert "missing or half-built" in capsys.readouterr().err
+
+
+def test_dry_run_uses_host_only_completeness_mode() -> None:
+    """The dry run scopes completeness to its host triple."""
+    makefile = (REPOSITORY_ROOT / "Makefile").read_text(encoding="utf-8")
+    assert (
+        'release_assets.py check-complete "$$DIST_DIR" \\\n'
+        '\t\t--version "$$VERSION" --host-target "$$HOST_TRIPLE"'
+    ) in makefile, "release-installer-dry-run must pass --host-target HOST_TRIPLE"
 
 
 def test_script_is_a_uv_script_with_no_dependencies() -> None:

@@ -261,6 +261,14 @@ def test_dry_run_reports_without_calling_cargo(tmp_path: FilePath) -> None:
     assert "would run cargo publish --locked" in completed.stdout
 
 
+def test_build_metadata_version_is_rejected_before_the_registry() -> None:
+    """A '+' version is refused before any registry request or publication."""
+    with pytest.raises(publish_crates.PublishError, match="build metadata"):
+        publish_crates.publish(
+            "http://127.0.0.1:9", PACKAGES, f"{VERSION}+b.5", dry_run=True
+        )
+
+
 def test_publish_command_matches_the_documented_shape() -> None:
     """The argument vector is ``cargo publish --locked`` plus one ``-p`` each."""
     assert publish_crates.publish_command(PACKAGES) == [

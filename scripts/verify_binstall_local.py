@@ -96,6 +96,7 @@ def verify(dist: Path, request: VerifyRequest) -> None:
     binstall = request.binstall
     negative_control = request.negative_control
     for version in versions:
+        _reject_build_metadata(version)
         verify_dist(dist, version, targets)
 
     work_root = Path(tempfile.mkdtemp(prefix="verify-binstall-local-"))
@@ -127,6 +128,30 @@ def verify(dist: Path, request: VerifyRequest) -> None:
                         )
     finally:
         shutil.rmtree(work_root, ignore_errors=True)
+
+
+def _reject_build_metadata(version: str) -> None:
+    """Reject a version carrying SemVer build metadata.
+
+    ``cargo binstall`` strips ``+`` before rendering its URL, so it can never
+    fetch an archive named with build metadata. Rejecting the version here
+    gives a clear failure instead of letting the tool 404 and fall back.
+
+    Parameters
+    ----------
+    version
+        The release version, without a leading ``v``.
+
+    Raises
+    ------
+    VerificationError
+        If ``version`` contains ``+``.
+    """
+    if "+" in version:
+        raise VerificationError(
+            f"version {version!r} contains SemVer build metadata ('+'); "
+            "cargo binstall strips it, so the archive cannot be fetched"
+        )
 
 
 def manifest_version(manifest: Path) -> str:

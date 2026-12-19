@@ -62,3 +62,67 @@ def test_compatibility_steps_fail_when_a_producer_failed() -> None:
     assert guard_index == 0, "the guard must run before any checkout or download"
     guard = str(steps[guard_index].get("run", ""))
     assert "exit 1" in guard, "the guard must fail closed, not warn"
+
+
+def test_publish_downloads_fail_closed_and_completeness_requires_all_targets() -> None:
+    """A missing download fails publish, and completeness checks all five targets."""
+    steps = _job("publish").get("steps") or []
+    for name in ("Download all artefacts", "Download dependency artefacts"):
+        step = next((item for item in steps if item.get("name") == name), None)
+        assert step is not None, f"publish is missing the step {name!r}"
+        assert "continue-on-error" not in step, (
+            f"{name} must fail rather than tolerate a missing producer artefact"
+        )
+    check = next(
+        (
+            item
+            for item in steps
+            if item.get("name") == "Verify the release set is complete"
+        ),
+        None,
+    )
+    assert check is not None, "publish must verify the release set is complete"
+    script = str(check.get("run", ""))
+    assert "scripts/release_assets.py check-complete dist" in script
+    assert "--host-target" not in script, (
+        "publication must require every supported target, not the dry run's host"
+    )
+
+
+def test_release_boundaries_reject_build_metadata_versions() -> None:
+    """The build leg, publish tag check, and local check reject '+' versions."""
+    installer_steps = _job("build-installer").get("steps") or []
+    version_step = next(
+        (
+            step
+            for step in installer_steps
+            if step.get("name") == "Read version from Cargo.toml"
+        ),
+        None,
+    )
+    assert version_step is not None, "build-installer must read the workspace version"
+    assert "build metadata" in str(version_step.get("run", "")), (
+        "the build leg must reject SemVer build metadata before packaging"
+    )
+    publish_steps = _job("publish").get("steps") or []
+    tag_step = next(
+        (
+            step
+            for step in publish_steps
+            if step.get("name") == "Verify tag matches every crate version"
+        ),
+        None,
+    )
+    assert tag_step is not None, "publish must check the tag against the crates"
+    assert "build metadata" in str(tag_step.get("run", "")), (
+        "the publish tag check must reject SemVer build metadata"
+    )
+    local_scripts = "\n".join(
+        str(step.get("run", ""))
+        for step in (
+            _job("verify-binstall-local", "verify-binstall.yml").get("steps") or []
+        )
+    )
+    assert "build metadata" in local_scripts, (
+        "the local binstall job must reject a build-metadata workspace version"
+    )

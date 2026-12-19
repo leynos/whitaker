@@ -301,11 +301,14 @@ breaching them.
   medium. Likelihood: low. Mitigation (2026-12-18): `release-compatibility` now
   starts with `Require successful build matrices`, which exits 1 unless both
   producer matrices report success, and the `publish` condition requires both
-  producer results and compatibility to be `success`. The silent early skip is
-  gone. The guard and conditions are pinned by
-  `release_fail_closed_contract_test.py`; `REQ-ARCHIVES` and
-  `docs/publishing.md` state this behaviour. The earlier follow-up issue for
-  the download condition is superseded by this repair.
+  producer results and compatibility to be `success`. Assessment
+  `3-5-3-20261219-03` closed the remaining route: `publish`'s build-artefact
+  downloads no longer use `continue-on-error`, and `check-complete` requires
+  all five supported targets (the dry run passes `--host-target`). The silent
+  early skip is gone. The guards, downloads, and target requirement are pinned
+  by `release_fail_closed_contract_test.py` and `release_assets_test.py`;
+  `REQ-ARCHIVES` and `docs/publishing.md` state this behaviour. The earlier
+  follow-up issue for the download condition is superseded by this repair.
 - Risk: a crates.io publication fails part-way. Severity: high. Likelihood:
   low. Mitigation: `scripts/publish_crates.py` (D-4) skips every package whose
   version is already in the registry. It then publishes the remainder with one
@@ -445,6 +448,20 @@ breaching them.
 - [x] (2026-12-19) Hosted CI on `6035c4491` is green: `linux-full` 17m53s,
   `windows-compat` 1h45m58s, `coverage-check` 49m17s, `Kani and Verus` SUCCESS,
   `verify-binstall-local` 2m03s (run 50425204206), and CodeScene SUCCESS.
+- [x] (2026-12-19) Assessment `3-5-3-20261219-03` findings repaired:
+  `check-complete` requires all five targets by default and accepts
+  `--host-target HOST_TRIPLE` for the dry run; `publish` no longer tolerates
+  build-artefact download errors and no longer warns on missing targets;
+  build-metadata versions are rejected at every release boundary; the negative
+  control requires the selected archive's 200, exit 94, and the corrupted
+  `absent-dir` path; and the plan's remaining manual seeded-fault statements
+  now point to the permanent rejection tests. Local validation: focused
+  workflow contracts 92 passed; full `make test-workflow-contracts` 1,219
+  passed; `make check-fmt`, `make lint-python`, `make markdownlint`,
+  `make interrogate` (100%), and `actionlint` pass; real local binstall
+  positive and negative controls pass for both packages at `0.3.0` and
+  `0.4.0-rc.1` across all five targets; local `cs check` reports 10.00 on every
+  changed/new Python file.
 - [ ] Hosted CI green and merge (owned by `pr-babysitting`).
 - [x] (2026-12-16) `EP-M4` documentation, migration guide, ADR note, and
   roadmap closure written; follow-up issues #745–#748 opened and linked from
@@ -850,6 +867,17 @@ breaching them.
   obligations are revised to the permanent rejection tests recorded in
   `Artefacts and notes`. Date/Author: 2026-12-18, implementation agent from
   assessment `3-5-3-20261218-02`.
+- D-15. Decision: assessment `3-5-3-20261219-03` reconciliation (2026-12-19).
+  `check-complete` requires all five supported targets by default and exposes
+  `--host-target` as the dry run's host-only mode; `publish`'s build-artefact
+  downloads fail closed; build-metadata (`+`) versions are rejected at the
+  release boundary (build leg, publish tag check, `check-complete`,
+  `publish_crates.py`, the local verifier, and the dry run) because binstall
+  strips them; and `--negative-control` requires the selected archive's 200,
+  exit 94, and failure output naming the corrupted `bin-dir`. The plan's
+  remaining manual seeded-fault statements now refer to the revised permanent
+  rejection tests. Date/Author: 2026-12-19, implementation agent from assessment
+  `3-5-3-20261219-03`.
 
 ## Outcomes & retrospective
 
@@ -869,7 +897,8 @@ Delivered:
 Verified locally so far: `make check-fmt`, `make markdownlint` (including
 `make spelling`), `make nixie`, `make interrogate` (100%), `make lint-python`,
 and `make test-workflow-contracts` (1,198 passed on 2026-12-18; 1,205 after the
-2026-12-19 review-round-02 repair), plus Ruff on every new Python file.
+2026-12-19 review-round-02 repair; 1,219 after the assessment-03 repair), plus
+Ruff on every new Python file.
 
 Retrospective observations:
 
@@ -1246,7 +1275,9 @@ workspace version that all three crates inherit.
   command names no package other than `whitaker-installer`.
 - `INV-VERSION-SAFE` (D-10): `ReleaseVersion::try_from` accepts exactly the
   admissible strings. It accepts every SemVer 2.0.0 string and rejects every
-  string that is empty or contains any other character.
+  string that is empty or contains any other character. The release boundary
+  rejects a version containing `+` because `cargo-binstall` strips SemVer build
+  metadata before resolving the archive name.
 - `INV-LOCKSTEP` (`REQ-LOCKSTEP`):
   - The three manifests inherit `version.workspace`.
   - The `publish` job and every build leg compare the tag with each of the
@@ -1254,8 +1285,10 @@ workspace version that all three crates inherit.
     on a tag without a leading `v`.
 - `INV-RELEASE-COMPLETE` (`REQ-ARCHIVES`, `REQ-MIRROR`):
   - `release_assets.py check-complete dist/ --version V` fails unless every
-    target that has any archive has both packages' archives and all their
-    sidecars, and every sidecar verifies against its archive.
+    supported target has both packages' archives and all their sidecars, and
+    every sidecar verifies against its archive. The dry run passes
+    `--host-target TRIPLE` so only its host target is required. A version
+    carrying build metadata is rejected before any archive is checked.
   - `release_assets.py check-archive` requires exactly one member, a regular
     file (not a GNU sparse entry), at the expected path; extra tar members and
     ZIP symlinks are rejected.
@@ -1476,7 +1509,8 @@ workspace version that all three crates inherit.
   - a complete set passes;
   - a missing `whitaker` archive, a missing sidecar, and a sidecar whose
     digest does not match its archive each fail with a named reason;
-  - a target with neither package passes.
+  - a missing supported target fails; the host-only mode accepts a single
+    host target; a build-metadata version fails before archive checks.
 - `cli-archives-expected` cases: `0.3.0`, `0.3.9`, and `0.4.0-rc.1` give
   `false`; `0.4.0`, `0.4.0+build.5`, `0.4.1`, and `1.0.0` give `true`.
 - Hypothesis property: generated SemVer pairs agree with a reference
@@ -1545,15 +1579,19 @@ workspace version that all three crates inherit.
 - Build metadata (`+b.5`) is not passed through binstall: the real tool strips
   it, so a `0.4.0-rc.1+b.5` run requests `v0.4.0-rc.1`. That rendering is
   covered by the naming property's fixed row `10.20.30-rc.1+build.5` and its
-  build-metadata property; the local tool check does not repeat it.
+  build-metadata property; the local tool check does not repeat it. The release
+  boundary (build leg, publish tag check, `check-complete`,
+  `publish_crates.py`, the local verifier, and the dry run) rejects versions
+  carrying `+` before an archive can be published or installed.
 - Pure parts (manifest synthesis, origin rewrite, request-log assertions,
   one-case command and assertion helpers) are tested in
   `tests/workflow_contracts/verify_binstall_local_test.py`.
 - Non-vacuity: `--negative-control` corrupts `bin-dir` in the synthesized
-  manifest. It requires binstall to exit non-zero (94 in the planning probe)
-  after the server has logged a successful GET of the right asset, so the
-  failure is shown to be about layout, not TLS or reachability. The CI job runs
-  the negative control after the positive run.
+  manifest. It requires the selected archive's request to return HTTP 200, an
+  exit code of exactly 94 (`DISABLED_STRATEGY_EXIT`), and the failure output to
+  name the corrupted `absent-dir` path for the selected binary, so an unrelated
+  TLS, download, or argument failure is rejected. The CI job runs the negative
+  control after the positive run.
 - Job: Linux only, with `timeout-minutes: 30`, `setup-rust` with its
   sccache, and `setup-uv`. It builds the dev profile, because naming and layout
   do not depend on the build profile. It runs on pull requests that touch
@@ -1811,9 +1849,10 @@ cargo nextest run -p whitaker --test release_naming_properties --test behaviour_
 cargo test --doc -p whitaker-installer --all-features release_packaging
 ```
 
-Then run the milestone gates (see `Concrete steps`). Run the seeded faults for
-`INV-NAME`, `INV-MEMBER`, and `INV-NAMESPACE` once each, record them in
-`Artefacts and notes`, and revert them.
+Then run the milestone gates (see `Concrete steps`). The earlier seeded-fault
+runs for `INV-NAME`, `INV-MEMBER`, and `INV-NAMESPACE` are revised to the
+permanent rejection tests recorded in `Artefacts and notes`; run those tests
+and record their results.
 
 ### `EP-M2` the release pipeline builds, checks, and publishes `whitaker`
 
@@ -2053,8 +2092,9 @@ Every hit is either updated or justified in `Decision log`.
 - Requirements: `GAP-PACKAGER`. Discharges `INV-NAME`, `INV-MEMBER`,
   `INV-NAMESPACE` (the Rust half), `INV-INSTALLER-STABLE` (the naming half), and
   `INV-VERSION-SAFE`.
-- Acceptance evidence: the focused tests pass, with red and seeded-fault
-  evidence recorded. `make check-fmt`, `make lint`, `make test`, and
+- Acceptance evidence: the focused tests pass, with red evidence recorded and
+  the seeded-fault obligations covered by the permanent rejection tests in
+  `Artefacts and notes`. `make check-fmt`, `make lint`, `make test`, and
   `make test-doc` pass.
 - Conformance check:
   - `REQ-INSTALLER-UNCHANGED` holds: the snapshot is unchanged.
@@ -2174,9 +2214,9 @@ The work is accepted when all of the following hold:
   run's output with the pinned `cargo-binstall`, at the release version and at
   the hyphen-only pre-release version `0.4.0-rc.1`, for all five targets. Its
   log shows only expected request paths, with matching hashes, and its negative
-  control fails for the layout reason. Build-metadata `+b.5` rendering is
-  covered by the naming property, not by the real binstall check, because
-  binstall strips build metadata from the version it resolves.
+  control fails for the layout reason after the selected archive's 200. The
+  release boundary rejects `+` versions before publication; build-metadata
+  rendering remains covered by the naming property.
 - These new and changed tests pass, and each failed for the intended reason
   before its implementation:
   - `release_naming_properties`, `release_version_tests`, and the
@@ -2453,7 +2493,10 @@ build metadata from the version it resolves, requesting `v0.4.0-rc.1` while the
 synthesized archive was named `v0.4.0-rc.1+b.5`, so the fetch 404ed and fell
 back. The local job and script now use the hyphen-only `0.4.0-rc.1`; do not
 cite the `+b.5` rows as evidence for build-metadata handling. The naming
-property's fixed row covers `+` rendering without binstall.
+property's fixed row covers `+` rendering without binstall. Assessment
+`3-5-3-20261219-03` confirmed the real path cannot fetch `+` archives, so the
+release boundary now rejects build-metadata versions outright instead of
+relying on rendering tests.
 
 Release-workflow parity: `git diff 755c1f2c origin/main` is empty for
 `release.yml`, `verify-binstall.yml`, the packaging modules,
