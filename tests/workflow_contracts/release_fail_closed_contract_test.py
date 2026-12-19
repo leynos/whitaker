@@ -89,6 +89,27 @@ def test_publish_downloads_fail_closed_and_completeness_requires_all_targets() -
     )
 
 
+def test_build_leg_requires_a_v_prefixed_tag() -> None:
+    """An unprefixed dispatch tag is rejected before the build matrix runs."""
+    installer_steps = _job("build-installer").get("steps") or []
+    version_step = next(
+        (
+            step
+            for step in installer_steps
+            if step.get("name") == "Read version from Cargo.toml"
+        ),
+        None,
+    )
+    assert version_step is not None, "build-installer must read the workspace version"
+    script = str(version_step.get("run", ""))
+    assert 'if [[ "$RELEASE_TAG" != v* ]]; then' in script, (
+        "the build leg must require a v-prefixed tag before building"
+    )
+    assert "must start with 'v'" in script, (
+        "the build leg's tag rejection must explain the required prefix"
+    )
+
+
 def test_release_boundaries_reject_build_metadata_versions() -> None:
     """The build leg, publish tag check, and local check reject '+' versions."""
     installer_steps = _job("build-installer").get("steps") or []

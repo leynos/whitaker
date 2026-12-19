@@ -366,6 +366,10 @@ jobs:
             exit 1
           fi
           prerelease="0.4.0-rc.1"
+          versions=("$version")
+          if [[ "$prerelease" != "$version" ]]; then
+            versions+=("$prerelease")
+          fi
           mkdir -p dist
           targets=(
             x86_64-unknown-linux-gnu
@@ -374,7 +378,7 @@ jobs:
             aarch64-apple-darwin
             x86_64-pc-windows-msvc
           )
-          for packaged_version in "$version" "$prerelease"; do
+          for packaged_version in "${versions[@]}"; do
             for package in whitaker-installer whitaker; do
               for target in "${targets[@]}"; do
                 ./target/debug/whitaker-package-installer \
@@ -407,11 +411,14 @@ jobs:
           PRERELEASE: ${{ steps.package.outputs.prerelease }}
         run: |
           set -euxo pipefail
+          version_args=(--version "$VERSION")
+          if [[ "$PRERELEASE" != "$VERSION" ]]; then
+            version_args+=(--version "$PRERELEASE")
+          fi
           scripts/verify_binstall_local.py --dist dist \
             --root-manifest Cargo.toml \
             --installer-manifest installer/Cargo.toml \
-            --version "$VERSION" \
-            --version "$PRERELEASE"
+            "${version_args[@]}"
 
       - name: Prove the check can fail (negative control)
         env:

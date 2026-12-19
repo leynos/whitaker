@@ -310,11 +310,11 @@ def assert_negative_control(
             f"after a fetch with the corrupted bin-dir: {detail}"
         )
     suffix = ".exe" if selected.target == WINDOWS_TARGET else ""
-    binary = f"{selected.package}{suffix}"
-    if "absent-dir" not in detail or binary not in detail:
+    missing = f"absent-dir/{selected.package}{suffix}"
+    if missing not in detail:
         raise VerificationError(
             "the negative control failed without naming the corrupted "
-            f"bin-dir path for {binary}: {detail}"
+            f"bin-dir path {missing!r}: {detail}"
         )
 
 

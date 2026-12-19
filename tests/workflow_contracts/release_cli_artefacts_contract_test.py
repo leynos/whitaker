@@ -276,6 +276,17 @@ def test_verify_binstall_lexicon_defines_the_local_job() -> None:
     assert job.get("timeout-minutes") == 30, "the local job must be time bounded"
 
 
+def test_verify_binstall_local_deduplicates_a_matching_prerelease() -> None:
+    """A workspace at the pre-release version packages and checks it once."""
+    job = _job("verify-binstall-local", "verify-binstall.yml")
+    scripts = _all_runs(job)
+    assert 'if [[ "$prerelease" != "$version" ]]; then' in scripts
+    assert 'versions+=("$prerelease")' in scripts
+    assert 'for packaged_version in "${versions[@]}"; do' in scripts
+    assert 'if [[ "$PRERELEASE" != "$VERSION" ]]; then' in scripts
+    assert 'version_args+=(--version "$PRERELEASE")' in scripts
+
+
 def test_verify_binstall_dispatch_selects_cli_or_installer() -> None:
     """Manual dispatch exposes the same executable selector as reusable calls."""
     workflow = load_workflow("verify-binstall.yml")

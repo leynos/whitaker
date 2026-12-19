@@ -79,6 +79,11 @@ class VerifyRequest:
     negative_control: bool
 
 
+def _unique_versions(versions: Sequence[str]) -> tuple[str, ...]:
+    """Return versions in first-seen order with repeats removed."""
+    return tuple(dict.fromkeys(versions))
+
+
 def verify(dist: Path, request: VerifyRequest) -> None:
     """Run every package, target, and version against the local server.
 
@@ -91,7 +96,7 @@ def verify(dist: Path, request: VerifyRequest) -> None:
         is the negative control.
     """
     manifests = request.manifests
-    versions = request.versions
+    versions = _unique_versions(request.versions)
     targets = request.targets
     binstall = request.binstall
     negative_control = request.negative_control
@@ -235,7 +240,7 @@ def main(argv: list[str] | None = None) -> int:
         "whitaker": args.root_manifest,
         "whitaker-installer": args.installer_manifest,
     }
-    versions = args.versions or [manifest_version(args.root_manifest)]
+    versions = _unique_versions(args.versions or [manifest_version(args.root_manifest)])
     targets = tuple(args.targets) if args.targets else TARGETS
     try:
         verify(

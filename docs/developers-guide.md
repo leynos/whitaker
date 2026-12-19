@@ -4138,13 +4138,14 @@ with a contract test in `tests/workflow_contracts/`:
   `verify_binstall_server.py`; all are standard-library-only siblings imported
   by the script. The `verify-binstall-local` job packages host-built bytes
   under every supported target triple and runs the check at the release version
-  and the `0.4.0-rc.1` pre-release version, then runs its `--negative-control`
-  to prove the check can fail. The negative control requires the selected
-  archive's successful request, binstall's disabled-strategy exit code, and
-  failure output naming the corrupted `bin-dir`. Build-metadata versions are
-  rejected at the release boundary and by the verifier. The packager does not
-  execute cross-target bytes; binstall resolves and extracts every target's
-  archive, including the Windows `.zip` override and `.exe` member.
+  and the `0.4.0-rc.1` pre-release version, deduplicating when they match, then
+  runs its `--negative-control` to prove the check can fail. The negative
+  control requires the selected archive's successful request, binstall's
+  disabled-strategy exit code, and failure output naming the complete corrupted
+  `absent-dir/<binary>[.exe]` path. Build-metadata versions are rejected at the
+  release boundary and by the verifier. The packager does not execute
+  cross-target bytes; binstall resolves and extracts every target's archive,
+  including the Windows `.zip` override and `.exe` member.
 
 These scripts use `uv run --script` with `dependencies = []`, so a release
 never installs a Python package, and each passes Ruff under `ruff.toml`.
@@ -4192,7 +4193,8 @@ host-built executable bytes under all five target triples and runs
 `--negative-control`. `release_cli_artefacts_contract_test.py` holds the caller
 wiring, the floor gate, the local job's all-target packaging, paths, and
 timeout, and the negative control; `release_fail_closed_contract_test.py` holds
-the fail-closed producer guard.
+the fail-closed producer guard and the build leg's `v`-prefix and
+build-metadata rejections.
 
 A dispatch of `verify-binstall.yml` takes the same `verify` input as its
 reusable call (`installer` or `cli`, default `installer`), and can also take

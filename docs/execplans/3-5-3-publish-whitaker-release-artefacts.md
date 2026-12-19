@@ -462,6 +462,22 @@ breaching them.
   positive and negative controls pass for both packages at `0.3.0` and
   `0.4.0-rc.1` across all five targets; local `cs check` reports 10.00 on every
   changed/new Python file.
+- [x] (2026-12-19) Hosted CI on `8d17bcd08` is green: `linux-full`,
+  `windows-compat`, `coverage-check`, `Kani and Verus`, `Verify binstall`
+  (`verify-binstall-local` plus the manifest jobs), CodeScene, and Gecko all
+  succeed; `mergeStateStatus` is CLEAN.
+- [x] (2026-12-19) Assessment `3-5-3-20261219-04` findings repaired:
+  manifest-version tests use controlled fixtures or an independently parsed
+  workspace version instead of the live `0.3.0` literal; the negative control
+  requires the complete `absent-dir/<binary>[.exe]` path and rejects separated
+  fragments; the local job and verifier deduplicate versions so a workspace at
+  `0.4.0-rc.1` installs once; the release build leg requires a `v`-prefixed
+  tag. Local validation: focused workflow contracts 47 passed; full
+  `make test-workflow-contracts` 1,223 passed; `make fmt`, `make check-fmt`,
+  `make lint-python`, `make markdownlint`, `make interrogate` (100%), and
+  `actionlint` pass; the real all-target negative control passes with the
+  complete-path check; local `cs check` reports 10.00 on every changed Python
+  file.
 - [ ] Hosted CI green and merge (owned by `pr-babysitting`).
 - [x] (2026-12-16) `EP-M4` documentation, migration guide, ADR note, and
   roadmap closure written; follow-up issues #745–#748 opened and linked from
@@ -878,6 +894,13 @@ breaching them.
   remaining manual seeded-fault statements now refer to the revised permanent
   rejection tests. Date/Author: 2026-12-19, implementation agent from assessment
   `3-5-3-20261219-03`.
+- D-16. Decision: assessment `3-5-3-20261219-04` reconciliation (2026-12-19).
+  Version-sensitive tests use controlled manifests or an independently parsed
+  workspace version; the negative control requires the complete corrupted
+  `absent-dir/<binary>[.exe]` path; the local job and verifier deduplicate
+  versions so a pre-release workspace version is checked once; and the build
+  leg independently requires a `v`-prefixed tag before building. Date/Author:
+  2026-12-19, implementation agent from assessment `3-5-3-20261219-04`.
 
 ## Outcomes & retrospective
 
@@ -897,8 +920,8 @@ Delivered:
 Verified locally so far: `make check-fmt`, `make markdownlint` (including
 `make spelling`), `make nixie`, `make interrogate` (100%), `make lint-python`,
 and `make test-workflow-contracts` (1,198 passed on 2026-12-18; 1,205 after the
-2026-12-19 review-round-02 repair; 1,219 after the assessment-03 repair), plus
-Ruff on every new Python file.
+2026-12-19 review-round-02 repair; 1,219 after the assessment-03 repair; 1,223
+after the assessment-04 repair), plus Ruff on every new Python file.
 
 Retrospective observations:
 
@@ -1496,10 +1519,12 @@ workspace version that all three crates inherit.
   - parse the three manifests with `tomllib` and require
     `version = { workspace = true }`;
   - require that `publish`'s tag check and every build leg's version step
-    name all three packages;
+    name all three packages, and that the build leg rejects a tag without a
+    leading `v` before its matrix runs;
   - refusal cases drop one package from the check, and restore a literal
     version in a copied manifest.
-- Artefact: `release_cli_artefacts_contract_test.py`.
+- Artefacts: `release_cli_artefacts_contract_test.py` and
+  `release_fail_closed_contract_test.py`.
 
 #### `INV-RELEASE-COMPLETE` and `INV-CLI-FLOOR`
 
@@ -1574,8 +1599,11 @@ workspace version that all three crates inherit.
 - The job packages the host-built bytes for both packages under all five
   target triples at the release version and at the hyphen-only pre-release
   `0.4.0-rc.1`, then invokes the script with no `--target`, so every pair is
-  resolved at both versions. It asserts install success, the requested path,
-  and the installed bytes, not `--version`.
+  resolved at both versions. When the workspace version already equals the
+  pre-release, the job and the verifier each deduplicate the version list, so
+  each distinct version is packaged and installed once instead of colliding in
+  the same install root. It asserts install success, the requested path, and
+  the installed bytes, not `--version`.
 - Build metadata (`+b.5`) is not passed through binstall: the real tool strips
   it, so a `0.4.0-rc.1+b.5` run requests `v0.4.0-rc.1`. That rendering is
   covered by the naming property's fixed row `10.20.30-rc.1+build.5` and its
@@ -1585,13 +1613,15 @@ workspace version that all three crates inherit.
   carrying `+` before an archive can be published or installed.
 - Pure parts (manifest synthesis, origin rewrite, request-log assertions,
   one-case command and assertion helpers) are tested in
-  `tests/workflow_contracts/verify_binstall_local_test.py`.
+  `tests/workflow_contracts/verify_binstall_local_test.py`. Manifest-version
+  tests use controlled fixtures or compare with an independently parsed
+  workspace version, so a future version bump needs no test edit.
 - Non-vacuity: `--negative-control` corrupts `bin-dir` in the synthesized
   manifest. It requires the selected archive's request to return HTTP 200, an
   exit code of exactly 94 (`DISABLED_STRATEGY_EXIT`), and the failure output to
-  name the corrupted `absent-dir` path for the selected binary, so an unrelated
-  TLS, download, or argument failure is rejected. The CI job runs the negative
-  control after the positive run.
+  name the complete corrupted path `absent-dir/<binary>[.exe]` for the selected
+  binary; separated fragments, an unrelated TLS, download, or argument failure
+  are rejected. The CI job runs the negative control after the positive run.
 - Job: Linux only, with `timeout-minutes: 30`, `setup-rust` with its
   sccache, and `setup-uv`. It builds the dev profile, because naming and layout
   do not depend on the build profile. It runs on pull requests that touch

@@ -57,6 +57,10 @@ jobs:
         id: version
         run: |
           set -euo pipefail
+          if [[ "$RELEASE_TAG" != v* ]]; then
+            echo "::error::Tag '$RELEASE_TAG' must start with 'v' (e.g. v0.4.0)"
+            exit 1
+          fi
           metadata=$(cargo metadata --no-deps --format-version 1)
           version=""
           for package in "whitaker-common" "whitaker-installer" "whitaker"; do

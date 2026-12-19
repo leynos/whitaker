@@ -21,9 +21,10 @@ installer library; the installer in turn uses the shared support crate.
    published dependencies.
 3. Regenerate the lockfile if needed.
 
-The release is structural lockstep: the tagged workflow reads each crate's
-version through `cargo metadata` and fails unless the tag is `v` followed by
-the shared workspace version. A half-bumped manifest cannot reach a tag.
+The release is structural lockstep: both the build legs and the tagged publish
+job read each crate's version through `cargo metadata` and fail unless the tag
+is `v` followed by the shared workspace version. A half-bumped manifest cannot
+reach a tag.
 
 Submit the lockstep bump for review before publishing either crate. CI's
 `installer-msrv-check` packages `whitaker-common` in a temporary copy of the

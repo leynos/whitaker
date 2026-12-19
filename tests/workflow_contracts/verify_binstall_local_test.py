@@ -141,22 +141,30 @@ def test_synthesized_manifest_inherits_the_workspace_version(tmp_path: Path) -> 
         '[package.metadata.binstall]\npkg-url = "x"\n',
         encoding="utf-8",
     )
+    root = tmp_path / "Cargo.toml"
+    root.write_text('[workspace.package]\nversion = "0.4.0"\n', encoding="utf-8")
     # The member manifest cannot derive its own version, so the caller supplies
     # the release version, as `main` reads from the root manifest.
     destination = tmp_path / "synth.Cargo.toml"
+    release_version = verify.manifest_version(root)
+    assert release_version == "0.4.0"
     artefacts.synthesize_manifest(
         source,
-        verify.manifest_version(REPOSITORY_ROOT / "Cargo.toml"),
+        release_version,
         {"pkg-url": "https://127.0.0.1/x"},
         destination,
     )
     synthesized = tomllib.loads(destination.read_text(encoding="utf-8"))
-    assert synthesized["package"]["version"] == "0.3.0"
+    assert synthesized["package"]["version"] == "0.4.0"
 
 
 def test_manifest_version_reads_the_workspace_version() -> None:
-    """The root manifest carries the release version literally."""
-    assert verify.manifest_version(REPOSITORY_ROOT / "Cargo.toml") == "0.3.0"
+    """The root manifest carries the workspace version literally."""
+    document = tomllib.loads(
+        (REPOSITORY_ROOT / "Cargo.toml").read_text(encoding="utf-8")
+    )
+    expected = document["workspace"]["package"]["version"]
+    assert verify.manifest_version(REPOSITORY_ROOT / "Cargo.toml") == expected
 
 
 # ---------------------------------------------------------------------------
@@ -258,6 +266,16 @@ def test_negative_control_rejects_a_failure_without_the_corrupt_path() -> None:
         )
 
 
+def test_negative_control_rejects_separated_corrupt_path_fragments() -> None:
+    """Absent-dir and the binary name in unrelated places do not pass."""
+    with pytest.raises(artefacts.VerificationError, match="corrupted bin-dir"):
+        runner.assert_negative_control(
+            _selected_log(),
+            _completed(94, "note absent-dir elsewhere; whitaker was mentioned"),
+            _selected(),
+        )
+
+
 def test_negative_control_accepts_the_corrupt_bin_dir_failure() -> None:
     """The real corrupt-bin-dir failure names absent-dir and exits 94."""
     runner.assert_negative_control(
@@ -345,4 +363,40 @@ def test_main_defaults_to_every_supported_target(
     assert result == 0, "the default-target run should succeed"
     assert getattr(captured[0], "targets") == artefacts.TARGETS, (
         "the local check must resolve all five supported targets"
+    )
+
+
+def test_main_deduplicates_repeated_versions(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Passing the workspace version and pre-release twice runs it once."""
+    captured: list[object] = []
+
+    def fake_verify(_dist: Path, request: object) -> None:
+        """Capture the request instead of starting a server."""
+        captured.append(request)
+
+    monkeypatch.setattr(verify, "verify", fake_verify)
+    root = tmp_path / "Cargo.toml"
+    root.write_text(
+        '[package]\nname = "whitaker"\nversion = "0.4.0-rc.1"\n',
+        encoding="utf-8",
+    )
+    result = verify.main(
+        [
+            "--dist",
+            str(tmp_path),
+            "--root-manifest",
+            str(root),
+            "--installer-manifest",
+            str(tmp_path / "installer.Cargo.toml"),
+            "--version",
+            "0.4.0-rc.1",
+            "--version",
+            "0.4.0-rc.1",
+        ]
+    )
+    assert result == 0, "the deduplicated run should succeed"
+    assert getattr(captured[0], "versions") == ("0.4.0-rc.1",), (
+        "a repeated version must run once, not install into the same root twice"
     )
