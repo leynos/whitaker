@@ -4000,7 +4000,10 @@ knows would reintroduce the duplicate for consumers still pinning an older
 release. The unit tests and the process test in
 `installer/tests/behaviour_packaging_cli.rs` package a release directory that
 holds every library and assert the archive and manifest hold exactly the
-standard lints and the suite.
+standard lints and the suite. The release-executable packager's process tests
+live in the sibling `installer/tests/behaviour_release_packaging_cli.rs`, which
+covers all ten package/target pairs and asserts single-member layout, bytes,
+and Unix mode bits.
 
 ### The pre-publish installer check
 
@@ -4074,10 +4077,83 @@ Workflow validation in `tests/workflows/` protects this contract from drift:
 When modifying release helpers, keep the workflow YAML, `installer/Cargo.toml`,
 and the metadata-based tests in lock-step.
 
+### The release packager packages either executable
+
+`whitaker-package-installer` (`installer/src/bin/package_installer_bin.rs`)
+packages one release executable per invocation. A required
+`--package <whitaker|whitaker-installer>` argument selects it from the closed
+`ReleaseBinary` enum in `installer/src/release_binary.rs`; `--crate-version` is
+parsed into the path-safe `ReleaseVersion` in
+`installer/src/release_version.rs`, and an inadmissible version fails before
+any output directory is created. The packaging library is
+`whitaker_installer::release_packaging` (`installer/src/release_packaging.rs`).
+The crate name comes from `ReleaseBinary::package_name()`, so no hard-coded
+crate name remains. The release workflow and `release-installer-dry-run` pass
+`--package` explicitly for each executable.
+
+Ownership is split so that each module has one job: `release_binary` owns the
+identity of the two executables, `release_version` owns version validation,
+`release_packaging` owns archive naming and layout, and `binstall_metadata`
+takes its identity from `release_binary`. The workflow and Makefile reach
+packaging only through the packager binary; tests may call the library
+directly. No workflow step computes an archive name by hand, except the
+`release-compatibility` selection globs (pinned by
+`release_cli_artefacts_contract_test.py`) and `scripts/release_assets.py`,
+whose naming scheme the contract tests hold to the Rust library.
+
+`tests/release_naming_properties.rs` in the root package is the naming oracle:
+it renders each manifest's `pkg-url` and `bin-dir` by literal substitution and
+compares the result with the packager's names for both executables across every
+target. It reads the real manifests rather than the constants, so a manifest
+edit and a code edit that drift together still fail. The manifest oracle and
+dependency-prefix helpers live in the `tests/release_naming_support/` submodule
+so both files stay under the repository's line limit. The namespace check
+derives every dependency prefix from `dependency_binaries::parse_manifest` over
+the embedded `installer/dependency-binaries.toml` and strips `v<version>.<ext>`
+from `archive_filename`, so a renamed dependency or changed target cannot hide
+a collision.
+
+### Release verification scripts
+
+Three standard-library-only scripts under `scripts/` support the release, each
+with a contract test in `tests/workflow_contracts/`:
+
+- `release_assets.py` holds the naming scheme and the checks that depend on it:
+  `check-archive` (exactly one regular-file member and a verifying sidecar,
+  rejecting extra directories, symlinks, sparse entries, and the DOS directory
+  attribute), `check-complete` (all five targets carry both packages and both
+  sidecars; `--host-target` is the dry run's host-only mode; build-metadata
+  versions are refused), `cli-archives-expected` (the 0.4.0 CLI-archive floor),
+  and `manifest-version` (a member's inherited workspace version). Its layout
+  and checksum rules live in `release_asset_layout.py` and its SemVer and
+  manifest rules in `release_asset_versions.py`; both are standard-library-only
+  siblings imported by the script.
+- `publish_crates.py` publishes the three crates through one re-runnable,
+  verified `cargo publish`, skipping any version the registry already has.
+- `verify_binstall_local.py` runs the real `cargo binstall` against archives the
+  real packager produced, served over local HTTPS, before a release exists. Its
+  release-artefact naming and manifest rewriting live in
+  `verify_binstall_artefacts.py`, the per-case command and assertions in
+  `verify_binstall_runner.py`, and the local TLS server and request log in
+  `verify_binstall_server.py`; all are standard-library-only siblings imported
+  by the script. The `verify-binstall-local` job packages host-built bytes
+  under every supported target triple and runs the check at the release version
+  and the `0.4.0-rc.1` pre-release version, deduplicating when they match, then
+  runs its `--negative-control` to prove the check can fail. The negative
+  control requires the selected archive's successful request, binstall's
+  disabled-strategy exit code, and failure output naming the complete corrupted
+  `absent-dir/<binary>[.exe]` path. Build-metadata versions are rejected at the
+  release boundary and by the verifier. The packager does not execute
+  cross-target bytes; binstall resolves and extracts every target's archive,
+  including the Windows `.zip` override and `.exe` member.
+
+These scripts use `uv run --script` with `dependencies = []`, so a release
+never installs a Python package, and each passes Ruff under `ruff.toml`.
+
 ### Archive entries are regular files
 
 Every `tar::Builder` that produces a published archive calls
-`archive.sparse(false)`: `create_tgz_archive` in `installer_packaging.rs` and
+`archive.sparse(false)`: `create_tgz_archive` in `release_packaging.rs` and
 `dependency_packaging.rs`, and `create_archive` in `artefact/packaging.rs`. The
 `tar` crate stores a file with holes as a GNU sparse entry (typeflag `S`) by
 default, and a linked release binary often has holes on the build runner's
@@ -4103,13 +4179,31 @@ so an archive binstall cannot use fails the release run rather than compiling
 quietly. `tests/workflow_contracts/release_binstall_contract_test.py` holds
 that job's command, its pinned `cargo-binstall` and its condition.
 
-A dispatch of `verify-binstall.yml` can also take `scripts-ref` (the
-verification scripts from another ref) and `installer-ref` (an installer built
-from that ref, replacing the released one), so a fix to the installer's
-bootstrap or to the scripts is proved against the published assets before a
-release carries it. The job uploads the bootstrap logs as an artefact, and the
-PowerShell verifier prints the driver files and the warm run's output when a
-warm run rebuilds the driver.
+The same workflow defines three more jobs. `verify-binstall-cli` installs the
+root `whitaker` from its archive and compares `whitaker --version`; it reads
+`release_assets.py cli-archives-expected` first and skips below the
+first-CLI-archive version (0.4.0), so the 0.3.0 gap is a skip, not a failure.
+`release.yml` calls it after `publish` through the workflow's `verify: cli`
+input, as a separate caller so the installer's verified shape is untouched.
+`verify-binstall-manifest` runs on a pull request with a `package` matrix
+dimension and reads each manifest's inherited version through
+`release_assets.py manifest-version`. `verify-binstall-local` packages the
+host-built executable bytes under all five target triples and runs
+`scripts/verify_binstall_local.py` against them over local HTTPS, then its
+`--negative-control`. `release_cli_artefacts_contract_test.py` holds the caller
+wiring, the floor gate, the local job's all-target packaging, paths, and
+timeout, and the negative control; `release_fail_closed_contract_test.py` holds
+the fail-closed producer guard and the build leg's `v`-prefix and
+build-metadata rejections.
+
+A dispatch of `verify-binstall.yml` takes the same `verify` input as its
+reusable call (`installer` or `cli`, default `installer`), and can also take
+`scripts-ref` (the verification scripts from another ref) and `installer-ref`
+(an installer built from that ref, replacing the released one), so a fix to the
+installer's bootstrap or to the scripts is proved against the published assets
+before a release carries it. The job uploads the bootstrap logs as an artefact,
+and the PowerShell verifier prints the driver files and the warm run's output
+when a warm run rebuilds the driver.
 
 On Windows, Dylint reuses a persisted driver only if `dylint-driver -V`
 succeeds, and the probe needs the pinned toolchain's `bin` directory on `PATH`

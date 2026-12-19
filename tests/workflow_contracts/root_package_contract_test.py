@@ -1,13 +1,13 @@
 """Contract for packaging the root CLI before the publish dry run.
 
-`whitaker` is the workspace's published CLI crate and depends on
-`whitaker-installer`, whose matching version reaches crates.io only when the
-release publishes it. The step therefore runs the Makefile's
-`package-root-cli` target, which points those registry requirements at the
-workspace sources for that command only, so the packaged manifest and contents
-are validated before publication. It runs in `linux-full` immediately before
-the publish dry run, so a packaging regression names the crate that caused it
-instead of surfacing as a confusing resolver failure in the dry run.
+The release publishes `whitaker-common`, `whitaker-installer`, and `whitaker`
+in lockstep, so all three are packaged and verified together on a pull request
+(D-11). The step runs the Makefile's `package-root-cli` target, a verified
+multi-package `cargo package` that resolves the siblings through a local
+staging registry, which is the same verification `cargo publish` runs at
+release time. It runs in `linux-full` immediately before the publish dry run,
+so a packaging regression names the crate that caused it instead of surfacing
+as a confusing resolver failure in the dry run.
 
 Run via ``make test-workflow-contracts``.
 """
@@ -26,9 +26,9 @@ PUBLISH_STEP = "Publish dry run"
 PACKAGE_COMMAND = "make package-root-cli"
 PACKAGE_TARGET = "package-root-cli"
 
-#: The sibling crates whose versions the release publishes before the root CLI
-#: can be packaged against the registry.
-PATCHED_CRATES = ("whitaker-installer", "whitaker-common")
+#: The three crates the release publishes, which a pull request now verifies
+#: package together (D-11).
+VERIFIED_CRATES = ("whitaker-common", "whitaker-installer", "whitaker")
 
 
 def test_the_root_cli_is_packaged_just_before_the_publish_dry_run() -> None:
@@ -66,7 +66,13 @@ def test_the_package_step_uses_the_locked_manifest() -> None:
 
     recipe = _make_recipe(PACKAGE_TARGET)
     assert "$(CARGO_LOCKED)" in recipe, "package-root-cli must stay locked"
-    for crate in PATCHED_CRATES:
-        assert f"patch.crates-io.{crate}.path=" in recipe, (
-            f"package-root-cli must patch {crate} to the workspace source"
-        )
+    for crate in VERIFIED_CRATES:
+        assert f"-p {crate}" in recipe, f"package-root-cli must verify {crate}"
+    assert "--no-verify" not in recipe, (
+        "package-root-cli must verify every crate, so a packaging failure "
+        "cannot first appear at a tag (D-11)"
+    )
+    assert "patch.crates-io" not in recipe, (
+        "the verified multi-package package resolves siblings through a staging "
+        "registry, not command-scoped patches"
+    )

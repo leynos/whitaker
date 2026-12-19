@@ -48,11 +48,13 @@ build)
     : > "target/$target/release/whitaker-installer"
     cat > "target/$target/release/whitaker-package-installer" <<'EOF'
 #!/bin/sh
+package=''; previous=''
 for argument in "$@"; do
     if [ "$previous" = "--output-dir" ]; then output_dir="$argument"; fi
+    if [ "$previous" = "--package" ]; then package="$argument"; fi
     previous="$argument"
 done
-touch "$output_dir/whitaker-installer.tgz"
+touch "$output_dir/$package.tgz"
 EOF
     chmod 755 "target/$target/release/whitaker-package-installer"
     ;;

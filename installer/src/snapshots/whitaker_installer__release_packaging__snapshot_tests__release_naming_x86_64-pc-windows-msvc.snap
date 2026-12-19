@@ -1,0 +1,8 @@
+---
+source: installer/src/release_packaging_snapshot_tests.rs
+expression: observed
+---
+archive=whitaker-installer-x86_64-pc-windows-msvc-v0.3.0.zip
+dir=whitaker-installer-x86_64-pc-windows-msvc-v0.3.0
+binary=whitaker-installer.exe
+format=zip

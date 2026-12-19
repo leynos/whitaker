@@ -16,7 +16,7 @@ use super::{
     metadata::expected_member_path,
     *,
 };
-use crate::{dirs::MockBaseDirs, installer_packaging::TargetTriple};
+use crate::{dirs::MockBaseDirs, release_packaging::TargetTriple};
 
 /// Build a deterministic installation setup for success and missing-binary
 /// scenarios.

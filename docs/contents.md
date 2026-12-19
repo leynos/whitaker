@@ -295,6 +295,9 @@ follows `rfc-nnnn-title-slug.md`, as the
 
 - [docs/execplans/](execplans/) and [debugging plans](debugging/) record
   implementation plans and bounded investigations.
+- [Roadmap item 3.5.3 plan](execplans/3-5-3-publish-whitaker-release-artefacts.md)
+  records the release-archive design, its milestones, decision log and
+  outcomes, and the verification invariants behind the binstall metadata.
 - [Roadmap item 3.5.2 plan](execplans/3-5-2-whitaker-check-as-the-default-linting-path.md)
   records the `whitaker check` design, its milestones, decision log and
   outcomes, and the proof artefacts in `src/cli/check/flow/verification.rs`,

@@ -12,9 +12,8 @@ publication after the failures documented in issue #288:
 3. The rolling gate self-heals: when the manifest is unchanged it probes the
    rolling release for every expected dependency archive and rebuilds on any
    absence.
-4. The tagged release's ``publish`` job runs after partial build failures
-   (``!cancelled()``) and tolerates absent per-leg artefacts, so successful
-   legs are never discarded.
+4. The tagged release is fail-closed on build failures (roadmap 3.5.3): both
+   build matrices must succeed before compatibility verification and publication.
 
 Examples
 --------
@@ -139,19 +138,22 @@ def test_rolling_gate_probes_release_assets() -> None:
     assert probe_script.exists(), "the asset-check script must exist"
 
 
-def test_release_publish_tolerates_partial_build_failures() -> None:
-    """Publish runs after failed legs and downloads tolerate absences."""
+def test_release_publish_fails_closed_on_build_leg_failures() -> None:
+    """Publish refuses a release when either build matrix failed."""
     job = _job_from(RELEASE_WORKFLOW_PATH, "publish")
     condition = str(job.get("if", ""))
     assert "!cancelled()" in condition, (
-        "publish must run even when a build leg fails, so successful legs "
-        "are not discarded (issue #288)"
+        "publish must still be able to report a named failure after a failed need"
     )
+    for producer in ("build-installer", "build-dependency-binaries"):
+        assert f"needs.{producer}.result == 'success'" in condition, (
+            f"publish must require {producer} to succeed (roadmap 3.5.3 fail-closed)"
+        )
     for step_name in ("Download all artefacts", "Download dependency artefacts"):
         step = _find_step_by_name(job["steps"], step_name)
         assert step is not None, f"publish is missing the step '{step_name}'"
-        assert step.get("continue-on-error") is True, (
-            f"'{step_name}' must tolerate absent artefacts from failed legs"
+        assert "continue-on-error" not in step, (
+            f"'{step_name}' must fail rather than tolerate a missing producer artefact"
         )
 
 
@@ -233,8 +235,20 @@ def _assert_compatibility_job(compatibility: dict[str, object]) -> None:
     assert compatibility["needs"] == ["build-installer", "build-dependency-binaries"]
     condition = str(compatibility["if"])
     assert "!cancelled()" in condition
-    assert "needs.build-installer.result" not in condition
-    assert "needs.build-dependency-binaries.result" not in condition
+    failure_guard = _find_step_by_name(
+        compatibility["steps"], "Require successful build matrices"
+    )
+    assert failure_guard is not None, (
+        "compatibility must fail with a named error when a build matrix failed"
+    )
+    guard_script = str(failure_guard.get("run", ""))
+    assert "needs.build-installer.result" in guard_script
+    assert "needs.build-dependency-binaries.result" in guard_script
+    assert "refusing to publish a partial release" in guard_script
+    verification = _find_step_by_name(
+        compatibility["steps"], "Verify x86 packaged compatibility"
+    )
+    assert "No x86_64 Linux artefacts were produced" not in str(verification or {})
     checkout = _find_step_by_name(compatibility["steps"], "Checkout")
     assert checkout is not None, (
         "release compatibility must check out the tagged source"

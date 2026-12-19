@@ -63,8 +63,11 @@ pub struct BinstallRelease<'a> {
 /// ```
 #[must_use]
 pub fn expand_pkg_url(version: &str, target: &str) -> String {
+    // Delegating through the installer's identity keeps the two-argument forms
+    // and the enum from drifting apart: a rename of the installer's package
+    // name updates both in one place.
     expand_pkg_url_for(BinstallRelease {
-        package_name: "whitaker-installer",
+        package_name: crate::release_binary::ReleaseBinary::WhitakerInstaller.package_name(),
         version,
         target,
     })
@@ -112,8 +115,9 @@ pub fn expand_pkg_url_for(release: BinstallRelease<'_>) -> String {
 /// ```
 #[must_use]
 pub fn expand_bin_dir(version: &str, target: &str) -> String {
+    // Mirrors `expand_pkg_url`: the two-argument form names the installer.
     expand_bin_dir_for(BinstallRelease {
-        package_name: "whitaker-installer",
+        package_name: crate::release_binary::ReleaseBinary::WhitakerInstaller.package_name(),
         version,
         target,
     })

@@ -24,7 +24,7 @@ use whitaker_installer::{
         install_dylint_tools_with_options,
     },
     dirs::BaseDirs,
-    installer_packaging::TargetTriple,
+    release_packaging::TargetTriple,
     test_utils::{
         StubDirs,
         StubExecutor,

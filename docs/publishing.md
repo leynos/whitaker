@@ -14,11 +14,17 @@ installer library; the installer in turn uses the shared support crate.
 
 ## Version and metadata
 
-1. Bump the versions in `common/Cargo.toml`, `installer/Cargo.toml`, and the
-   root `Cargo.toml` together for a coordinated release.
+1. Bump `[workspace.package].version` in the root `Cargo.toml`. All three
+   published crates inherit it (`version.workspace = true`), so one edit sets
+   the release version.
 2. Update the workspace dependency versions in `Cargo.toml` to match the
    published dependencies.
 3. Regenerate the lockfile if needed.
+
+The release is structural lockstep: both the build legs and the tagged publish
+job read each crate's version through `cargo metadata` and fail unless the tag
+is `v` followed by the shared workspace version. A half-bumped manifest cannot
+reach a tag.
 
 Submit the lockstep bump for review before publishing either crate. CI's
 `installer-msrv-check` packages `whitaker-common` in a temporary copy of the
@@ -62,16 +68,15 @@ being released, and that version is not in the registry until this release
 publishes it. Once `whitaker-installer` is available, validate the root package
 with `make publish-check PUBLISH_PACKAGES=whitaker` as a post-publication step.
 
-CI still checks the root package before publication, with
-`make package-root-cli`. Because the sibling versions are not yet in the
-registry, that target adds command-scoped `--config 'patch.crates-io...'`
-overrides that point the `whitaker-installer` and `whitaker-common`
-requirements at the same workspace sources, then runs
-`cargo package --locked -p whitaker --no-verify`. The check therefore covers
-the packaged manifest and its file list — including that every declared version
-requirement accepts the workspace version — without claiming the registry
-copies exist. It does not build the package, so the post-publication gate above
-remains the proof that the published dependency set actually compiles.
+CI checks all three packages before publication with `make package-root-cli`, a
+verified multi-package
+`cargo package --locked -p whitaker-common -p whitaker-installer -p whitaker`
+(D-11). Cargo resolves each packaged crate against its siblings through a local
+staging registry and verifies every named crate, which is the same check
+`cargo publish` runs at release time. A packaging failure in any of the three
+therefore surfaces on a pull request rather than first appearing at a tag; the
+earlier check used `--no-verify` and command-scoped `patch.crates-io`
+overrides, and proved only the file list.
 
 It runs no tests. The coverage job is the single execution of the suite per
 pull request, so re-running it here would bill twice for one result; see "One
@@ -119,19 +124,23 @@ Rust 1.88. Its dependency configuration enables only the Deflate feature needed
 by the installer, so do not broaden that constraint without rechecking the Rust
 1.88 build.
 
-To validate the installer archive path used by the release workflow on the
+To validate the release archive path used by the release workflow on the
 current host platform, run:
 
 ```sh
 make release-installer-dry-run
 ```
 
-This target builds the installer, invokes `whitaker-package-installer`, and
-generates checksums for the resulting archive, so release packaging issues are
-caught before tagging or publishing. It is a POSIX-shell target and checks for
-the required `awk`, `jq`, `mktemp`, `python`, and `rustc` commands before doing
-build work. On Windows, run it from an environment that provides those tools,
-such as the Bash shell used by CI.
+This target builds both executables (in separate commands) and the packager,
+invokes `whitaker-package-installer` for each, generates checksums, checks each
+archive's single member and the set's completeness with
+`scripts/release_assets.py`, and runs the built `whitaker --version`, so
+release packaging issues are caught before tagging or publishing. Pass
+`RELEASE_DIST_DIR=<empty dir>` to keep the archives instead of using a
+temporary directory. It is a POSIX-shell target and checks for the required
+`awk`, `jq`, `mktemp`, `python`, and `rustc` commands before doing build work.
+On Windows, run it from an environment that provides those tools, such as the
+Bash shell used by CI.
 
 ## Linux compatibility baseline
 
@@ -169,9 +178,9 @@ so the dry run cannot succeed.
 
 Publishing the root `whitaker` package reserves that crates.io name. Perform
 that first publication only after the release gates and package contents have
-been reviewed. It does not publish GitHub release archives for the executable;
-those are a separate delivery in roadmap item 3.5.3. Until then,
-`cargo binstall whitaker` falls back to building the crate from source.
+been reviewed. From release 0.4.0 the release publishes GitHub release archives
+for the executable as well, so `cargo binstall whitaker` downloads a prebuilt
+binary; the 0.3.0 crate on crates.io has no such archive and builds from source.
 
 ## Publish
 
@@ -182,6 +191,15 @@ cargo publish -p whitaker-common
 cargo publish -p whitaker-installer
 cargo publish -p whitaker
 ```
+
+The tagged `release.yml` does this for a release through
+`scripts/publish_crates.py` (D-4). The script asks crates.io which of the three
+versions already exist, skips those, then publishes the remainder in one
+`cargo publish -p … -p …`. Multi-package publication packages and verifies
+every named crate against a local staging registry before uploading any, so a
+verification failure uploads nothing; re-running the job completes a partial
+publication from an earlier upload failure instead of failing on the crates
+already present.
 
 ## Rolling release publication
 
@@ -269,11 +287,58 @@ workflows publish it alongside the other assets:
   with the released installer on Linux, macOS, and Windows, using the
   PowerShell wrapper on Windows.
 
+## Release archives
+
+The tagged `release.yml` builds, checks, and uploads, for each of the five
+supported targets, one archive per release executable and a `.sha256` sidecar
+each. `check_glibc_baseline.py` runs over both x86_64 Linux binaries, and
+`scripts/release_assets.py check-complete` requires both archives and both
+sidecars for every one of the five targets; the dry run passes `--host-target`
+to check only its host target. Build-artefact download failures fail the
+`publish` job rather than being tolerated.
+
+Release versions must omit SemVer build metadata (`+`): `cargo-binstall` strips
+build metadata from the version it resolves, so an archive named with `+`
+cannot be installed. The build leg, publication tag check, `check-complete`,
+`publish_crates.py`, the local binstall verifier, and the dry-run recipe all
+reject such versions.
+
+- **Naming and layout.** `whitaker-installer-<target>-v<version>.tgz` and
+  `whitaker-<target>-v<version>.tgz` (`.zip` on `x86_64-pc-windows-msvc`). Each
+  archive holds one regular file at `<package>-<target>-v<version>/<package>`
+  (`whitaker.exe` on Windows). The root CLI's `[package.metadata.binstall]`
+  table names these, identical to the installer's apart from the package name.
+- **Separate builds.** Each leg builds the installer with
+  `cargo build -p whitaker-installer` and the CLI with
+  `cargo build -p whitaker` in two commands. Resolver 2 unifies features across
+  one command, so a combined build changes the installer's dependency feature
+  set.
+- **Published package.** binstall reads the table from the manifest of the
+  version it resolves, so an archive is only reachable once the matching crate
+  version is on crates.io. That is why the release publishes the crate and the
+  archive together.
+- **First CLI-archive version.** Release archives for `whitaker` exist from
+  0.4.0. The 0.3.0 release carries none, so `cargo binstall whitaker@0.3.0`
+  builds from source. `release_assets.py cli-archives-expected` is the single
+  source of that floor; the binstall verification jobs skip the CLI below it
+  and fail on a missing archive above it.
+- **Fail-closed on build failures.** `release-compatibility` requires both build
+  matrices to have succeeded and the x86_64 set to be complete and runnable
+  before publication, and `publish` requires both producers and compatibility
+  to have succeeded plus every target with any archive to carry both packages.
+  A failed leg blocks the release; a release with an installer and no CLI
+  archive is incomplete.
+
 ## After publishing
 
 - Confirm the new releases appear on crates.io for the
   [whitaker-common](https://crates.io/crates/whitaker-common), [whitaker-installer](https://crates.io/crates/whitaker-installer),
   and [whitaker](https://crates.io/crates/whitaker) crates.
+- From 0.4.0, confirm `verify-binstall` and `verify-binstall-cli` passed:
+  `cargo binstall --no-confirm --disable-strategies compile,quick-install
+  whitaker@<version>`
+  installs the prebuilt binary on Linux, macOS, and Windows, and
+  `whitaker --version` prints `whitaker <version>`.
 - Tag the release if Git tags are maintained for published versions.
 - Announce the release through the agreed channels (team chat, mailing list,
   or social updates).
