@@ -73,6 +73,48 @@ def test_verify_dist_names_every_missing_file(tmp_path: Path) -> None:
         artefacts.verify_dist(tmp_path, VERSION, artefacts.TARGETS)
 
 
+@pytest.mark.parametrize(
+    "document",
+    [
+        '[package]\nname = "whitaker"\n',
+        '[package]\nname = "whitaker"\n[package.metadata]\nbinstall = "not-a-table"\n',
+    ],
+)
+def test_read_binstall_table_rejects_missing_or_scalar_tables(
+    tmp_path: Path, document: str
+) -> None:
+    """A missing or non-mapping binstall value is refused with the manifest path."""
+    manifest = tmp_path / "Cargo.toml"
+    manifest.write_text(document, encoding="utf-8")
+    with pytest.raises(
+        artefacts.VerificationError, match=r"no \[package\.metadata\.binstall\] table"
+    ):
+        artefacts.read_binstall_table(manifest)
+
+
+def test_render_table_keeps_scalars_and_recurses_into_overrides() -> None:
+    """Scalars render directly and nested tables render under section headers."""
+    table = {
+        "pkg-url": "https://example.test/{name}",
+        "bin-dir": "{name}-{target}/{bin}",
+        "overrides": {
+            artefacts.WINDOWS_TARGET: {
+                "pkg-url": "https://example.test/{name}.zip",
+                "bin-dir": "{name}-{target}/{bin}{binary-ext}",
+            }
+        },
+    }
+    lines = artefacts._render_table(table, prefix="package.metadata.binstall.")
+    assert lines == [
+        'pkg-url = "https://example.test/{name}"',
+        'bin-dir = "{name}-{target}/{bin}"',
+        "[package.metadata.binstall.overrides]",
+        "[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]",
+        'pkg-url = "https://example.test/{name}.zip"',
+        'bin-dir = "{name}-{target}/{bin}{binary-ext}"',
+    ], "the renderer must keep scalars and recursively render nested overrides"
+
+
 # ---------------------------------------------------------------------------
 # Origin rewrite
 # ---------------------------------------------------------------------------

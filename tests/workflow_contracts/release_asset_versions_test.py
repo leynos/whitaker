@@ -140,6 +140,42 @@ def test_numeric_pre_release_identifiers_sort_numerically() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("version", "expected"),
+    [
+        pytest.param("1.0.0-0", ("0",), id="numeric-zero"),
+        pytest.param("1.0.0-rc.1", ("rc", "1"), id="alphanumeric"),
+        pytest.param("1.0.0-01a", ("01a",), id="leading-digits-with-letter"),
+    ],
+)
+def test_parse_semver_preserves_valid_pre_release_identifiers(
+    version: str, expected: tuple[str, ...]
+) -> None:
+    """Valid SemVer pre-release identifiers remain parseable."""
+    parsed = parse_semver(version)
+    assert parsed.pre_release == expected, (
+        f"{version!r} must preserve its pre-release identifiers"
+    )
+
+
+@pytest.mark.parametrize(
+    "version",
+    [
+        pytest.param("1.0.0-.", id="empty-identifier"),
+        pytest.param("1.0.0-01", id="numeric-leading-zero"),
+        pytest.param("1.0.0-", id="missing-identifiers"),
+        pytest.param("1.0.0-rc..1", id="double-dot"),
+        pytest.param("1.0.0-rc_1", id="invalid-character"),
+    ],
+)
+def test_parse_semver_rejects_malformed_pre_release_identifiers(
+    version: str,
+) -> None:
+    """Malformed SemVer pre-release identifiers are refused."""
+    with pytest.raises(ReleaseAssetError, match="not a semantic version"):
+        parse_semver(version)
+
+
 # ---------------------------------------------------------------------------
 # manifest-version
 # ---------------------------------------------------------------------------

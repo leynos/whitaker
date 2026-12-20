@@ -102,15 +102,46 @@ def parse_semver(version: str) -> SemVer:
     Raises
     ------
     ReleaseAssetError
-        If ``version`` is not ``MAJOR.MINOR.PATCH[-pre]`` arithmetically.
+        If ``version`` is not a valid ``MAJOR.MINOR.PATCH[-pre]`` version.
     """
     core_and_pre = version.split("+", 1)[0]
-    core, _, pre = core_and_pre.partition("-")
+    core, separator, pre = core_and_pre.partition("-")
     parts = core.split(".")
     if len(parts) != 3 or not all(part.isdigit() for part in parts):
         raise ReleaseAssetError(f"not a semantic version: {version!r}")
-    pre_release = tuple(pre.split(".")) if pre else ()
+    pre_release = _pre_release_identifiers(version, pre) if separator else ()
     return SemVer(int(parts[0]), int(parts[1]), int(parts[2]), pre_release)
+
+
+def _pre_release_identifiers(version: str, pre: str) -> tuple[str, ...]:
+    """Return validated SemVer pre-release identifiers or refuse the version."""
+    if not pre:
+        raise ReleaseAssetError(f"not a semantic version: {version!r}")
+    identifiers = tuple(pre.split("."))
+    if any(not _is_valid_pre_release_identifier(item) for item in identifiers):
+        raise ReleaseAssetError(f"not a semantic version: {version!r}")
+    return identifiers
+
+
+def _is_valid_pre_release_identifier(identifier: str) -> bool:
+    """Return whether ``identifier`` is a valid SemVer pre-release identifier."""
+    if not identifier:
+        return False
+    if not all(_is_identifier_character(ch) for ch in identifier):
+        return False
+    return not _has_numeric_leading_zero(identifier)
+
+
+def _is_identifier_character(ch: str) -> bool:
+    """Return whether ``ch`` is an ASCII alphanumeric or hyphen."""
+    return ch.isascii() and (ch.isalnum() or ch == "-")
+
+
+def _has_numeric_leading_zero(identifier: str) -> bool:
+    """Return whether a numeric identifier starts with a forbidden zero."""
+    if not identifier.isdigit():
+        return False
+    return len(identifier) > 1 and identifier.startswith("0")
 
 
 def _semver_key(

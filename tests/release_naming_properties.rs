@@ -98,22 +98,19 @@ fn plain_version() -> impl Strategy<Value = String> {
     version_numbers().prop_map(|(major, minor, patch)| format!("{major}.{minor}.{patch}"))
 }
 
-/// Generate versions with 0–99,999 numbers and a 1–10 character pre-release
-/// label over the ASCII set `[0-9A-Za-z.]`.
+/// Generate 0–99,999 versions with a 1–10 character pre-release label over `[0-9A-Za-z.]`.
 fn pre_release_version() -> impl Strategy<Value = String> {
     (version_numbers(), "[0-9A-Za-z.]{1,10}")
         .prop_map(|((major, minor, patch), label)| format!("{major}.{minor}.{patch}-{label}"))
 }
 
-/// Generate versions with 0–99,999 numbers and a 1–10 character build-metadata
-/// label over the ASCII set `[0-9A-Za-z.]`.
+/// Generate 0–99,999 versions with a 1–10 character build-metadata label over `[0-9A-Za-z.]`.
 fn build_metadata_version() -> impl Strategy<Value = String> {
     (version_numbers(), "[0-9A-Za-z.]{1,10}")
         .prop_map(|((major, minor, patch), meta)| format!("{major}.{minor}.{patch}+{meta}"))
 }
 
-/// Generate versions with 0–99,999 numbers and 1–8 character pre-release and
-/// build-metadata labels over the ASCII set `[0-9A-Za-z.]`.
+/// Generate 0–99,999 versions with 1–8 character pre-release and build labels over `[0-9A-Za-z.]`.
 fn pre_release_build_version() -> impl Strategy<Value = String> {
     (version_numbers(), "[0-9A-Za-z.]{1,8}", "[0-9A-Za-z.]{1,8}").prop_map(
         |((major, minor, patch), pre, meta)| format!("{major}.{minor}.{patch}-{pre}+{meta}"),

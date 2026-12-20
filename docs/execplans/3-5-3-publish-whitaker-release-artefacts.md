@@ -534,6 +534,19 @@ breaching them.
   `cs check` reports 10.00 on every changed code file. Assessment-06 evidence
   records and standalone packaging time are in `Artefacts and notes`. Hosted CI
   follows on the pushed head.
+- [x] (2026-12-20) Follow-ups from resolved review threads: removed the ambient
+  `output.archive_path.exists()` check in `release_packaging_archive_tests.rs`;
+  made the `tests/release_naming_properties.rs` generator summaries complete
+  single-line imperative sentences; replaced dictionary class patterns with
+  mapping patterns in `verify_binstall_artefacts.py` and added focused
+  missing-table, scalar, and recursive-override rendering tests; and validated
+  SemVer pre-release identifiers in `release_asset_versions.py` with positive
+  and negative tests including `1.0.0-.` and `1.0.0-01`. Local validation:
+  focused workflow contracts 40 passed and full `make test-workflow-contracts`
+  1,254 passed; installer `release_packaging` lib tests 38/38; root
+  `release_naming_properties` 11/11; `make lint`, `make check-fmt` pass; local
+  `cs check` reports 10.00 on changed code files. Hosted CI follows on the
+  pushed head.
 - [ ] Hosted CI green and merge (owned by `pr-babysitting`).
 - [x] (2026-12-16) `EP-M4` documentation, migration guide, ADR note, and
   roadmap closure written; follow-up issues #745–#748 opened and linked from

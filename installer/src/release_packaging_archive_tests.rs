@@ -81,7 +81,6 @@ fn package_release_binary_creates_archive(#[case] case: ArchiveCase) {
         .expect("packaging fixture should be staged");
     let params = params_from_fixture(case.binary, &fixture, &release_version("0.2.1"));
     let output = package_release_binary(&params).expect("packaging should succeed");
-    assert!(output.archive_path.exists(), "archive should exist");
     assert_eq!(
         output.archive_name, case.expected_name,
         "the archive name must match the binstall template"

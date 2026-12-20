@@ -189,7 +189,7 @@ def read_binstall_table(manifest: Path) -> dict[str, typ.Any]:
     """
     document = tomllib.loads(manifest.read_text(encoding="utf-8"))
     match document:
-        case {"package": {"metadata": {"binstall": dict() as table}}}:
+        case {"package": {"metadata": {"binstall": {**table}}}}:
             return table
         case _:
             raise VerificationError(
@@ -320,7 +320,7 @@ def _render_table(table: dict[str, typ.Any], prefix: str = "") -> list[str]:
     lines: list[str] = []
     for key, value in table.items():
         match value:
-            case dict() as nested:
+            case {**nested}:
                 lines.append(f"[{prefix}{key}]")
                 lines.extend(_render_table(nested, prefix=f"{prefix}{key}."))
             case _:
