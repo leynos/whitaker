@@ -88,31 +88,32 @@ fn assert_generated_version_names(version: &str) {
     );
 }
 
-/// Generate bounded major, minor, and patch numbers for a release version.
+/// Generate major, minor, and patch numbers from 0 to 99,999 inclusive.
 fn version_numbers() -> impl Strategy<Value = (u32, u32, u32)> {
     (0u32..100_000, 0u32..100_000, 0u32..100_000)
 }
 
-/// Generate plain `major.minor.patch` versions.
+/// Generate plain `major.minor.patch` versions from 0–99,999 numbers.
 fn plain_version() -> impl Strategy<Value = String> {
     version_numbers().prop_map(|(major, minor, patch)| format!("{major}.{minor}.{patch}"))
 }
 
-/// Generate versions with a 1-10 character pre-release label from the
-/// admissible alphabet.
+/// Generate versions with 0–99,999 numbers and a 1–10 character pre-release
+/// label over the ASCII set `[0-9A-Za-z.]`.
 fn pre_release_version() -> impl Strategy<Value = String> {
     (version_numbers(), "[0-9A-Za-z.]{1,10}")
         .prop_map(|((major, minor, patch), label)| format!("{major}.{minor}.{patch}-{label}"))
 }
 
-/// Generate versions with a 1-10 character build-metadata label from the
-/// admissible alphabet.
+/// Generate versions with 0–99,999 numbers and a 1–10 character build-metadata
+/// label over the ASCII set `[0-9A-Za-z.]`.
 fn build_metadata_version() -> impl Strategy<Value = String> {
     (version_numbers(), "[0-9A-Za-z.]{1,10}")
         .prop_map(|((major, minor, patch), meta)| format!("{major}.{minor}.{patch}+{meta}"))
 }
 
-/// Generate versions with 1-8 character pre-release and build-metadata labels.
+/// Generate versions with 0–99,999 numbers and 1–8 character pre-release and
+/// build-metadata labels over the ASCII set `[0-9A-Za-z.]`.
 fn pre_release_build_version() -> impl Strategy<Value = String> {
     (version_numbers(), "[0-9A-Za-z.]{1,8}", "[0-9A-Za-z.]{1,8}").prop_map(
         |((major, minor, patch), pre, meta)| format!("{major}.{minor}.{patch}-{pre}+{meta}"),

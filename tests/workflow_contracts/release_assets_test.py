@@ -369,6 +369,25 @@ def test_dry_run_uses_host_only_completeness_mode() -> None:
     ) in makefile, "release-installer-dry-run must pass --host-target HOST_TRIPLE"
 
 
+def test_publishing_guide_names_the_dry_run_tools() -> None:
+    """The publishing guide matches the Makefile's required dry-run tools."""
+    makefile = (REPOSITORY_ROOT / "Makefile").read_text(encoding="utf-8")
+    assert "for tool in awk jq mktemp rustc uv; do" in makefile, (
+        "release-installer-dry-run must check its required tools"
+    )
+    guide = (REPOSITORY_ROOT / "docs" / "publishing.md").read_text(encoding="utf-8")
+    paragraph = guide.split("make release-installer-dry-run", 1)[1].split(
+        "## Linux compatibility baseline", 1
+    )[0]
+    for tool in ("awk", "jq", "mktemp", "rustc", "uv"):
+        assert f"`{tool}`" in paragraph, (
+            f"docs/publishing.md must name the dry-run prerequisite {tool}"
+        )
+    assert "`python`" not in paragraph, (
+        "docs/publishing.md must not name python where the recipe checks uv"
+    )
+
+
 def test_script_is_a_uv_script_with_no_dependencies() -> None:
     """The release runs before any Python package is installed."""
     header = SCRIPT.read_text(encoding="utf-8").splitlines()[:6]

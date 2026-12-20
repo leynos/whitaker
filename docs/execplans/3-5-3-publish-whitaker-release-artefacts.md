@@ -514,6 +514,26 @@ breaching them.
   `make test` run reached the background command's 2-hour limit during its
   compile-contract warmup under the shared compiler-admission queue; the
   affected suites were run directly. Hosted CI follows in the next entry.
+- [x] (2026-12-20) Follow-up repairs for the formal-review confirmations and
+  the hosted `windows-compat` failure: `release_packaging_archive_tests.rs`
+  gates its `cap_std` imports with `#[cfg(unix)]`; `docs/migrations/0.4.0.md`
+  separates the historical and current examples and constructs a valid
+  `TargetTriple`; `release_version.rs` gives `is_admissible` an imperative
+  summary; `release_version_tests.rs` gives `prop_assert_eq!` a diagnostic;
+  `tests/release_naming_properties.rs` states the exact generator bounds and
+  character sets; `docs/publishing.md` and `docs/developers-guide.md` align the
+  dry-run prerequisites with the Makefile (`CARGO`, `awk`, `jq`, `mktemp`,
+  `rustc`, `uv`; empty-or-absent `RELEASE_DIST_DIR`); and
+  `tests/workflow_contracts/release_assets_test.py` pins that agreement. Local
+  validation: `make lint` (interrogate 100%, Ruff, rustdoc, Clippy, Whitaker
+  Dylint suite), `make check-fmt`, `make markdownlint` (including spelling),
+  `make lint-python`, focused installer release/archive lib tests 76/76, root
+  `release_naming_properties` 11/11, and
+  `tests/workflow_contracts/release_assets_test.py` 28 passed; host dry run and
+  pinned `cargo-binstall` 1.16.6 positive and negative controls pass; local
+  `cs check` reports 10.00 on every changed code file. Assessment-06 evidence
+  records and standalone packaging time are in `Artefacts and notes`. Hosted CI
+  follows on the pushed head.
 - [ ] Hosted CI green and merge (owned by `pr-babysitting`).
 - [x] (2026-12-16) `EP-M4` documentation, migration guide, ADR note, and
   roadmap closure written; follow-up issues #745–#748 opened and linked from

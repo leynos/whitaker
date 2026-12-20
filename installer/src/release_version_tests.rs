@@ -54,7 +54,11 @@ proptest! {
     ) {
         let raw = format!("{major}.{minor}.{patch}");
         let version = ReleaseVersion::try_from(raw.as_str()).expect("a plain triple is valid");
-        prop_assert_eq!(version.as_str(), raw.as_str());
+        prop_assert_eq!(
+            version.as_str(),
+            raw.as_str(),
+            "a plain triple keeps its text"
+        );
     }
 
     /// Check a SemVer pre-release suffix over the admissible alphabet is accepted.

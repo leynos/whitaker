@@ -32,9 +32,9 @@ use std::fmt;
 
 use thiserror::Error;
 
-/// The characters a release version may contain.
+/// Determine whether a release version may contain `character`.
 ///
-/// Return whether `character` is an ASCII alphanumeric or a `SemVer`
+/// Returns whether `character` is an ASCII alphanumeric or a `SemVer`
 /// separator. These are the characters `SemVer` 2.0.0 uses for pre-release and
 /// build identifiers, so every `SemVer` string is a subset of this set.
 const fn is_admissible(character: char) -> bool {

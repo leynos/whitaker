@@ -136,11 +136,11 @@ invokes `whitaker-package-installer` for each, generates checksums, checks each
 archive's single member and the set's completeness with
 `scripts/release_assets.py`, and runs the built `whitaker --version`, so
 release packaging issues are caught before tagging or publishing. Pass
-`RELEASE_DIST_DIR=<empty dir>` to keep the archives instead of using a
-temporary directory. It is a POSIX-shell target and checks for the required
-`awk`, `jq`, `mktemp`, `python`, and `rustc` commands before doing build work.
-On Windows, run it from an environment that provides those tools, such as the
-Bash shell used by CI.
+`RELEASE_DIST_DIR=<empty-or-absent dir>` to keep the archives instead of using
+a temporary directory. It is a POSIX-shell target that requires a non-empty
+`CARGO` and checks for the required `awk`, `jq`, `mktemp`, `rustc`, and `uv`
+commands before doing build work. On Windows, run it from an environment that
+provides those tools, such as the Bash shell used by CI.
 
 ## Linux compatibility baseline
 

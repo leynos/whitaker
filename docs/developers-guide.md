@@ -973,10 +973,11 @@ Mermaid/Nixie/Markdown validation, `make lint`, and `make publish-check`.
 `make release-installer-dry-run` to prove the workspace still builds on
 Windows, the installed binary can execute, and the Windows installer release
 packaging path stays valid. The release dry-run target is a POSIX-shell target;
-Windows CI runs it under Bash and requires the same command-line tools as local
-POSIX environments. Pass `RELEASE_DIST_DIR=<dir>` to keep the dry-run archives
-instead of deleting the temporary directory; the directory must be empty or
-absent, and `docs/publishing.md` records the release procedure.
+Windows CI runs it under Bash and requires `CARGO` plus the `awk`, `jq`,
+`mktemp`, `rustc`, and `uv` commands, the same tools as local POSIX
+environments. Pass `RELEASE_DIST_DIR=<empty-or-absent dir>` to keep the dry-run
+archives instead of deleting the temporary directory; the directory must be
+empty or absent, and `docs/publishing.md` records the release procedure.
 
 The lanes share the workflow-level build contract: `BUILD_PROFILE=debug` narrows
 `sccache` keys to debug builds only; `CARGO_INCREMENTAL=0` disables

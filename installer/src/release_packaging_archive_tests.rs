@@ -8,6 +8,7 @@
 use std::io::Read;
 
 use camino::{Utf8Path, Utf8PathBuf};
+#[cfg(unix)]
 use cap_std::{ambient_authority, fs_utf8::Dir};
 use rstest::rstest;
 
