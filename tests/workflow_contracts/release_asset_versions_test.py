@@ -104,9 +104,21 @@ _CORE = st.builds(
     st.integers(min_value=0, max_value=99999),
     st.integers(min_value=0, max_value=99999),
 )
-_SEMVER = st.tuples(_CORE, _PRE_RELEASE).map(lambda parts: parts[0] + parts[1])
-_SAME_CORE_PAIR = st.tuples(_CORE, _PRE_RELEASE, _PRE_RELEASE).map(
-    lambda parts: (parts[0] + parts[1], parts[0] + parts[2])
+# Build identifiers allow leading zeroes and numeric-only values, unlike
+# pre-release identifiers, and are joined by dots after a literal plus sign.
+_VALID_BUILD_IDENTIFIER = r"[0-9A-Za-z-]+"
+_BUILD = st.one_of(
+    st.just(""),
+    st.from_regex(
+        rf"\+{_VALID_BUILD_IDENTIFIER}(?:\.{_VALID_BUILD_IDENTIFIER})*",
+        fullmatch=True,
+    ),
+)
+_SEMVER = st.tuples(_CORE, _PRE_RELEASE, _BUILD).map(
+    lambda parts: parts[0] + parts[1] + parts[2]
+)
+_SAME_CORE_PAIR = st.tuples(_CORE, _PRE_RELEASE, _PRE_RELEASE, _BUILD).map(
+    lambda parts: (parts[0] + parts[1] + parts[3], parts[0] + parts[2] + parts[3])
 )
 _VERSION_PAIR = st.one_of(st.tuples(_SEMVER, _SEMVER), _SAME_CORE_PAIR)
 
@@ -172,6 +184,57 @@ def test_parse_semver_rejects_malformed_pre_release_identifiers(
     version: str,
 ) -> None:
     """Malformed SemVer pre-release identifiers are refused."""
+    with pytest.raises(ReleaseAssetError, match="not a semantic version"):
+        parse_semver(version)
+
+
+@pytest.mark.parametrize(
+    ("version", "equivalent"),
+    [
+        pytest.param("0.4.0+build.5", "0.4.0", id="named-build-identifiers"),
+        pytest.param("1.0.0+001", "1.0.0", id="numeric-leading-zero-build"),
+        pytest.param(
+            "1.0.0-rc.1+exp.sha.5114f85",
+            "1.0.0-rc.1",
+            id="pre-release-and-build",
+        ),
+    ],
+)
+def test_parse_semver_accepts_and_ignores_valid_build_metadata(
+    version: str, equivalent: str
+) -> None:
+    """Valid build metadata parses without changing precedence."""
+    parsed = parse_semver(version)
+    baseline = parse_semver(equivalent)
+    assert parsed.pre_release == baseline.pre_release, (
+        f"{version!r} must keep the pre-release identifiers of {equivalent!r}"
+    )
+    assert parsed.precedence_key() == baseline.precedence_key(), (
+        f"{version!r} must have the precedence of {equivalent!r}"
+    )
+
+
+@pytest.mark.parametrize(
+    "version",
+    [
+        pytest.param("0.3.00", id="core-leading-zero-patch"),
+        pytest.param("01.0.0", id="core-leading-zero-major"),
+        pytest.param("1.00.0", id="core-leading-zero-minor"),
+        pytest.param("0.3.00+meta", id="core-leading-zero-with-build"),
+        pytest.param("1.0.\u0663", id="unicode-digit-core"),
+        pytest.param("1.0.0+", id="empty-build-metadata"),
+        pytest.param("1.0.0+.", id="empty-build-identifier"),
+        pytest.param("1.0.0+build..1", id="double-dot-build"),
+        pytest.param("1.0.0+build_1", id="invalid-build-character"),
+        pytest.param("0.3.0+!", id="invalid-build-punctuation"),
+        pytest.param("1.0.0+build+2", id="multiple-plus-signs"),
+        pytest.param("1.0.0+\u00e9", id="unicode-build-identifier"),
+    ],
+)
+def test_parse_semver_rejects_malformed_core_and_build_metadata(
+    version: str,
+) -> None:
+    """Malformed core numbers and build metadata are refused."""
     with pytest.raises(ReleaseAssetError, match="not a semantic version"):
         parse_semver(version)
 
@@ -253,6 +316,21 @@ def test_cli_prints_expected_false_below_the_floor(
     )
     assert capsys.readouterr().out.strip() == "expected=false", (
         "versions below the floor must print expected=false"
+    )
+
+
+@pytest.mark.parametrize("version", ["0.3.00", "0.3.0+!"])
+def test_cli_rejects_malformed_below_floor_version(
+    version: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Malformed below-floor versions fail instead of printing expected=false."""
+    assert release_assets.main(["cli-archives-expected", version]) == 1, (
+        "a malformed version must not succeed as a below-floor check"
+    )
+    captured = capsys.readouterr()
+    assert captured.out == "", "a malformed version must not print an expected value"
+    assert "not a semantic version" in captured.err, (
+        f"the error must name the malformed version: {captured.err}"
     )
 
 

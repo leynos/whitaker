@@ -89,6 +89,9 @@ class SemVer:
 def parse_semver(version: str) -> SemVer:
     """Parse ``version`` into a :class:`SemVer`, ignoring build metadata.
 
+    Build metadata is validated against SemVer 2.0.0 and then excluded from
+    precedence comparison.
+
     Parameters
     ----------
     version
@@ -102,15 +105,44 @@ def parse_semver(version: str) -> SemVer:
     Raises
     ------
     ReleaseAssetError
-        If ``version`` is not a valid ``MAJOR.MINOR.PATCH[-pre]`` version.
+        If ``version`` is not a valid ``MAJOR.MINOR.PATCH[-pre][+build]``
+        semantic version.
     """
-    core_and_pre = version.split("+", 1)[0]
+    core_and_pre, has_build, build = version.partition("+")
+    if has_build:
+        _validate_build_metadata(version, build)
     core, separator, pre = core_and_pre.partition("-")
     parts = core.split(".")
-    if len(parts) != 3 or not all(part.isdigit() for part in parts):
+    if len(parts) != 3 or not all(_is_valid_core_number(part) for part in parts):
         raise ReleaseAssetError(f"not a semantic version: {version!r}")
     pre_release = _pre_release_identifiers(version, pre) if separator else ()
     return SemVer(int(parts[0]), int(parts[1]), int(parts[2]), pre_release)
+
+
+def _is_valid_core_number(part: str) -> bool:
+    """Return whether ``part`` is an ASCII SemVer core number."""
+    if not _is_ascii_digits(part):
+        return False
+    return part == "0" or not part.startswith("0")
+
+
+def _is_ascii_digits(text: str) -> bool:
+    """Return whether ``text`` is nonempty and all ASCII decimal digits."""
+    if not text:
+        return False
+    return all(_is_ascii_digit(ch) for ch in text)
+
+
+def _is_ascii_digit(ch: str) -> bool:
+    """Return whether ``ch`` is an ASCII decimal digit."""
+    return "0" <= ch <= "9"
+
+
+def _validate_build_metadata(version: str, build: str) -> None:
+    """Validate SemVer build metadata or refuse the version."""
+    identifiers = build.split(".")
+    if any(not _has_only_identifier_characters(item) for item in identifiers):
+        raise ReleaseAssetError(f"not a semantic version: {version!r}")
 
 
 def _pre_release_identifiers(version: str, pre: str) -> tuple[str, ...]:
@@ -125,11 +157,16 @@ def _pre_release_identifiers(version: str, pre: str) -> tuple[str, ...]:
 
 def _is_valid_pre_release_identifier(identifier: str) -> bool:
     """Return whether ``identifier`` is a valid SemVer pre-release identifier."""
-    if not identifier:
-        return False
-    if not all(_is_identifier_character(ch) for ch in identifier):
+    if not _has_only_identifier_characters(identifier):
         return False
     return not _has_numeric_leading_zero(identifier)
+
+
+def _has_only_identifier_characters(identifier: str) -> bool:
+    """Return whether ``identifier`` is nonempty and uses allowed characters."""
+    if not identifier:
+        return False
+    return all(_is_identifier_character(ch) for ch in identifier)
 
 
 def _is_identifier_character(ch: str) -> bool:
@@ -139,9 +176,9 @@ def _is_identifier_character(ch: str) -> bool:
 
 def _has_numeric_leading_zero(identifier: str) -> bool:
     """Return whether a numeric identifier starts with a forbidden zero."""
-    if not identifier.isdigit():
+    if not _is_ascii_digits(identifier):
         return False
-    return len(identifier) > 1 and identifier.startswith("0")
+    return identifier != "0" and identifier.startswith("0")
 
 
 def _semver_key(

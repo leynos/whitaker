@@ -5,10 +5,14 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: APPROVED 2026-12-16. Implementation authorized for `EP-M0` to `EP-M4`.
-The expert review is applied; D-4, D-5, D-11 and the D-12 API break were
-accepted by the user on 2026-12-03, and pinned-binstall, naming, and workflow
-parity were verified on 2026-12-03.
+Status: APPROVED 2026-12-16. Implementation complete for `EP-M0` to `EP-M4` at
+branch head `3-5-3-publish-whitaker-release-artefacts`. Hosted CI was green on
+`5793ae7d0`; the post-assessment SemVer-validation repair is re-verified by the
+same hosted workflows on the pushed repair head before merge. `INV-PUBLISHED`
+remains a post-release obligation after the 0.4.0 release. The expert review is
+applied; D-4, D-5, D-11 and the D-12 API break were accepted by the user on
+2026-12-03, and pinned-binstall, naming, and workflow parity were verified on
+2026-12-03.
 
 Branch: `3-5-3-publish-whitaker-release-artefacts`
 
@@ -547,7 +551,23 @@ breaching them.
   `release_naming_properties` 11/11; `make lint`, `make check-fmt` pass; local
   `cs check` reports 10.00 on changed code files. Hosted CI follows on the
   pushed head.
-- [ ] Hosted CI green and merge (owned by `pr-babysitting`).
+- [x] (2026-12-20) Assessment `3-5-3-20261220-07` found that `parse_semver`
+  accepted malformed SemVer core and build metadata, so `cli-archives-expected`
+  could exit 0 with `expected=false` for invalid versions such as `0.3.00` and
+  `0.3.0+!`. `parse_semver` now requires ASCII core numbers without leading
+  zeroes and validates nonempty dot-separated build identifiers before
+  excluding build metadata from precedence; the tests cover malformed core,
+  Unicode digits, empty, invalid, and multiple-plus build metadata, valid
+  numeric build metadata, and the CLI exit-1 path for malformed below-floor
+  versions. Local validation: focused version tests 40 passed,
+  `make test-workflow-contracts` 1,271 passed, `make check-fmt`, `make lint`,
+  `make markdownlint`, `make nixie`, `make test-doc`, and `cs check` 10.00 on
+  changed code files. Hosted CI re-verifies the pushed repair head.
+- [x] Hosted CI green on `5793ae7d0` (CI run 50582691308: `linux-full`,
+  `windows-compat`, `coverage-check`; Proofs run 50582691358; Verify binstall
+  run 50582691397; CodeScene; Gecko); the post-assessment repair head is
+  re-verified through the same hosted workflows before merge.
+- [ ] Merge (owned by `pr-babysitting`).
 - [x] (2026-12-16) `EP-M4` documentation, migration guide, ADR note, and
   roadmap closure written; follow-up issues #745–#748 opened and linked from
   the design document (#747 later closed as superseded by the fail-closed
@@ -1009,7 +1029,7 @@ breaching them.
 
 ## Outcomes & retrospective
 
-In progress (2026-12-16).
+Complete (2026-12-20).
 
 Delivered:
 
@@ -1022,13 +1042,26 @@ Delivered:
 - Documentation, the migration guide, the ADR note, the roadmap closure, and
   four follow-up issues (#745–#748) (`EP-M4`).
 
-Verified locally so far: `make check-fmt`, `make markdownlint` (including
-`make spelling`), `make nixie`, `make interrogate` (100%), `make lint`,
-`make lint-python`, `make test-doc`, and `make test-workflow-contracts` (1,198
-passed on 2026-12-18; 1,205 after the 2026-12-19 review-round-02 repair; 1,219
-after the assessment-03 repair; 1,223 after the assessment-04 repair; 1,242
-after the 2026-12-20 formal-review repair), plus focused installer and root
-Rust suites and local CodeScene 10.00 on changed code files.
+Verification (final repair head):
+
+- `make fmt`, `make check-fmt`, `make markdownlint` (including spelling),
+  `make nixie`, `make interrogate` (100%), `make lint` (Ruff, rustdoc, Clippy,
+  Whitaker Dylint suite), `make test-doc`, and `make test-workflow-contracts`
+  (1,271 passed) pass; focused version tests pass 40; installer
+  `release_packaging` lib tests pass 38/38 and root `release_naming_properties`
+  passes 11/11 in the default nextest profile; local `cs check` reports 10.00
+  on changed code files.
+- The final-head host dry run created both `.tgz` archives and sidecars,
+  `release_assets.py` reported
+  `complete (1 target(s), 2 archive(s), 2 checksum(s))`, and
+  `whitaker --version` printed `whitaker 0.3.0`; the pinned `cargo-binstall`
+  1.16.6 positive and negative-control verifier runs both exited 0.
+- Hosted CI was green on `5793ae7d0`: CI run 50582691308 (`linux-full` 18m35s,
+  `windows-compat` 1h29m13s, `coverage-check` 41m35s), Proofs run 50582691358
+  (`Kani and Verus`), Verify binstall run 50582691397 (`verify-binstall-local`
+  and four manifest jobs), CodeScene, and Gecko; `mergeStateStatus` was CLEAN.
+  The post-assessment SemVer-validation repair is re-verified by the same
+  hosted workflows on the pushed repair head before merge.
 
 Retrospective observations:
 
@@ -1039,13 +1072,18 @@ Retrospective observations:
 - Shared-host contention, not the candidate, dominates the Rust gate wall time
   (see `Surprises & discoveries`). Verification in an isolated target directory
   decouples the milestone from the editor's language-server builds.
-- A full `make test` run reached the two-hour background command limit in
-  `warm-test-builds` while nested trybuild fixtures waited for compiler slots;
-  the affected suites were run directly and hosted `linux-full` and
-  `windows-compat` carry the full suite.
+- An earlier full `make test` run reached the two-hour background command
+  limit in `warm-test-builds` while nested trybuild fixtures waited for
+  compiler slots. A later run got past `warm-test-builds` (21 passed, 4,028
+  tests started across 135 binaries) and reached the two-hour limit at
+  4,013/4,028 reported cases with no failures observed; the last
+  compile-fixture cases remained. The affected suites were run directly, hosted
+  `coverage-check` runs `make coverage` under the default profile, and
+  `windows-compat` runs `make test NEXTEST_PROFILE=ci`. The full uninstrumented
+  default-profile `make test` was not completed locally.
 
-Remaining: hosted pull-request checks for the formal-review repair.
-`INV-PUBLISHED` stays post-release.
+Remaining: `INV-PUBLISHED` verification stays post-release after the 0.4.0
+release; merge is owned by `pr-babysitting`.
 
 ## Context and orientation
 
@@ -2716,7 +2754,16 @@ discharged. The checks below were recorded on base
   tree. `installer/src/archive_entry_type_tests.rs`,
   `installer/tests/features/installer_release.feature`, and
   `installer/tests/behaviour_installer_release.rs` exist at base, but their new
-  package-parametrized cases and scenarios exercise the absent surfaces.
+  package-parametrized cases and scenarios exercise the absent surfaces. An
+  executed red-stage reproduction in a disposable archive of base `335b0a8a4`
+  (`/tmp/pr688-red-base`) with only the new workflow-contract test files copied
+  in makes pytest exit 2 during collection (`FileNotFoundError` for
+  `scripts/release_assets.py` and `ModuleNotFoundError` for
+  `verify_binstall_artefacts`); copying the updated
+  `root_package_contract_test.py` yields one failure because the base
+  `package-root-cli` selects only `whitaker`. Rust red-stage evidence remains
+  base-tree absence and compile-time impossibility, not executed transplanted
+  test failures.
 - **Standalone packaging time.** `time make package-root-cli` on a clean
   checkout of the repair head completed in 10m 22s (`elapsed=622.479s`,
   2026-12-20T04:16:24Z to 2026-12-20T04:26:46Z), verifying all three crates;
@@ -2726,8 +2773,10 @@ discharged. The checks below were recorded on base
   `release_naming_properties` passes 11/11. A whole-workspace local `make test`
   reached the background command's 2-hour limit during compile-contract warmup
   under the shared admission queue with no test failure recorded; hosted
-  `coverage-check` executes the default-profile `make test` subset and
-  `windows-compat` executes `make test NEXTEST_PROFILE=ci`.
+  `coverage-check` executes `make coverage` under the default profile (it
+  excludes some compile-contract tests, which `windows-compat` runs under
+  `make test NEXTEST_PROFILE=ci`). The full uninstrumented default-profile
+  `make test` was not completed locally.
 - **Host dry-run-to-binstall transcript.** On host target
   `x86_64-unknown-linux-gnu`,
   `make release-installer-dry-run RELEASE_DIST_DIR=/tmp/pr688-dry-run-dist`
