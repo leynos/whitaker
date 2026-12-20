@@ -64,6 +64,12 @@ class SemVer:
         A version with a pre-release sorts before the same release, and its
         dotted identifiers compare numerically when both are numeric and
         lexically otherwise, with numeric identifiers ranking lower.
+
+        Returns
+        -------
+        tuple[int, int, int, bool, tuple[tuple[int, int, str], ...]]
+            A sortable key ordered by major, minor, patch, release status, and
+            pre-release identifiers.
         """
         pre: list[tuple[int, int, str]] = []
         for identifier in self.pre_release:
@@ -124,20 +130,19 @@ def _load_manifest(manifest: Path) -> dict[str, object]:
 
 def _workspace_version_from(document: dict[str, object]) -> str | None:
     """Return the document's own ``[workspace.package].version``, if any."""
-    workspace = document.get("workspace", {})
-    package = workspace.get("package", {}) if isinstance(workspace, dict) else {}
-    version = package.get("version") if isinstance(package, dict) else None
-    return version if isinstance(version, str) else None
+    match document.get("workspace"):
+        case {"package": {"version": str() as version}}:
+            return version
+        case _:
+            return None
 
 
 def _workspace_root(manifest: Path) -> Path | None:
-    """Return the nearest ancestor manifest that declares the workspace version.
-
-    A member manifest inherits ``version.workspace = true`` and carries no
-    version itself, so the workspace root is where the release version lives.
-    The root manifest may also be the member, which is why the search starts
-    with the manifest's own directory.
-    """
+    """Return the nearest ancestor manifest that declares the workspace version."""
+    # A member manifest inherits version.workspace = true and carries no
+    # version itself, so the workspace root is where the release version
+    # lives. The root manifest may also be the member, which is why the
+    # search starts with the manifest's own directory.
     directory = manifest.resolve().parent
     for ancestor in (directory, *directory.parents):
         candidate = ancestor / "Cargo.toml"
@@ -177,49 +182,22 @@ def manifest_version(manifest: Path) -> str:
 
 
 def _require_inherited_version(manifest: Path, document: dict[str, object]) -> None:
-    """Raise unless the package inherits its version from the workspace.
-
-    Parameters
-    ----------
-    manifest
-        The manifest being read, named in the diagnostic.
-    document
-        The parsed manifest.
-
-    Raises
-    ------
-    ReleaseAssetError
-        If the package sets a literal version, which defeats structural
-        lockstep (D-3a).
-    """
-    package = document.get("package", {})
-    inherited = package.get("version") if isinstance(package, dict) else None
-    if isinstance(inherited, dict) and inherited.get("workspace") is True:
-        return
-    raise ReleaseAssetError(
-        f"{manifest} must set package.version.workspace = true so the "
-        "release version is structural (D-3a)"
-    )
+    """Raise unless the package inherits its version from the workspace."""
+    # A literal package version defeats structural lockstep (D-3a).
+    match document.get("package"):
+        case {"version": {"workspace": True}}:
+            return
+        case _:
+            raise ReleaseAssetError(
+                f"{manifest} must set package.version.workspace = true so the "
+                "release version is structural (D-3a)"
+            )
 
 
 def _resolve_ancestor_version(manifest: Path) -> str:
-    """Return the version declared by the nearest ancestor workspace manifest.
-
-    Parameters
-    ----------
-    manifest
-        A member manifest that declares no version of its own.
-
-    Returns
-    -------
-    str
-        The ``[workspace.package].version`` the member inherits.
-
-    Raises
-    ------
-    ReleaseAssetError
-        If no ancestor manifest declares the workspace version.
-    """
+    """Return the version declared by the nearest ancestor workspace manifest."""
+    # The member manifest declares no version of its own, so the nearest
+    # ancestor with [workspace.package].version supplies it.
     root = _workspace_root(manifest)
     if root is None:
         raise ReleaseAssetError(

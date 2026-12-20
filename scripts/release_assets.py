@@ -140,7 +140,14 @@ def _manifest_version_command(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Return the command-line parser for the release-asset checks."""
+    """Return the command-line parser for the release-asset checks.
+
+    Returns
+    -------
+    argparse.ArgumentParser
+        The parser for the ``check-archive``, ``check-complete``,
+        ``cli-archives-expected``, and ``manifest-version`` subcommands.
+    """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     subcommands = parser.add_subparsers(dest="command", required=True)
 

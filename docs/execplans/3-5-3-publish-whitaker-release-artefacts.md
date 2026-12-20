@@ -491,6 +491,29 @@ breaching them.
   `make fmt`, `make check-fmt`, `make lint-python`, `make markdownlint`,
   `make interrogate` (100%), and `actionlint` pass; local `cs check` reports
   10.00 on both split test files.
+- [x] (2026-12-20) Formal review repairs (CodeRabbit reviews `6424986229`,
+  `6424992575`, `6424997855`; Codex review `6424940735`) addressed all 55
+  inline findings and the three pre-merge warnings in CodeRabbit summary
+  `7229836696`. Changes include historical-tag script checkouts using
+  `github.sha`; `ReleaseBinary` freed of CLI and binstall concerns with a
+  CLI-only `PackageArg` and `binstall_metadata::release_for`; a compile-pass
+  and compile-fail UI fixture for `ReleasePackagingError`'s `#[non_exhaustive]`
+  contract; `cap_std`/`camino` filesystem access throughout packaging and
+  tests; assertion messages and function docs on all added test/helper code;
+  structural pattern matching and `pathlib` archive-path handling in Python;
+  streaming and missing-member handling in binstall extraction; request
+  recording before body streaming; stronger SemVer, registry, selector, and
+  producer-guard tests; split `release_cli_selectors_test.py`; and a split
+  Cargo stub for CodeScene. Local validation: `make check-fmt`, `make lint`
+  (interrogate 100%, Ruff, rustdoc, Clippy, Whitaker Dylint suite),
+  `make lint-python`, `make test-workflow-contracts` (1,242 passed),
+  `make test-doc`, focused `release_packaging_error_is_non_exhaustive` UI test
+  (1/1), installer release/archive lib tests (76/76), installer behaviour and
+  packager CLI tests (43/43), and root `release_naming_properties` (11/11) all
+  pass; local `cs check` reports 10.00 on every changed code file. A full
+  `make test` run reached the background command's 2-hour limit during its
+  compile-contract warmup under the shared compiler-admission queue; the
+  affected suites were run directly. Hosted CI follows in the next entry.
 - [ ] Hosted CI green and merge (owned by `pr-babysitting`).
 - [x] (2026-12-16) `EP-M4` documentation, migration guide, ADR note, and
   roadmap closure written; follow-up issues #745–#748 opened and linked from
@@ -930,6 +953,26 @@ breaching them.
   distinguishes the host-only dry-run check from the all-target, two-version
   `verify-binstall-local` CI job. Date/Author: 2026-12-19, implementation agent
   from assessment `3-5-3-20261219-05`.
+- D-18. Decision: formal-review pre-merge reconciliation (2026-12-19).
+  The Domain Architecture warning's boundary separation supersedes the
+  CLI/metadata placement in D-3: `ReleaseBinary` no longer derives
+  `clap::ValueEnum` or exposes `binstall_release()`, the packager binary owns
+  its CLI-only `PackageArg` value enum, and `binstall_metadata::release_for`
+  translates a `ReleaseBinary`, version, and target into `BinstallRelease`. The
+  compile-time warning is addressed by trybuild compile-fail and pass fixtures
+  for the `ReleasePackagingError` non-exhaustive contract and the public
+  release modules; the Developer Documentation warning is addressed by
+  documenting `openssl`, `cargo-binstall`, and `RELEASE_DIST_DIR` in the
+  developers' guide. The formal review's 52 inline findings and Codex's three
+  were then reconciled in the same repair: `release_packaging` takes
+  `camino::Utf8PathBuf` paths and uses `cap_std::fs_utf8::Dir` capabilities;
+  the binstall oracle reads each target's effective `pkg-url` and `bin-dir`
+  overrides with independent top-level fallbacks; the compatibility-selector
+  contract classifies selectors and expands `${package}` against the dependency
+  manifest; the producer, tag-prefix, and build-metadata guards execute against
+  stubbed inputs; and documentation, assertion diagnostics, and missing-member
+  error paths were completed. Date/Author: 2026-12-19, implementation agent
+  from CodeRabbit formal-review pre-merge checks and inline findings.
 
 ## Outcomes & retrospective
 
@@ -947,10 +990,12 @@ Delivered:
   four follow-up issues (#745–#748) (`EP-M4`).
 
 Verified locally so far: `make check-fmt`, `make markdownlint` (including
-`make spelling`), `make nixie`, `make interrogate` (100%), `make lint-python`,
-and `make test-workflow-contracts` (1,198 passed on 2026-12-18; 1,205 after the
-2026-12-19 review-round-02 repair; 1,219 after the assessment-03 repair; 1,223
-after the assessment-04 repair), plus Ruff on every new Python file.
+`make spelling`), `make nixie`, `make interrogate` (100%), `make lint`,
+`make lint-python`, `make test-doc`, and `make test-workflow-contracts` (1,198
+passed on 2026-12-18; 1,205 after the 2026-12-19 review-round-02 repair; 1,219
+after the assessment-03 repair; 1,223 after the assessment-04 repair; 1,242
+after the 2026-12-20 formal-review repair), plus focused installer and root
+Rust suites and local CodeScene 10.00 on changed code files.
 
 Retrospective observations:
 
@@ -961,9 +1006,13 @@ Retrospective observations:
 - Shared-host contention, not the candidate, dominates the Rust gate wall time
   (see `Surprises & discoveries`). Verification in an isolated target directory
   decouples the milestone from the editor's language-server builds.
+- A full `make test` run reached the two-hour background command limit in
+  `warm-test-builds` while nested trybuild fixtures waited for compiler slots;
+  the affected suites were run directly and hosted `linux-full` and
+  `windows-compat` carry the full suite.
 
-Remaining: the Rust gates and the hosted pull-request checks. `INV-PUBLISHED`
-stays post-release.
+Remaining: hosted pull-request checks for the formal-review repair.
+`INV-PUBLISHED` stays post-release.
 
 ## Context and orientation
 
@@ -1837,7 +1886,7 @@ Green:
    //! The executables the release workflow packages for cargo-binstall.
 
    /// An executable that the release workflow packages for cargo-binstall.
-   #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, clap::ValueEnum)]
+   #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
    pub enum ReleaseBinary {
        /// The root `whitaker` command-line interface.
        Whitaker,
@@ -1854,14 +1903,13 @@ Green:
        /// Return the Cargo binary target name.
        #[must_use]
        pub const fn bin_name(self) -> &'static str { /* … */ }
-       /// Describe this executable's release for binstall template expansion.
-       #[must_use]
-       pub fn binstall_release<'a>(self, version: &'a ReleaseVersion, target: &'a TargetTriple)
-           -> BinstallRelease<'a> { /* … */ }
    }
    ```
 
-   A unit test asserts that the `clap` value names are exactly `whitaker` and
+   The packager binary owns its CLI-only `PackageArg` value enum and maps it to
+   `ReleaseBinary`; `binstall_metadata::release_for` translates a
+   `ReleaseBinary`, version, and target into `BinstallRelease` (D-18). A unit
+   test asserts that the `clap` value names are exactly `whitaker` and
    `whitaker-installer`.
 2. Add `installer/src/release_version.rs` with `ReleaseVersion`. It is
    validated through `TryFrom<&str>` and `TryFrom<String>`, provides
@@ -1883,8 +1931,9 @@ Green:
    `behaviour_packaging_cli.rs`, the packager binary and its tests, the
    doctests, and anything else `rg` finds.
 4. In the packager, add a required
-   `#[arg(long, value_enum)] package: ReleaseBinary`. Parse `--crate-version`
-   into `ReleaseVersion` and add a `CliError::Version` variant.
+   `#[arg(long, value_enum)] package: PackageArg`, a CLI-only value enum mapped
+   to `ReleaseBinary` (D-18). Parse `--crate-version` into `ReleaseVersion` and
+   add a `CliError::Version` variant.
 5. Update the two existing callers in the same commit, with no behaviour
    change: `release.yml` "Package archive" and the Makefile
    `release-installer-dry-run` both pass `--package whitaker-installer`. Update
@@ -2617,9 +2666,14 @@ impl ReleaseBinary {
     pub const ALL: [ReleaseBinary; 2];
     pub const fn package_name(self) -> &'static str;
     pub const fn bin_name(self) -> &'static str;
-    pub fn binstall_release<'a>(self, version: &'a ReleaseVersion, target: &'a TargetTriple)
-        -> binstall_metadata::BinstallRelease<'a>;
 }
+
+// installer/src/binstall_metadata.rs
+pub fn release_for<'a>(
+    binary: ReleaseBinary,
+    version: &'a ReleaseVersion,
+    target: &'a TargetTriple,
+) -> BinstallRelease<'a>;
 
 // installer/src/release_version.rs
 pub struct ReleaseVersion(String);
@@ -2633,12 +2687,12 @@ pub struct ReleasePackageParams {
     pub binary: ReleaseBinary,
     pub version: ReleaseVersion,
     pub target: TargetTriple,
-    pub binary_path: PathBuf,
-    pub output_dir: PathBuf,
+    pub binary_path: Utf8PathBuf,
+    pub output_dir: Utf8PathBuf,
 }
-pub struct ReleasePackageOutput { pub archive_path: PathBuf, pub archive_name: String }
+pub struct ReleasePackageOutput { pub archive_path: Utf8PathBuf, pub archive_name: String }
 #[non_exhaustive]
-pub enum ReleasePackagingError { Io(std::io::Error), BinaryNotFound(PathBuf), Zip(zip::result::ZipError) }
+pub enum ReleasePackagingError { Io(std::io::Error), BinaryNotFound(Utf8PathBuf), Zip(zip::result::ZipError) }
 pub fn archive_filename(binary: ReleaseBinary, version: &ReleaseVersion, target: &TargetTriple) -> String;
 pub fn inner_dir_name(binary: ReleaseBinary, version: &ReleaseVersion, target: &TargetTriple) -> String;
 pub fn binary_filename(binary: ReleaseBinary, target: &TargetTriple) -> String;
@@ -2649,11 +2703,15 @@ pub fn package_release_binary(params: &ReleasePackageParams)
 
 Ownership and reuse policy:
 
-- `release_binary` owns the identity of the two Whitaker executables.
+- `release_binary` owns the identity of the two Whitaker executables, free of
+  CLI and metadata concerns.
+- The packager binary owns its CLI-only `PackageArg` value enum and maps it to
+  `ReleaseBinary`.
 - `release_version` owns release-version validation.
 - `release_packaging` owns archive naming and layout for those executables.
-- `binstall_metadata` owns the template constants and expansion, and takes
-  its identity from `release_binary`.
+- `binstall_metadata` owns the template constants and expansion, and
+  translates a `ReleaseBinary`, version, and target into `BinstallRelease`
+  through `release_for`.
 
 The workflow and Makefile reach packaging only through the packager binary;
 tests may call the library directly. No workflow step computes an archive name

@@ -1,7 +1,9 @@
 //! Unit tests for release-binary archive packaging.
 
-use std::{fs, path::Path};
+use std::io;
 
+use camino::{Utf8Path, Utf8PathBuf};
+use cap_std::{ambient_authority, fs_utf8::Dir};
 use rstest::rstest;
 
 use super::*;
@@ -10,19 +12,20 @@ use super::*;
 // Shared fixtures
 // ---------------------------------------------------------------------------
 
-/// Reports whether the path has the required `.tgz` archive suffix.
+/// Report whether the path has the required `.tgz` archive suffix.
 ///
 /// Extensions are compared case-insensitively so a differently cased suffix
 /// is still recognized as the same archive format.
-fn has_tgz_suffix(name: &Path) -> bool {
+fn has_tgz_suffix(name: &Utf8Path) -> bool {
     name.extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case(std::ffi::OsStr::new("tgz")))
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("tgz"))
 }
 
 /// A temporary directory with a fake binary suitable for packaging.
 struct PackagingFixture {
-    temp: tempfile::TempDir,
-    binary_path: std::path::PathBuf,
+    _temp: tempfile::TempDir,
+    root: Utf8PathBuf,
+    binary_path: Utf8PathBuf,
     target: TargetTriple,
 }
 
@@ -32,13 +35,18 @@ fn packaging_fixture(
     binary: ReleaseBinary,
     target: &str,
     content: &[u8],
-) -> std::io::Result<PackagingFixture> {
+) -> io::Result<PackagingFixture> {
     let temp = tempfile::tempdir()?;
-    let triple = TargetTriple::try_from(target).map_err(std::io::Error::other)?;
-    let binary_path = temp.path().join(binary_filename(binary, &triple));
-    fs::write(&binary_path, content)?;
+    let root = Utf8PathBuf::try_from(temp.path().to_owned())
+        .map_err(|_| io::Error::other("temporary directory path must be UTF-8"))?;
+    let triple = TargetTriple::try_from(target).map_err(io::Error::other)?;
+    let binary_name = binary_filename(binary, &triple);
+    let binary_path = root.join(&binary_name);
+    let dir = Dir::open_ambient_dir(&root, ambient_authority())?;
+    dir.write(&binary_name, content)?;
     Ok(PackagingFixture {
-        temp,
+        _temp: temp,
+        root,
         binary_path,
         target: triple,
     })
@@ -58,7 +66,7 @@ fn params_from_fixture(
         version: version.clone(),
         target: fixture.target.clone(),
         binary_path: fixture.binary_path.clone(),
-        output_dir: fixture.temp.path().to_path_buf(),
+        output_dir: fixture.root.clone(),
     }
 }
 
@@ -67,9 +75,21 @@ fn release_version(version: &str) -> ReleaseVersion {
     ReleaseVersion::try_from(version).expect("the test version must be admissible")
 }
 
+/// Open a file through its parent directory capability.
+fn open_archive(archive_path: &Utf8Path) -> io::Result<cap_std::fs_utf8::File> {
+    let parent = archive_path
+        .parent()
+        .filter(|parent| !parent.as_str().is_empty())
+        .unwrap_or_else(|| Utf8Path::new("."));
+    let name = archive_path
+        .file_name()
+        .ok_or_else(|| io::Error::other("archive path must name a file"))?;
+    Dir::open_ambient_dir(parent, ambient_authority())?.open(name)
+}
+
 /// Read entry paths from a `.tgz` archive, failing explicitly on errors.
-fn read_tgz_entry_paths(archive_path: &std::path::Path) -> std::io::Result<Vec<String>> {
-    let file = fs::File::open(archive_path)?;
+fn read_tgz_entry_paths(archive_path: &Utf8Path) -> io::Result<Vec<String>> {
+    let file = open_archive(archive_path)?;
     let gz = flate2::read::GzDecoder::new(file);
     let mut tar_archive = tar::Archive::new(gz);
     tar_archive
@@ -84,9 +104,9 @@ fn read_tgz_entry_paths(archive_path: &std::path::Path) -> std::io::Result<Vec<S
 
 /// Read entry names from a `.zip` archive, failing explicitly on errors.
 fn read_zip_entry_names(
-    archive_path: &std::path::Path,
+    archive_path: &Utf8Path,
 ) -> std::result::Result<Vec<String>, zip::result::ZipError> {
-    let file = fs::File::open(archive_path)?;
+    let file = open_archive(archive_path)?;
     let zip_archive = zip::ZipArchive::new(file)?;
     (0..zip_archive.len())
         .map(|index| {
@@ -137,6 +157,7 @@ struct TargetCase {
     target: &'static str,
 }
 
+/// Check non-Windows archive names use the package, target, and version.
 #[rstest]
 #[case::installer_tgz(FilenameCase { binary: ReleaseBinary::WhitakerInstaller, target: "x86_64-unknown-linux-gnu" })]
 #[case::installer_macos(FilenameCase { binary: ReleaseBinary::WhitakerInstaller, target: "aarch64-apple-darwin" })]
@@ -148,7 +169,7 @@ fn archive_filename_tgz_for_non_windows(#[case] case: FilenameCase) {
     let name = archive_filename(case.binary, &v, &t);
     let package = case.binary.package_name();
     assert!(
-        has_tgz_suffix(Path::new(&name)),
+        has_tgz_suffix(Utf8Path::new(&name)),
         "expected .tgz suffix, got {name}"
     );
     assert!(
@@ -165,6 +186,7 @@ fn archive_filename_tgz_for_non_windows(#[case] case: FilenameCase) {
     );
 }
 
+/// Check Windows archive names end in `.zip` for both executables.
 #[rstest]
 #[case::installer(ExpectedNameCase {
     binary: ReleaseBinary::WhitakerInstaller,
@@ -177,9 +199,14 @@ fn archive_filename_tgz_for_non_windows(#[case] case: FilenameCase) {
 fn archive_filename_zip_for_windows(#[case] case: ExpectedNameCase) {
     let v = release_version("0.2.1");
     let t = TargetTriple::try_from("x86_64-pc-windows-msvc").expect("valid target");
-    assert_eq!(archive_filename(case.binary, &v, &t), case.expected);
+    assert_eq!(
+        archive_filename(case.binary, &v, &t),
+        case.expected,
+        "the Windows archive name must match the binstall template"
+    );
 }
 
+/// Check the inner directory name matches package, target, and version.
 #[rstest]
 #[case::linux(InnerDirCase {
     target: "x86_64-unknown-linux-gnu",
@@ -200,10 +227,12 @@ fn inner_dir_name_matches_expected(#[case] case: InnerDirCase) {
             &release_version("0.2.1"),
             &TargetTriple::try_from(case.target).expect("valid target")
         ),
-        case.expected
+        case.expected,
+        "the inner directory must combine package, target, and version"
     );
 }
 
+/// Check the inner directory uses the root CLI package name.
 #[test]
 fn inner_dir_name_uses_the_root_cli_package() {
     assert_eq!(
@@ -212,10 +241,12 @@ fn inner_dir_name_uses_the_root_cli_package() {
             &release_version("0.4.0"),
             &TargetTriple::try_from("aarch64-apple-darwin").expect("valid target")
         ),
-        "whitaker-aarch64-apple-darwin-v0.4.0"
+        "whitaker-aarch64-apple-darwin-v0.4.0",
+        "the inner directory must start with the root CLI package name"
     );
 }
 
+/// Check binary names gain `.exe` only on Windows.
 #[rstest]
 #[case::linux(BinaryNamesCase { target: "x86_64-unknown-linux-gnu", installer: "whitaker-installer", cli: "whitaker" })]
 #[case::macos(BinaryNamesCase { target: "aarch64-apple-darwin", installer: "whitaker-installer", cli: "whitaker" })]
@@ -236,6 +267,7 @@ fn binary_filename_per_target(#[case] case: BinaryNamesCase) {
     );
 }
 
+/// Check non-Windows targets use the `.tgz` archive format.
 #[rstest]
 #[case::linux_x86(TargetCase { target: "x86_64-unknown-linux-gnu" })]
 #[case::linux_arm(TargetCase { target: "aarch64-unknown-linux-gnu" })]
@@ -244,15 +276,18 @@ fn binary_filename_per_target(#[case] case: BinaryNamesCase) {
 fn archive_format_tgz_for_non_windows(#[case] case: TargetCase) {
     assert_eq!(
         archive_format(&TargetTriple::try_from(case.target).expect("valid target")),
-        ArchiveFormat::Tgz
+        ArchiveFormat::Tgz,
+        "non-Windows targets must use tgz archives"
     );
 }
 
+/// Check Windows targets use the `.zip` archive format.
 #[test]
 fn archive_format_zip_for_windows() {
     assert_eq!(
         archive_format(&TargetTriple::try_from("x86_64-pc-windows-msvc").expect("valid target")),
-        ArchiveFormat::Zip
+        ArchiveFormat::Zip,
+        "Windows targets must use zip archives"
     );
 }
 

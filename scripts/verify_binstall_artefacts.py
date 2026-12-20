@@ -188,10 +188,13 @@ def read_binstall_table(manifest: Path) -> dict[str, typ.Any]:
         If the manifest carries no binstall table.
     """
     document = tomllib.loads(manifest.read_text(encoding="utf-8"))
-    table = document.get("package", {}).get("metadata", {}).get("binstall")
-    if not isinstance(table, dict):
-        raise VerificationError(f"{manifest} has no [package.metadata.binstall] table")
-    return table
+    match document:
+        case {"package": {"metadata": {"binstall": dict() as table}}}:
+            return table
+        case _:
+            raise VerificationError(
+                f"{manifest} has no [package.metadata.binstall] table"
+            )
 
 
 def rewrite_origin(table: dict[str, typ.Any], port: int) -> dict[str, typ.Any]:
@@ -316,11 +319,12 @@ def _render_table(table: dict[str, typ.Any], prefix: str = "") -> list[str]:
     """Render a binstall table as TOML lines, recursing into overrides."""
     lines: list[str] = []
     for key, value in table.items():
-        if isinstance(value, dict):
-            lines.append(f"[{prefix}{key}]")
-            lines.extend(_render_table(value, prefix=f"{prefix}{key}."))
-        else:
-            lines.append(f'{key} = "{value}"')
+        match value:
+            case dict() as nested:
+                lines.append(f"[{prefix}{key}]")
+                lines.extend(_render_table(nested, prefix=f"{prefix}{key}."))
+            case _:
+                lines.append(f'{key} = "{value}"')
     return lines
 
 

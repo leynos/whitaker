@@ -306,8 +306,8 @@ reject such versions.
 - **Naming and layout.** `whitaker-installer-<target>-v<version>.tgz` and
   `whitaker-<target>-v<version>.tgz` (`.zip` on `x86_64-pc-windows-msvc`). Each
   archive holds one regular file at `<package>-<target>-v<version>/<package>`
-  (`whitaker.exe` on Windows). The root CLI's `[package.metadata.binstall]`
-  table names these, identical to the installer's apart from the package name.
+  (`.exe` on Windows). The root CLI's `[package.metadata.binstall]` table names
+  these, identical to the installer's apart from the package name.
 - **Separate builds.** Each leg builds the installer with
   `cargo build -p whitaker-installer` and the CLI with
   `cargo build -p whitaker` in two commands. Resolver 2 unifies features across

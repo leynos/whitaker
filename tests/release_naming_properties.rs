@@ -21,12 +21,13 @@ use release_naming_support::{
     ManifestFacts,
     Substitutions,
     assert_prefix_free,
+    bin_dir_for,
     dependency_prefixes,
-    is_prefix_free,
-    last_segment,
     manifest_facts,
+    manifest_facts_from,
     pairs,
     pkg_url_for,
+    prefix_collision,
     render,
     version_free_prefix,
 };
@@ -53,19 +54,16 @@ fn check_names_for_version(version: &str) -> Result<(), String> {
         };
         let archive = archive_filename(binary, &release, &target);
         let url = render(pkg_url_for(&facts, &target), values);
-        if last_segment(&url) != archive {
-            return Err(format!(
-                "{binary:?} {target:?}: URL {url} does not end with archive {archive}"
-            ));
-        }
-        let prefix = format!(
-            "https://github.com/leynos/whitaker/releases/download/v{}/",
+        let expected_url = format!(
+            "https://github.com/leynos/whitaker/releases/download/v{}/{archive}",
             release.as_str()
         );
-        if !url.starts_with(&prefix) {
-            return Err(format!("{binary:?} {target:?}: URL {url} has wrong prefix"));
+        if url != expected_url {
+            return Err(format!(
+                "{binary:?} {target:?}: URL {url} differs from expected {expected_url}"
+            ));
         }
-        let member = render(&facts.bin_dir, values);
+        let member = render(bin_dir_for(&facts, &target), values);
         let expected_member = format!(
             "{}/{}",
             inner_dir_name(binary, &release, &target),
@@ -90,30 +88,38 @@ fn assert_generated_version_names(version: &str) {
     );
 }
 
+/// Generate bounded major, minor, and patch numbers for a release version.
 fn version_numbers() -> impl Strategy<Value = (u32, u32, u32)> {
     (0u32..100_000, 0u32..100_000, 0u32..100_000)
 }
 
+/// Generate plain `major.minor.patch` versions.
 fn plain_version() -> impl Strategy<Value = String> {
     version_numbers().prop_map(|(major, minor, patch)| format!("{major}.{minor}.{patch}"))
 }
 
+/// Generate versions with a 1-10 character pre-release label from the
+/// admissible alphabet.
 fn pre_release_version() -> impl Strategy<Value = String> {
     (version_numbers(), "[0-9A-Za-z.]{1,10}")
         .prop_map(|((major, minor, patch), label)| format!("{major}.{minor}.{patch}-{label}"))
 }
 
+/// Generate versions with a 1-10 character build-metadata label from the
+/// admissible alphabet.
 fn build_metadata_version() -> impl Strategy<Value = String> {
     (version_numbers(), "[0-9A-Za-z.]{1,10}")
         .prop_map(|((major, minor, patch), meta)| format!("{major}.{minor}.{patch}+{meta}"))
 }
 
+/// Generate versions with 1-8 character pre-release and build-metadata labels.
 fn pre_release_build_version() -> impl Strategy<Value = String> {
     (version_numbers(), "[0-9A-Za-z.]{1,8}", "[0-9A-Za-z.]{1,8}").prop_map(
         |((major, minor, patch), pre, meta)| format!("{major}.{minor}.{patch}-{pre}+{meta}"),
     )
 }
 
+/// Check the enum names match the manifests' package and binary names.
 #[test]
 fn package_and_bin_names_match_the_manifests() {
     for binary in ReleaseBinary::ALL {
@@ -131,6 +137,7 @@ fn package_and_bin_names_match_the_manifests() {
     }
 }
 
+/// Check the packager names match both manifests for every target pair.
 #[test]
 fn packager_names_match_both_manifests_for_every_pair() {
     let result = check_names_for_version("0.4.0");
@@ -144,6 +151,7 @@ fn packager_names_match_both_manifests_for_every_pair() {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
 
+    /// Check plain versions render the manifest templates and packager names.
     #[test]
     fn names_track_the_templates_for_plain_versions(version in plain_version()) {
         assert_generated_version_names(&version);
@@ -153,6 +161,7 @@ proptest! {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
 
+    /// Check pre-release versions render the manifest templates and packager names.
     #[test]
     fn names_track_the_templates_for_pre_release_versions(version in pre_release_version()) {
         assert_generated_version_names(&version);
@@ -162,6 +171,7 @@ proptest! {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
 
+    /// Check build-metadata versions render the manifest templates and packager names.
     #[test]
     fn names_track_the_templates_for_build_metadata_versions(version in build_metadata_version()) {
         assert_generated_version_names(&version);
@@ -171,6 +181,7 @@ proptest! {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
 
+    /// Check pre-release build versions render the manifest templates and packager names.
     #[test]
     fn names_track_the_templates_for_pre_release_build_versions(
         version in pre_release_build_version()
@@ -231,6 +242,7 @@ fn assert_fixed_version_names(version: &str, release: &ReleaseVersion) {
     }
 }
 
+/// Check fixed literal versions render the expected archive and member names.
 #[test]
 fn fixed_versions_render_expected_names() {
     for version in ["0.0.0", "0.4.0", "10.20.30-rc.1+build.5"] {
@@ -239,6 +251,7 @@ fn fixed_versions_render_expected_names() {
     }
 }
 
+/// Check every release asset prefix is prefix-free.
 #[test]
 fn release_prefixes_are_prefix_free() {
     let derived_dependency_prefixes = dependency_prefixes();
@@ -258,27 +271,76 @@ fn release_prefixes_are_prefix_free() {
     assert_prefix_free(&prefixes);
 }
 
+/// Check the shared collision detector rejects a nested prefix pair.
 #[test]
 fn the_prefix_check_rejects_a_nested_pair() {
     let nested = vec![
         String::from("whitaker-"),
         String::from("whitaker-installer-"),
     ];
-    assert!(
-        !is_prefix_free(&nested),
-        "the predicate must reject a nested pair"
+    assert_eq!(
+        prefix_collision(&nested),
+        Some(("whitaker-", "whitaker-installer-")),
+        "the collision detector must name the nested pair"
     );
 }
 
-/// A target beginning `installer-` would make the CLI prefix nest under the
-/// installer prefix; the prefix check must reject that seeded fault.
+/// Check a target beginning `installer-` is reported as a colliding prefix.
+///
+/// Such a target would make the CLI prefix nest under the installer prefix.
 #[test]
 fn a_target_starting_with_installer_is_rejected_by_the_prefix_check() {
     let target = "installer-x86_64-unknown-linux-gnu";
     let cli = format!("whitaker-{target}-");
     let installer = String::from("whitaker-installer-");
-    assert!(
-        !is_prefix_free(&[cli.clone(), installer.clone()]),
-        "a target starting with installer- must fail the prefix check: {cli:?} vs {installer:?}"
+    assert_eq!(
+        prefix_collision(&[cli.clone(), installer.clone()]),
+        Some((installer.as_str(), cli.as_str())),
+        "a target starting with installer- must collide with the installer prefix"
+    );
+}
+
+/// Check target overrides supply both templates and top-level values fall back.
+#[test]
+fn target_overrides_apply_to_both_templates() {
+    let manifest: toml::Table = r#"
+[package]
+name = "whitaker"
+
+[package.metadata.binstall]
+pkg-url = "base-url/{name}-{target}-v{version}.tgz"
+bin-dir = "{name}-{target}-v{version}/{bin}"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-url = "override-url/{name}-{target}-v{version}.zip"
+bin-dir = "other/whitaker.exe"
+
+[[bin]]
+name = "whitaker"
+"#
+    .parse()
+    .expect("the synthetic manifest must parse");
+    let facts = manifest_facts_from(&manifest);
+    let windows = TargetTriple::try_from("x86_64-pc-windows-msvc").expect("valid target");
+    assert_eq!(
+        pkg_url_for(&facts, &windows),
+        "override-url/{name}-{target}-v{version}.zip",
+        "the Windows pkg-url override must be selected"
+    );
+    assert_eq!(
+        bin_dir_for(&facts, &windows),
+        "other/whitaker.exe",
+        "the Windows bin-dir override must be selected"
+    );
+    let linux = TargetTriple::try_from("x86_64-unknown-linux-gnu").expect("valid target");
+    assert_eq!(
+        pkg_url_for(&facts, &linux),
+        "base-url/{name}-{target}-v{version}.tgz",
+        "non-overridden targets must use the top-level pkg-url"
+    );
+    assert_eq!(
+        bin_dir_for(&facts, &linux),
+        "{name}-{target}-v{version}/{bin}",
+        "non-overridden targets must use the top-level bin-dir"
     );
 }

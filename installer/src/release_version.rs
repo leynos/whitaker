@@ -17,8 +17,15 @@
 //! use whitaker_installer::release_version::ReleaseVersion;
 //!
 //! let version = ReleaseVersion::try_from("0.4.0-rc.1+build.5").expect("valid");
-//! assert_eq!(version.as_str(), "0.4.0-rc.1+build.5");
-//! assert!(ReleaseVersion::try_from("../0.4.0").is_err());
+//! assert_eq!(
+//!     version.as_str(),
+//!     "0.4.0-rc.1+build.5",
+//!     "the version must keep its input text"
+//! );
+//! assert!(
+//!     ReleaseVersion::try_from("../0.4.0").is_err(),
+//!     "a path separator must be rejected"
+//! );
 //! ```
 
 use std::fmt;
@@ -27,9 +34,9 @@ use thiserror::Error;
 
 /// The characters a release version may contain.
 ///
-/// These are the ASCII alphanumerics and the three separators `SemVer` 2.0.0
-/// uses for pre-release and build identifiers. Every `SemVer` string is a subset
-/// of this set.
+/// Return whether `character` is an ASCII alphanumeric or a `SemVer`
+/// separator. These are the characters `SemVer` 2.0.0 uses for pre-release and
+/// build identifiers, so every `SemVer` string is a subset of this set.
 const fn is_admissible(character: char) -> bool {
     character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '+')
 }
@@ -42,7 +49,11 @@ const fn is_admissible(character: char) -> bool {
 /// use whitaker_installer::release_version::ReleaseVersion;
 ///
 /// let version = ReleaseVersion::try_from(String::from("1.0.0")).expect("valid");
-/// assert_eq!(version.to_string(), "1.0.0");
+/// assert_eq!(
+///     version.to_string(),
+///     "1.0.0",
+///     "Display must print the validated version"
+/// );
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ReleaseVersion(String);
@@ -56,17 +67,23 @@ impl ReleaseVersion {
     /// use whitaker_installer::release_version::ReleaseVersion;
     ///
     /// let version = ReleaseVersion::try_from("0.4.0").expect("valid");
-    /// assert_eq!(version.as_str(), "0.4.0");
+    /// assert_eq!(
+    ///     version.as_str(),
+    ///     "0.4.0",
+    ///     "as_str must return the validated version"
+    /// );
     /// ```
     #[must_use]
     pub fn as_str(&self) -> &str { &self.0 }
 }
 
 impl AsRef<str> for ReleaseVersion {
+    /// Borrow the validated version string.
     fn as_ref(&self) -> &str { &self.0 }
 }
 
 impl fmt::Display for ReleaseVersion {
+    /// Format the validated version string.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)
     }
@@ -120,6 +137,7 @@ const fn disallowed_reason(character: char) -> &'static str {
 impl TryFrom<&str> for ReleaseVersion {
     type Error = InvalidReleaseVersion;
 
+    /// Validate a borrowed version string.
     fn try_from(raw: &str) -> Result<Self, Self::Error> {
         validate(raw)?;
         Ok(Self(raw.to_owned()))
@@ -129,6 +147,7 @@ impl TryFrom<&str> for ReleaseVersion {
 impl TryFrom<String> for ReleaseVersion {
     type Error = InvalidReleaseVersion;
 
+    /// Validate an owned version string.
     fn try_from(raw: String) -> Result<Self, Self::Error> {
         validate(&raw)?;
         Ok(Self(raw))

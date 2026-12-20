@@ -166,7 +166,10 @@ def test_binstall_authenticates_to_the_github_api() -> None:
         ]
         assert installs, f"{name} installs nothing with cargo binstall"
         for step in installs:
-            assert (step.get("env") or {}).get("GITHUB_TOKEN") == "${{ github.token }}"
+            token = (step.get("env") or {}).get("GITHUB_TOKEN")
+            assert token == "${{ github.token }}", (
+                f"{name} must pass the workflow token to cargo binstall"
+            )
 
 
 def test_the_local_check_passes_the_workflow_token() -> None:
@@ -179,7 +182,9 @@ def test_the_local_check_passes_the_workflow_token() -> None:
     ]
     assert scripted, "the local job must run the check script"
     for step in scripted:
-        assert (step.get("env") or {}).get("GITHUB_TOKEN") == "${{ github.token }}"
+        assert (step.get("env") or {}).get("GITHUB_TOKEN") == "${{ github.token }}", (
+            f"the local check step must pass the workflow token: {step}"
+        )
 
 
 _GOOD: typ.Final = {

@@ -357,13 +357,31 @@ def test_release_dry_run_forwards_cargo_locked_to_metadata_and_builds(
         MakeRunEnvironment(cargo=cargo, locked=locked, stub_dir=stub_dir),
     )
 
-    assert len(recorded) == 3, (
-        "release-installer-dry-run should record metadata plus two builds in "
+    assert len(recorded) == 4, (
+        "release-installer-dry-run should record metadata, the installer build, "
+        "the CLI build, and the packager build in "
         f"{'locked' if locked else 'unlocked'} mode; recorded invocations: {recorded!r}"
     )
     assert recorded[0].startswith("metadata "), (
         "release-installer-dry-run should record metadata first in "
         f"{'locked' if locked else 'unlocked'} mode; recorded invocations: {recorded!r}"
+    )
+    installer_call = recorded[1]
+    assert "-p whitaker-installer" in installer_call, (
+        f"the second Cargo call must build the installer; recorded: {recorded!r}"
+    )
+    assert "whitaker-package-installer" not in installer_call, (
+        f"the installer build must not build the packager; recorded: {recorded!r}"
+    )
+    cli_call = recorded[2]
+    assert "-p whitaker" in cli_call, (
+        f"the third Cargo call must build the CLI; recorded: {recorded!r}"
+    )
+    assert "-p whitaker-installer" not in cli_call, (
+        f"the CLI build must not build the installer; recorded: {recorded!r}"
+    )
+    assert "--bin whitaker-package-installer" in recorded[3], (
+        f"the fourth Cargo call must build the packager; recorded: {recorded!r}"
     )
     assert all(
         _has_locked_flag(invocation) == bool(locked) for invocation in recorded

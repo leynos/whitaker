@@ -5,8 +5,9 @@
 //! The namespace helpers derive version-free archive prefixes from the real
 //! dependency manifest and check the resulting prefix set.
 
-use std::path::{Path, PathBuf};
+use std::collections::BTreeMap;
 
+use camino::{Utf8Path, Utf8PathBuf};
 use toml::Value;
 use whitaker_installer::{
     artefact::target::TargetTriple,
@@ -16,9 +17,9 @@ use whitaker_installer::{
     release_version::ReleaseVersion,
 };
 
-/// The manifest each release executable is published from.
-pub(crate) fn manifest_for(binary: ReleaseBinary) -> PathBuf {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+/// Locate the manifest each release executable is published from.
+pub(crate) fn manifest_for(binary: ReleaseBinary) -> Utf8PathBuf {
+    let root = Utf8Path::new(env!("CARGO_MANIFEST_DIR"));
     match binary {
         ReleaseBinary::Whitaker => root.join("Cargo.toml"),
         ReleaseBinary::WhitakerInstaller => root.join("installer/Cargo.toml"),
@@ -53,6 +54,15 @@ pub(crate) fn render(template: &str, values: Substitutions<'_>) -> String {
         .replace("{binary-ext}", extension)
 }
 
+/// Templates overridden for one target in the binstall table.
+#[derive(Default)]
+pub(crate) struct TemplateOverride {
+    /// The target's `pkg-url` template, when overridden.
+    pub(crate) pkg_url: Option<String>,
+    /// The target's `bin-dir` template, when overridden.
+    pub(crate) bin_dir: Option<String>,
+}
+
 /// The manifest facts the oracle renders from.
 pub(crate) struct ManifestFacts {
     /// The manifest's `[package].name`.
@@ -61,15 +71,16 @@ pub(crate) struct ManifestFacts {
     pub(crate) bin_name: String,
     /// The default `pkg-url` template.
     pub(crate) pkg_url: String,
-    /// The `bin-dir` template.
+    /// The default `bin-dir` template.
     pub(crate) bin_dir: String,
-    /// The Windows target's `pkg-url` override.
-    pub(crate) windows_pkg_url: String,
+    /// Per-target binstall template overrides.
+    pub(crate) overrides: BTreeMap<String, TemplateOverride>,
 }
 
 /// Load the release manifest for `binary`.
 fn load_manifest(binary: ReleaseBinary) -> toml::Table {
-    let Ok(manifest) = binstall_metadata::load_cargo_toml_from(&manifest_for(binary)) else {
+    let Ok(manifest) = binstall_metadata::load_cargo_toml_from(manifest_for(binary).as_std_path())
+    else {
         panic!("the release manifest must parse");
     };
     manifest
@@ -90,20 +101,29 @@ fn package_name(manifest: &toml::Table) -> String {
 
 /// Read the manifest's user-facing `[[bin]].name`.
 ///
-/// The user-facing binary is the one `[[bin]]` entry without
+/// The user-facing binary is the single `[[bin]]` entry without
 /// `required-features`; the installer's helper binaries all carry it.
 fn user_bin_name(manifest: &toml::Table) -> String {
     let Some(bins) = manifest.get("bin").and_then(Value::as_array) else {
         panic!("the release manifest needs [[bin]] entries");
     };
-    let Some(name) = bins
+    let names: Vec<&str> = bins
         .iter()
         .filter(|entry| entry.get("required-features").is_none())
-        .find_map(|entry| entry.get("name").and_then(Value::as_str))
-    else {
-        panic!("the release manifest needs one user-facing binary");
+        .map(|entry| {
+            let Some(name) = entry.get("name").and_then(Value::as_str) else {
+                panic!("every ungated [[bin]] entry needs a name");
+            };
+            name
+        })
+        .collect();
+    let [name] = names.as_slice() else {
+        panic!(
+            "the release manifest needs exactly one ungated [[bin]] entry, found {}",
+            names.len()
+        );
     };
-    name.to_owned()
+    (*name).to_owned()
 }
 
 /// Read the binstall table's `pkg-url` template.
@@ -122,19 +142,48 @@ fn bin_dir_template(table: &toml::Table) -> String {
     template.to_owned()
 }
 
-/// Read the Windows override's `pkg-url` template.
-fn windows_pkg_url(table: &toml::Table) -> String {
-    let Some(url) = table
-        .get("overrides")
-        .and_then(Value::as_table)
-        .and_then(|overrides| overrides.get(binstall_metadata::WINDOWS_OVERRIDE_TARGET))
-        .and_then(Value::as_table)
-        .and_then(|override_table| override_table.get("pkg-url"))
-        .and_then(Value::as_str)
-    else {
-        panic!("the binstall table needs a Windows pkg-url override");
+/// Read one optional string template from a binstall table.
+fn optional_template(table: &toml::Table, key: &str) -> Option<String> {
+    table.get(key).map(|value| {
+        let Some(template) = value.as_str() else {
+            panic!("the binstall {key} must be a string");
+        };
+        template.to_owned()
+    })
+}
+
+/// Read every target's binstall template overrides.
+fn template_overrides(table: &toml::Table) -> BTreeMap<String, TemplateOverride> {
+    let Some(overrides) = table.get("overrides").and_then(Value::as_table) else {
+        return BTreeMap::new();
     };
-    url.to_owned()
+    overrides
+        .iter()
+        .map(|(target, value)| {
+            let Some(override_table) = value.as_table() else {
+                panic!("the binstall override for {target} must be a table");
+            };
+            let templates = TemplateOverride {
+                pkg_url: optional_template(override_table, "pkg-url"),
+                bin_dir: optional_template(override_table, "bin-dir"),
+            };
+            (target.clone(), templates)
+        })
+        .collect()
+}
+
+/// Build manifest facts from an already parsed manifest table.
+pub(crate) fn manifest_facts_from(manifest: &toml::Table) -> ManifestFacts {
+    let Ok(table) = binstall_metadata::extract_binstall_table(manifest) else {
+        panic!("the release manifest needs a binstall table");
+    };
+    ManifestFacts {
+        package_name: package_name(manifest),
+        bin_name: user_bin_name(manifest),
+        pkg_url: pkg_url_template(&table),
+        bin_dir: bin_dir_template(&table),
+        overrides: template_overrides(&table),
+    }
 }
 
 /// Read the package name, user binary name, and templates from a manifest.
@@ -142,32 +191,28 @@ fn windows_pkg_url(table: &toml::Table) -> String {
 /// Every read panics with `let-else` rather than `expect`, so Clippy's
 /// `expect_used` and `no_expect_outside_tests` stay clean outside tests.
 pub(crate) fn manifest_facts(binary: ReleaseBinary) -> ManifestFacts {
-    let manifest = load_manifest(binary);
-    let Ok(table) = binstall_metadata::extract_binstall_table(&manifest) else {
-        panic!("the release manifest needs a binstall table");
-    };
-    ManifestFacts {
-        package_name: package_name(&manifest),
-        bin_name: user_bin_name(&manifest),
-        pkg_url: pkg_url_template(&table),
-        bin_dir: bin_dir_template(&table),
-        windows_pkg_url: windows_pkg_url(&table),
-    }
+    manifest_facts_from(&load_manifest(binary))
 }
 
-/// The `pkg-url` template a manifest uses for `target`.
+/// Select the effective `pkg-url` template for `target`.
 pub(crate) fn pkg_url_for<'a>(facts: &'a ManifestFacts, target: &TargetTriple) -> &'a str {
-    if target.as_str() == binstall_metadata::WINDOWS_OVERRIDE_TARGET {
-        &facts.windows_pkg_url
-    } else {
-        &facts.pkg_url
-    }
+    facts
+        .overrides
+        .get(target.as_str())
+        .and_then(|templates| templates.pkg_url.as_deref())
+        .unwrap_or(&facts.pkg_url)
 }
 
-/// The last path segment of a URL.
-pub(crate) fn last_segment(url: &str) -> &str { url.rsplit('/').next().unwrap_or(url) }
+/// Select the effective `bin-dir` template for `target`.
+pub(crate) fn bin_dir_for<'a>(facts: &'a ManifestFacts, target: &TargetTriple) -> &'a str {
+    facts
+        .overrides
+        .get(target.as_str())
+        .and_then(|templates| templates.bin_dir.as_deref())
+        .unwrap_or(&facts.bin_dir)
+}
 
-/// The ten `(binary, target)` pairs the release builds.
+/// Iterate the ten `(binary, target)` pairs the release builds.
 pub(crate) fn pairs() -> impl Iterator<Item = (ReleaseBinary, TargetTriple)> {
     ReleaseBinary::ALL.into_iter().flat_map(|binary| {
         TargetTriple::supported().iter().map(move |target| {
@@ -222,28 +267,25 @@ pub(crate) fn dependency_prefixes() -> Vec<String> {
     prefixes
 }
 
-/// Report whether no element of `prefixes` is a prefix of another.
-pub(crate) fn is_prefix_free(prefixes: &[String]) -> bool {
-    prefixes.iter().enumerate().all(|(index, left)| {
+/// Find the first `(left, right)` pair where `left` prefixes `right`.
+///
+/// Checking every ordered pair rejects a prefix relation in either direction
+/// and treats duplicate prefixes as a collision.
+pub(crate) fn prefix_collision(prefixes: &[String]) -> Option<(&str, &str)> {
+    prefixes.iter().enumerate().find_map(|(left_index, left)| {
         prefixes
             .iter()
             .enumerate()
-            .filter(|(other_index, _)| *other_index != index)
-            .all(|(_, right)| !right.starts_with(left.as_str()))
+            .find(|(right_index, right)| {
+                *right_index != left_index && right.starts_with(left.as_str())
+            })
+            .map(|(_, right)| (left.as_str(), right.as_str()))
     })
 }
 
 /// Assert no element of `prefixes` is a prefix of another, and all differ.
 pub(crate) fn assert_prefix_free(prefixes: &[String]) {
-    for (index, left) in prefixes.iter().enumerate() {
-        for (other_index, right) in prefixes.iter().enumerate() {
-            if index == other_index {
-                continue;
-            }
-            assert!(
-                !right.starts_with(left.as_str()),
-                "{left:?} is a prefix of {right:?}, so their assets could collide"
-            );
-        }
+    if let Some((left, right)) = prefix_collision(prefixes) {
+        panic!("{left:?} is a prefix of {right:?}, so their assets could collide");
     }
 }

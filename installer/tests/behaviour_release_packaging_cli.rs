@@ -3,12 +3,13 @@
 //! TARGET: installer integration test; nextest class: nextest-fast (default profile runs it)
 
 use std::{
-    fs,
+    io,
     io::Read,
-    path::Path,
     process::{Command, Output},
 };
 
+use camino::{Utf8Path, Utf8PathBuf};
+use cap_std::{ambient_authority, fs_utf8::Dir};
 use rstest::rstest;
 use tempfile::tempdir;
 
@@ -45,9 +46,45 @@ fn assert_success(output: &Output, command: &str) {
     );
 }
 
+/// Open an archive file through its parent directory capability.
+fn open_archive(archive_path: &Utf8Path) -> io::Result<cap_std::fs_utf8::File> {
+    let parent = archive_path
+        .parent()
+        .filter(|parent| !parent.as_str().is_empty())
+        .unwrap_or_else(|| Utf8Path::new("."));
+    let name = archive_path
+        .file_name()
+        .ok_or_else(|| io::Error::other("archive path must name a file"))?;
+    Dir::open_ambient_dir(parent, ambient_authority())?.open(name)
+}
+
+/// Write a fixture binary into `root` and return its path.
+fn write_fixture_binary(
+    root: &Utf8Path,
+    name: &str,
+    content: &[u8],
+    executable: bool,
+) -> Result<Utf8PathBuf, Box<dyn std::error::Error>> {
+    let dir = Dir::open_ambient_dir(root, ambient_authority())?;
+    dir.write(name, content)?;
+    #[cfg(unix)]
+    if executable {
+        use cap_std::fs::PermissionsExt;
+
+        let mut permissions = dir.metadata(name)?.permissions();
+        permissions.set_mode(0o755);
+        dir.set_permissions(name, permissions)?;
+    }
+    #[cfg(not(unix))]
+    let _ = executable;
+    Ok(root.join(name))
+}
+
 /// Read the members of a `.tgz` archive for layout assertions.
-fn read_tgz_members(archive_path: &Path) -> Result<Vec<ArchiveMember>, Box<dyn std::error::Error>> {
-    let file = fs::File::open(archive_path)?;
+fn read_tgz_members(
+    archive_path: &Utf8Path,
+) -> Result<Vec<ArchiveMember>, Box<dyn std::error::Error>> {
+    let file = open_archive(archive_path)?;
     let decoder = flate2::read::GzDecoder::new(file);
     let mut archive = tar::Archive::new(decoder);
     let mut members = Vec::new();
@@ -69,8 +106,10 @@ fn read_tgz_members(archive_path: &Path) -> Result<Vec<ArchiveMember>, Box<dyn s
 }
 
 /// Read the members of a `.zip` archive for layout assertions.
-fn read_zip_members(archive_path: &Path) -> Result<Vec<ArchiveMember>, Box<dyn std::error::Error>> {
-    let file = fs::File::open(archive_path)?;
+fn read_zip_members(
+    archive_path: &Utf8Path,
+) -> Result<Vec<ArchiveMember>, Box<dyn std::error::Error>> {
+    let file = open_archive(archive_path)?;
     let mut archive = zip::ZipArchive::new(file)?;
     let mut members = Vec::new();
     for index in 0..archive.len() {
@@ -99,6 +138,7 @@ struct ReleasePackagingCase {
     expected_member: &'static str,
 }
 
+/// Check the packager CLI creates the named archive and verified member.
 #[rstest]
 #[case::installer_linux_x86(ReleasePackagingCase {
     package: "whitaker-installer",
@@ -164,15 +204,11 @@ fn package_installer_binary_creates_the_verified_release_archive(
     #[case] case: ReleasePackagingCase,
 ) {
     let temp_dir = tempdir().expect("temporary directory");
-    let binary = temp_dir.path().join("fixture-release-binary");
-    let output_dir = temp_dir.path().join("dist");
-    fs::write(&binary, FIXTURE_CONTENT).expect("write fixture binary");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755))
-            .expect("mark fixture executable");
-    }
+    let root = Utf8PathBuf::try_from(temp_dir.path().to_owned())
+        .expect("temporary directory path must be UTF-8");
+    let binary = write_fixture_binary(&root, "fixture-release-binary", FIXTURE_CONTENT, true)
+        .expect("write fixture binary");
+    let output_dir = root.join("dist");
 
     let output = Command::new(env!("CARGO_BIN_EXE_whitaker-package-installer"))
         .args([
@@ -202,7 +238,7 @@ fn package_installer_binary_creates_the_verified_release_archive(
 }
 
 /// Read a produced archive and assert its sole member matches `case`.
-fn assert_archive_holds_case(archive: &Path, case: ReleasePackagingCase) {
+fn assert_archive_holds_case(archive: &Utf8Path, case: ReleasePackagingCase) {
     let read_result = if case.target.contains("windows") {
         read_zip_members(archive)
     } else {
@@ -234,10 +270,9 @@ fn assert_archive_holds_case(archive: &Path, case: ReleasePackagingCase) {
         case.expected_member
     );
     if !case.target.contains("windows") {
-        #[cfg(unix)]
+        // Unix hosts record the fixture's 0o755; Windows hosts stamp the
+        // conventional executable mode because no Unix permission bits exist.
         let expected_mode = Some(0o755);
-        #[cfg(not(unix))]
-        let expected_mode = Some(0o644);
         // Unix tar headers include the file-type bits; compare permissions.
         let permissions = member.mode.map(|mode| mode & 0o777);
         assert_eq!(
@@ -248,12 +283,15 @@ fn assert_archive_holds_case(archive: &Path, case: ReleasePackagingCase) {
     }
 }
 
+/// Check an escaping version exits non-zero without creating the output directory.
 #[test]
 fn package_installer_binary_refuses_an_escaping_version() {
     let temp_dir = tempdir().expect("temporary directory");
-    let binary = temp_dir.path().join("whitaker");
-    let output_dir = temp_dir.path().join("dist");
-    fs::write(&binary, b"fixture cli executable").expect("write fixture binary");
+    let root = Utf8PathBuf::try_from(temp_dir.path().to_owned())
+        .expect("temporary directory path must be UTF-8");
+    let binary = write_fixture_binary(&root, "whitaker", b"fixture cli executable", false)
+        .expect("write fixture binary");
+    let output_dir = root.join("dist");
 
     let output = Command::new(env!("CARGO_BIN_EXE_whitaker-package-installer"))
         .args([

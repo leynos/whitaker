@@ -69,6 +69,9 @@ def make_handler(
         def do_GET(self) -> None:  # noqa: N802 - the stdlib method name.
             """Serve a GET, tolerating the probe binstall aborts."""
             status = self._status()
+            # Record before the body is served so the runner's snapshot after
+            # binstall exits cannot miss the request.
+            log.record(self.path, status)
             try:
                 super().do_GET()
             # Two clauses rather than one tuple: `ruff format` 0.17.6 rewrites
@@ -79,8 +82,6 @@ def make_handler(
                 return
             except ConnectionResetError:
                 return
-            finally:
-                log.record(self.path, status)
 
         def _status(self) -> int:
             """Return the status the requested path would be served with."""

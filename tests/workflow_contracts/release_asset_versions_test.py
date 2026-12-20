@@ -39,6 +39,7 @@ def _load_release_assets() -> types.ModuleType:
 
 
 release_assets = _load_release_assets()
+release_asset_versions = sys.modules["release_asset_versions"]
 ReleaseAssetError = release_assets.ReleaseAssetError
 VERSION = "0.4.0"
 cli_archives_expected = release_assets.cli_archives_expected
@@ -60,7 +61,9 @@ parse_semver = release_assets.parse_semver
 )
 def test_cli_archives_expected_honours_the_floor(version: str, expected: bool) -> None:
     """The floor follows SemVer precedence, not a string comparison."""
-    assert cli_archives_expected(version) is expected
+    assert cli_archives_expected(version) is expected, (
+        f"expected cli_archives_expected({version!r}) to be {expected}"
+    )
 
 
 def _reference_precedence(left: str, right: str) -> int:
@@ -84,30 +87,57 @@ def _reference_precedence(left: str, right: str) -> int:
     return (left_key > right_key) - (left_key < right_key)
 
 
-_SEMVER = st.builds(
-    lambda major, minor, patch, pre: f"{major}.{minor}.{patch}{pre}",
-    st.integers(min_value=0, max_value=99999),
-    st.integers(min_value=0, max_value=99999),
-    st.integers(min_value=0, max_value=99999),
-    st.one_of(
-        st.just(""),
-        st.from_regex(r"-[0-9A-Za-z.]+", fullmatch=True),
+# Each pre-release identifier is numeric without leading zeroes or
+# alphanumeric with at least one non-digit, joined by dots, per SemVer 2.0.0.
+_VALID_PRE_RELEASE_IDENTIFIER = r"(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+_PRE_RELEASE = st.one_of(
+    st.just(""),
+    st.from_regex(
+        rf"-{_VALID_PRE_RELEASE_IDENTIFIER}"
+        rf"(?:\.{_VALID_PRE_RELEASE_IDENTIFIER})*",
+        fullmatch=True,
     ),
 )
+_CORE = st.builds(
+    lambda major, minor, patch: f"{major}.{minor}.{patch}",
+    st.integers(min_value=0, max_value=99999),
+    st.integers(min_value=0, max_value=99999),
+    st.integers(min_value=0, max_value=99999),
+)
+_SEMVER = st.tuples(_CORE, _PRE_RELEASE).map(lambda parts: parts[0] + parts[1])
+_SAME_CORE_PAIR = st.tuples(_CORE, _PRE_RELEASE, _PRE_RELEASE).map(
+    lambda parts: (parts[0] + parts[1], parts[0] + parts[2])
+)
+_VERSION_PAIR = st.one_of(st.tuples(_SEMVER, _SEMVER), _SAME_CORE_PAIR)
 
 
-@given(left=_SEMVER, right=_SEMVER)
-def test_parse_semver_agrees_with_a_reference_comparator(left: str, right: str) -> None:
+@given(pair=_VERSION_PAIR)
+def test_parse_semver_agrees_with_a_reference_comparator(
+    pair: tuple[str, str],
+) -> None:
     """The floor's comparison agrees with an independent precedence oracle."""
+    left, right = pair
     floor = cli_archives_expected(right)
     reference = _reference_precedence(right, "0.4.0") >= 0
     assert floor is reference, f"{left=} {right=}"
-    # And the key comparison is antisymmetric, so no version ranks both ways.
+    # The key comparison must match the oracle in both directions.
     left_key = parse_semver(left).precedence_key()
     right_key = parse_semver(right).precedence_key()
     forward = (left_key > right_key) - (left_key < right_key)
     backward = (right_key > left_key) - (right_key < left_key)
-    assert forward == -backward
+    expected = _reference_precedence(left, right)
+    assert forward == expected, f"precedence of {left=} against {right=}"
+    assert backward == -expected, f"reverse precedence of {left=} and {right=}"
+
+
+def test_numeric_pre_release_identifiers_sort_numerically() -> None:
+    """``rc.10`` must sort after ``rc.2``, not lexically before it."""
+    earlier = parse_semver("0.4.0-rc.2").precedence_key()
+    later = parse_semver("0.4.0-rc.10").precedence_key()
+    assert earlier < later, "rc.2 must sort before rc.10"
+    assert _reference_precedence("0.4.0-rc.2", "0.4.0-rc.10") == -1, (
+        "the reference comparator must also order rc.2 before rc.10"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -123,7 +153,9 @@ def test_manifest_version_reads_an_inherited_version(tmp_path: Path) -> None:
         '[workspace.package]\nversion = "0.4.0"\n',
         encoding="utf-8",
     )
-    assert manifest_version(manifest) == "0.4.0"
+    assert manifest_version(manifest) == "0.4.0", (
+        "the root manifest must report its workspace version"
+    )
 
 
 def test_member_manifest_resolves_the_workspace_version(tmp_path: Path) -> None:
@@ -139,16 +171,22 @@ def test_member_manifest_resolves_the_workspace_version(tmp_path: Path) -> None:
         '[package]\nname = "whitaker-installer"\nversion.workspace = true\n',
         encoding="utf-8",
     )
-    assert manifest_version(member) == "0.4.0"
+    assert manifest_version(member) == "0.4.0", (
+        "a member manifest must report its ancestor workspace version"
+    )
 
 
-def test_member_without_a_workspace_root_is_refused(tmp_path: Path) -> None:
+def test_member_without_a_workspace_root_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A member whose tree declares no workspace version is refused."""
     member = tmp_path / "Cargo.toml"
     member.write_text(
         '[package]\nname = "whitaker"\nversion.workspace = true\n',
         encoding="utf-8",
     )
+    # Isolate the negative case from any workspace manifest above tmp_path.
+    monkeypatch.setattr(release_asset_versions, "_workspace_root", lambda _path: None)
     with pytest.raises(ReleaseAssetError, match="no ancestor manifest"):
         manifest_version(member)
 
@@ -174,8 +212,12 @@ def test_cli_prints_expected_false_below_the_floor(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The subcommand prints ``expected=false`` below the floor and exits 0."""
-    assert release_assets.main(["cli-archives-expected", "0.3.0"]) == 0
-    assert capsys.readouterr().out.strip() == "expected=false"
+    assert release_assets.main(["cli-archives-expected", "0.3.0"]) == 0, (
+        "cli-archives-expected must exit 0 for a valid version"
+    )
+    assert capsys.readouterr().out.strip() == "expected=false", (
+        "versions below the floor must print expected=false"
+    )
 
 
 def test_cli_exits_one_with_a_named_reason(
@@ -185,5 +227,7 @@ def test_cli_exits_one_with_a_named_reason(
     assert (
         release_assets.main(["check-complete", str(tmp_path), "--version", VERSION])
         == 1
+    ), "an incomplete release set must exit 1"
+    assert "missing or half-built" in capsys.readouterr().err, (
+        "the error must name the incomplete archive set"
     )
-    assert "missing or half-built" in capsys.readouterr().err

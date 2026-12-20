@@ -54,8 +54,9 @@ on:
         type: string
       scripts-ref:
         description: >-
-          Ref to take the verification scripts from instead of the tag, to
-          try a script change against a published release without releasing.
+          Ref to take the verification scripts from instead of the commit that
+          defines this workflow, to try a script change against a published
+          release without releasing.
         required: false
         default: ""
         type: string
@@ -166,7 +167,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           persist-credentials: false
-          ref: ${{ inputs.scripts-ref || env.RELEASE_TAG }}
+          ref: ${{ inputs.scripts-ref || github.sha }}
           path: whitaker-checkout
 
       - name: Verify the installed bootstrap without public Clippy
@@ -212,7 +213,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           persist-credentials: false
-          ref: ${{ inputs.scripts-ref || env.RELEASE_TAG }}
+          ref: ${{ inputs.scripts-ref || github.sha }}
 
       - name: Set up uv for the release scripts
         uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1

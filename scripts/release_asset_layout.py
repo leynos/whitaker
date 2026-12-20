@@ -14,7 +14,7 @@ import tarfile
 import typing as typ
 import zipfile
 from hashlib import sha256
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 if typ.TYPE_CHECKING:  # pragma: no cover - typing only
     from collections.abc import Sequence
@@ -215,15 +215,19 @@ def is_regular_file_member(member: tarfile.TarInfo | zipfile.ZipInfo) -> bool:
         the DOS directory attribute), symlinks, sparse entries, and other
         special entries.
     """
-    if isinstance(member, tarfile.TarInfo):
-        # Python counts GNU sparse entries as regular; binstall skips them.
-        return member.isreg() and member.type != tarfile.GNUTYPE_SPARSE
-    if member.is_dir() or (member.external_attr & 0x10):
-        return False
-    if member.create_system != 3:  # Unix; other systems carry no Unix mode.
-        return True
-    file_type = stat.S_IFMT(member.external_attr >> 16)
-    return file_type in (0, stat.S_IFREG)
+    match member:
+        case tarfile.TarInfo():
+            # Python counts GNU sparse entries as regular; binstall skips them.
+            return member.isreg() and member.type != tarfile.GNUTYPE_SPARSE
+        case zipfile.ZipInfo():
+            if member.is_dir() or (member.external_attr & 0x10):
+                return False
+            if member.create_system != 3:  # Unix; other systems carry no Unix mode.
+                return True
+            file_type = stat.S_IFMT(member.external_attr >> 16)
+            return file_type in (0, stat.S_IFREG)
+        case _:
+            raise ReleaseAssetError(f"unsupported archive member: {member!r}")
 
 
 def member_path(member: tarfile.TarInfo | zipfile.ZipInfo) -> str:
@@ -237,13 +241,21 @@ def member_path(member: tarfile.TarInfo | zipfile.ZipInfo) -> str:
     Returns
     -------
     str
-        The member's path, without a leading ``./``.
+        The member's path, without a leading ``./``. Any other POSIX
+        normalization is refused so a crafted member cannot alias the expected
+        path.
     """
-    if isinstance(member, zipfile.ZipInfo):
-        name = member.filename
-    else:
-        name = member.name
-    return name[2:] if name.startswith("./") else name
+    match member:
+        case zipfile.ZipInfo():
+            name = member.filename
+        case tarfile.TarInfo():
+            name = member.name
+        case _:
+            raise ReleaseAssetError(f"unsupported archive member: {member!r}")
+    normalized = PurePosixPath(name).as_posix()
+    if normalized == name or name == f"./{normalized}":
+        return normalized
+    return name
 
 
 def check_archive(path: Path, expected_member: str) -> None:
@@ -357,28 +369,9 @@ def check_complete(
 
 
 def _verified_for_target(dist: Path, target: str, version: str) -> int:
-    """Verify one required target's archives, returning how many were present.
-
-    Parameters
-    ----------
-    dist
-        The directory holding the release artefacts.
-    target
-        A required target triple.
-    version
-        The release version, without a leading ``v``.
-
-    Returns
-    -------
-    int
-        The number of archives verified.
-
-    Raises
-    ------
-    ReleaseAssetError
-        If the target is missing or half-built, or a sidecar is missing or
-        wrong.
-    """
+    """Verify one required target's archives and return how many were present."""
+    # A target is half-built when either package's archive is absent; every
+    # present archive must also carry a matching sidecar.
     names = [archive_name(package, target, version) for package in PACKAGES]
     present = [dist / name for name in names if (dist / name).is_file()]
     if len(present) != len(names):

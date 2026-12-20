@@ -21,12 +21,10 @@
 //! `whitaker-package-installer` binary, so its public items are a library
 //! surface for tests and for the packager binary, not for end users.
 
-use std::{
-    fs,
-    io,
-    path::{Path, PathBuf},
-};
+use std::io;
 
+use camino::{Utf8Path, Utf8PathBuf};
+use cap_std::{ambient_authority, fs_utf8::Dir};
 use thiserror::Error;
 
 pub use crate::{artefact::target::TargetTriple, version::Version};
@@ -55,16 +53,16 @@ pub struct ReleasePackageParams {
     /// The target triple (e.g. `"x86_64-unknown-linux-gnu"`).
     pub target: TargetTriple,
     /// Path to the compiled executable.
-    pub binary_path: PathBuf,
+    pub binary_path: Utf8PathBuf,
     /// Directory where the output archive will be written.
-    pub output_dir: PathBuf,
+    pub output_dir: Utf8PathBuf,
 }
 
 /// Output produced by [`package_release_binary`].
 #[derive(Debug)]
 pub struct ReleasePackageOutput {
     /// Path to the created archive file.
-    pub archive_path: PathBuf,
+    pub archive_path: Utf8PathBuf,
     /// The archive filename (e.g.
     /// `"whitaker-x86_64-unknown-linux-gnu-v0.4.0.tgz"`).
     pub archive_name: String,
@@ -82,7 +80,7 @@ pub enum ReleasePackagingError {
     Io(#[from] std::io::Error),
     /// The binary file to be packaged was not found.
     #[error("binary file not found: {0}")]
-    BinaryNotFound(PathBuf),
+    BinaryNotFound(Utf8PathBuf),
     /// A ZIP archive error.
     #[error("ZIP archive error: {0}")]
     Zip(#[from] zip::result::ZipError),
@@ -107,7 +105,8 @@ pub enum ReleasePackagingError {
 /// let target = TargetTriple::try_from("x86_64-unknown-linux-gnu").expect("valid target");
 /// assert_eq!(
 ///     archive_filename(ReleaseBinary::Whitaker, &version, &target),
-///     "whitaker-x86_64-unknown-linux-gnu-v0.4.0.tgz"
+///     "whitaker-x86_64-unknown-linux-gnu-v0.4.0.tgz",
+///     "the archive name combines package, target, and version"
 /// );
 /// ```
 #[must_use]
@@ -148,7 +147,8 @@ pub fn archive_filename(
 /// let target = TargetTriple::try_from("aarch64-apple-darwin").expect("valid target");
 /// assert_eq!(
 ///     inner_dir_name(ReleaseBinary::Whitaker, &version, &target),
-///     "whitaker-aarch64-apple-darwin-v0.4.0"
+///     "whitaker-aarch64-apple-darwin-v0.4.0",
+///     "the inner directory combines package, target, and version"
 /// );
 /// ```
 #[must_use]
@@ -181,7 +181,8 @@ pub fn inner_dir_name(
 /// let windows = TargetTriple::try_from("x86_64-pc-windows-msvc").expect("valid");
 /// assert_eq!(
 ///     binary_filename(ReleaseBinary::Whitaker, &windows),
-///     "whitaker.exe"
+///     "whitaker.exe",
+///     "Windows binaries carry the .exe suffix"
 /// );
 /// ```
 #[must_use]
@@ -207,7 +208,11 @@ pub fn binary_filename(binary: ReleaseBinary, target: &TargetTriple) -> String {
 /// };
 ///
 /// let windows = TargetTriple::try_from("x86_64-pc-windows-msvc").expect("valid");
-/// assert_eq!(archive_format(&windows), ArchiveFormat::Zip);
+/// assert_eq!(
+///     archive_format(&windows),
+///     ArchiveFormat::Zip,
+///     "Windows targets use zip archives"
+/// );
 /// ```
 #[must_use]
 pub fn archive_format(target: &TargetTriple) -> ArchiveFormat {
@@ -232,26 +237,19 @@ pub fn archive_format(target: &TargetTriple) -> ArchiveFormat {
 pub fn package_release_binary(
     params: &ReleasePackageParams,
 ) -> Result<ReleasePackageOutput, ReleasePackagingError> {
-    if !params.binary_path.is_file() {
-        return Err(ReleasePackagingError::BinaryNotFound(
-            params.binary_path.clone(),
-        ));
-    }
-
-    fs::create_dir_all(&params.output_dir)?;
+    let (mut binary_file, binary_metadata) = open_binary(&params.binary_path)?;
+    Dir::create_ambient_dir_all(&params.output_dir, ambient_authority())?;
+    let output_dir = Dir::open_ambient_dir(&params.output_dir, ambient_authority())?;
 
     let name = archive_filename(params.binary, &params.version, &params.target);
     let output_path = params.output_dir.join(&name);
-    let inner_dir = inner_dir_name(params.binary, &params.version, &params.target);
-    let bin_name = binary_filename(params.binary, &params.target);
+    let output_file = output_dir.create(&name)?;
 
     match archive_format(&params.target) {
         ArchiveFormat::Tgz => {
-            create_tgz_archive(&output_path, &inner_dir, &params.binary_path, &bin_name)?;
+            create_tgz_archive(output_file, params, &mut binary_file, &binary_metadata)?;
         }
-        ArchiveFormat::Zip => {
-            create_zip_archive(&output_path, &inner_dir, &params.binary_path, &bin_name)?;
-        }
+        ArchiveFormat::Zip => create_zip_archive(output_file, params, &mut binary_file)?,
     }
 
     Ok(ReleasePackageOutput {
@@ -260,14 +258,48 @@ pub fn package_release_binary(
     })
 }
 
+/// Open the binary through its parent directory capability.
+fn open_binary(
+    binary_path: &Utf8Path,
+) -> Result<(cap_std::fs_utf8::File, cap_std::fs::Metadata), ReleasePackagingError> {
+    let parent = binary_path
+        .parent()
+        .filter(|parent| !parent.as_str().is_empty())
+        .unwrap_or_else(|| Utf8Path::new("."));
+    let name = binary_path
+        .file_name()
+        .ok_or_else(|| ReleasePackagingError::BinaryNotFound(binary_path.to_owned()))?;
+    let dir = Dir::open_ambient_dir(parent, ambient_authority()).map_err(|error| {
+        if error.kind() == io::ErrorKind::NotFound {
+            ReleasePackagingError::BinaryNotFound(binary_path.to_owned())
+        } else {
+            ReleasePackagingError::Io(error)
+        }
+    })?;
+    if !dir.is_file(name) {
+        return Err(ReleasePackagingError::BinaryNotFound(
+            binary_path.to_owned(),
+        ));
+    }
+    let file = dir.open(name)?;
+    let metadata = file.metadata()?;
+    Ok((file, metadata))
+}
+
+/// Compose the archive member path for one set of packaging parameters.
+fn archive_entry_path(params: &ReleasePackageParams) -> String {
+    let inner_dir = inner_dir_name(params.binary, &params.version, &params.target);
+    let bin_name = binary_filename(params.binary, &params.target);
+    format!("{inner_dir}/{bin_name}")
+}
+
 /// Create a `.tgz` archive containing the binary inside a directory.
 fn create_tgz_archive(
-    output_path: &Path,
-    inner_dir: &str,
-    binary_path: &Path,
-    bin_name: &str,
+    output_file: cap_std::fs_utf8::File,
+    params: &ReleasePackageParams,
+    binary_file: &mut cap_std::fs_utf8::File,
+    binary_metadata: &cap_std::fs::Metadata,
 ) -> Result<(), ReleasePackagingError> {
-    let output_file = fs::File::create(output_path)?;
     let gz_encoder = flate2::write::GzEncoder::new(output_file, flate2::Compression::default());
     let mut archive = tar::Builder::new(gz_encoder);
     // cargo-binstall skips every entry that is not a regular file or a
@@ -275,31 +307,44 @@ fn create_tgz_archive(
     // `archive_entry_type_tests`.
     archive.sparse(false);
 
-    let archive_entry_path = format!("{inner_dir}/{bin_name}");
-    archive.append_path_with_name(binary_path, &archive_entry_path)?;
+    let mut header = tar::Header::new_gnu();
+    header.set_entry_type(tar::EntryType::Regular);
+    header.set_size(binary_metadata.len());
+    header.set_mode(binary_mode(binary_metadata));
+    let archive_entry_path = archive_entry_path(params);
+    archive.append_data(&mut header, &archive_entry_path, binary_file)?;
     let finished_encoder = archive.into_inner()?;
     finished_encoder.finish()?;
 
     Ok(())
 }
 
+/// Copy the platform permission bits into the archive header.
+#[cfg(unix)]
+fn binary_mode(metadata: &cap_std::fs::Metadata) -> u32 {
+    use cap_std::fs::PermissionsExt;
+
+    metadata.permissions().mode() & 0o777
+}
+
+/// Give Windows archives the conventional executable mode bits.
+#[cfg(not(unix))]
+const fn binary_mode(_metadata: &cap_std::fs::Metadata) -> u32 { 0o755 }
+
 /// Create a `.zip` archive containing the binary inside a directory.
 fn create_zip_archive(
-    output_path: &Path,
-    inner_dir: &str,
-    binary_path: &Path,
-    bin_name: &str,
+    output_file: cap_std::fs_utf8::File,
+    params: &ReleasePackageParams,
+    binary_file: &mut cap_std::fs_utf8::File,
 ) -> Result<(), ReleasePackagingError> {
-    let output_file = fs::File::create(output_path)?;
     let mut zip_writer = zip::ZipWriter::new(output_file);
 
-    let archive_entry_path = format!("{inner_dir}/{bin_name}");
+    let archive_entry_path = archive_entry_path(params);
     let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
     zip_writer.start_file(&archive_entry_path, options)?;
 
-    let mut binary_file = fs::File::open(binary_path)?;
-    io::copy(&mut binary_file, &mut zip_writer)?;
+    io::copy(binary_file, &mut zip_writer)?;
 
     zip_writer.finish()?;
     Ok(())

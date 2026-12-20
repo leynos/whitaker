@@ -103,6 +103,12 @@ def file_digest(path: Path) -> str:
     return hasher.hexdigest()
 
 
+def _copy_in_chunks(source: typ.BinaryIO, target: typ.BinaryIO) -> None:
+    """Copy an open archive member in bounded chunks."""
+    while chunk := source.read(READ_BUFFER_SIZE):
+        target.write(chunk)
+
+
 def extract_member(archive: Path, member: str, destination: Path) -> Path:
     """Extract one member of an archive to ``destination``.
 
@@ -126,15 +132,27 @@ def extract_member(archive: Path, member: str, destination: Path) -> Path:
         If the member is absent.
     """
     if archive.suffix == ".zip":
-        with zipfile.ZipFile(archive) as handle, handle.open(member) as source:
-            destination.write_bytes(source.read())
+        with zipfile.ZipFile(archive) as handle:
+            try:
+                source = handle.open(member)
+            except KeyError as error:
+                raise VerificationError(
+                    f"{archive.name} has no member {member!r}"
+                ) from error
+            with source, destination.open("wb") as target:
+                _copy_in_chunks(source, target)
         return destination
     with tarfile.open(archive, "r:gz") as handle:
-        extracted = handle.extractfile(member)
+        try:
+            extracted = handle.extractfile(member)
+        except KeyError as error:
+            raise VerificationError(
+                f"{archive.name} has no member {member!r}"
+            ) from error
         if extracted is None:
             raise VerificationError(f"{archive.name} has no member {member!r}")
-        with extracted:
-            destination.write_bytes(extracted.read())
+        with extracted, destination.open("wb") as target:
+            _copy_in_chunks(extracted, target)
     return destination
 
 

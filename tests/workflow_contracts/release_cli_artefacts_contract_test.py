@@ -13,13 +13,11 @@ Run via ``make test-workflow-contracts``.
 
 from __future__ import annotations
 
-import fnmatch
+import tomllib
 import typing as typ
 
-import pytest
-from ubicloud_workflow_support import load_workflow
+from ubicloud_workflow_support import REPOSITORY_ROOT, load_workflow
 
-PACKAGES: typ.Final[tuple[str, ...]] = ("whitaker", "whitaker-installer")
 TARGETS: typ.Final[tuple[str, ...]] = (
     "x86_64-unknown-linux-gnu",
     "aarch64-unknown-linux-gnu",
@@ -27,8 +25,6 @@ TARGETS: typ.Final[tuple[str, ...]] = (
     "aarch64-apple-darwin",
     "x86_64-pc-windows-msvc",
 )
-WINDOWS: typ.Final[str] = "x86_64-pc-windows-msvc"
-VERSIONS: typ.Final[tuple[str, ...]] = ("0.4.0", "0.4.0-rc.1+b.5")
 FLOOR_SCRIPT: typ.Final[str] = "scripts/release_assets.py cli-archives-expected"
 PUBLISH_SCRIPT: typ.Final[str] = "scripts/publish_crates.py"
 COMPLETE_SCRIPT: typ.Final[str] = "scripts/release_assets.py check-complete"
@@ -121,9 +117,8 @@ def test_every_leg_packages_both_executables() -> None:
     assert "cli_path" in joined, "the CLI's own binary must be packaged"
 
 
-def test_the_leg_builds_the_cli_with_the_expected_artefact(  # noqa: D401
-) -> None:
-    """The leg publishes a CLI binary path distinct from the installer's."""
+def test_the_leg_builds_the_cli_with_the_expected_artefact() -> None:
+    """Verify the leg publishes distinct CLI and installer binary paths."""
     scripts = _all_runs(_job("build-installer"))
     assert 'echo "cli_path=' in scripts, "the leg must expose the CLI's binary path"
     assert "whitaker.exe" in scripts and "whitaker-installer.exe" in scripts, (
@@ -138,10 +133,6 @@ def test_the_leg_builds_the_cli_with_the_expected_artefact(  # noqa: D401
 
 def _manifest_versions() -> dict[str, typ.Any]:
     """Return the version field of each package manifest."""
-    import tomllib
-
-    from ubicloud_workflow_support import REPOSITORY_ROOT
-
     manifests = {
         "whitaker": REPOSITORY_ROOT / "Cargo.toml",
         "whitaker-installer": REPOSITORY_ROOT / "installer/Cargo.toml",
@@ -235,9 +226,15 @@ def test_release_calls_the_post_publication_cli_verification() -> None:
     jobs = load_workflow("release.yml")["jobs"]
     assert "verify-binstall-cli" in jobs, "release.yml must call verify-binstall-cli"
     job = jobs["verify-binstall-cli"]
-    assert job.get("needs") == "publish"
-    assert job.get("uses") == "./.github/workflows/verify-binstall.yml"
-    assert job.get("with", {}).get("verify") == "cli"
+    assert job.get("needs") == "publish", (
+        "verify-binstall-cli must run after publish completes"
+    )
+    assert job.get("uses") == "./.github/workflows/verify-binstall.yml", (
+        "verify-binstall-cli must call the reusable verification workflow"
+    )
+    assert job.get("with", {}).get("verify") == "cli", (
+        "verify-binstall-cli must select the CLI target"
+    )
 
 
 def test_verify_binstall_lexicon_defines_the_cli_job_with_a_floor_gate() -> None:
@@ -246,14 +243,29 @@ def test_verify_binstall_lexicon_defines_the_cli_job_with_a_floor_gate() -> None
     scripts = _all_runs(job)
     assert FLOOR_SCRIPT in scripts, "the CLI job must ask the floor before installing"
     assert "whitaker --version" in scripts, "the CLI job must run the binary"
-    assert "whitaker binstall" in scripts or "cargo binstall" in scripts
+    assert "whitaker binstall" in scripts or "cargo binstall" in scripts, (
+        "the CLI job must install whitaker with cargo binstall"
+    )
+    checkout = next(
+        step
+        for step in _steps(job)
+        if step.get("name") == "Checkout the release scripts"
+    )
+    assert checkout.get("with", {}).get("ref") == (
+        "${{ inputs.scripts-ref || github.sha }}"
+    ), (
+        "historical tags must not check out a tree that predates release_assets.py "
+        "unless scripts-ref overrides it"
+    )
 
 
 def test_verify_binstall_lexicon_defines_the_local_job() -> None:
     """The local job resolves every target without narrowing the check."""
     job = _job("verify-binstall-local", "verify-binstall.yml")
     scripts = _all_runs(job)
-    assert "scripts/verify_binstall_local.py" in scripts
+    assert "scripts/verify_binstall_local.py" in scripts, (
+        "the local job must run the binstall verification script"
+    )
     assert "--negative-control" in scripts, (
         "the local job must run the negative control"
     )
@@ -280,11 +292,21 @@ def test_verify_binstall_local_deduplicates_a_matching_prerelease() -> None:
     """A workspace at the pre-release version packages and checks it once."""
     job = _job("verify-binstall-local", "verify-binstall.yml")
     scripts = _all_runs(job)
-    assert 'if [[ "$prerelease" != "$version" ]]; then' in scripts
-    assert 'versions+=("$prerelease")' in scripts
-    assert 'for packaged_version in "${versions[@]}"; do' in scripts
-    assert 'if [[ "$PRERELEASE" != "$VERSION" ]]; then' in scripts
-    assert 'version_args+=(--version "$PRERELEASE")' in scripts
+    assert 'if [[ "$prerelease" != "$version" ]]; then' in scripts, (
+        "the local job must compare the pre-release with the workspace version"
+    )
+    assert 'versions+=("$prerelease")' in scripts, (
+        "the local job must add a distinct pre-release to the packaged versions"
+    )
+    assert 'for packaged_version in "${versions[@]}"; do' in scripts, (
+        "the local job must package every selected version"
+    )
+    assert 'if [[ "$PRERELEASE" != "$VERSION" ]]; then' in scripts, (
+        "the verification step must compare the pre-release with the release version"
+    )
+    assert 'version_args+=(--version "$PRERELEASE")' in scripts, (
+        "the verification step must pass a distinct pre-release version"
+    )
 
 
 def test_verify_binstall_dispatch_selects_cli_or_installer() -> None:
@@ -321,61 +343,3 @@ def test_the_pull_request_trigger_covers_the_local_check_inputs() -> None:
         "scripts/release_asset_versions.py",
     ):
         assert expected in joined, f"the local check must run for {expected}"
-
-
-# ---------------------------------------------------------------------------
-# Glob disjointness (INV-NAMESPACE, Python half)
-# ---------------------------------------------------------------------------
-
-
-def _archive_names(package: str, version: str) -> list[str]:
-    """Return the archive names one package publishes for every target."""
-    return [
-        f"{package}-{target}-v{version}." + ("zip" if target == WINDOWS else "tgz")
-        for target in TARGETS
-    ]
-
-
-def _matching(glob: str, names: typ.Iterable[str]) -> list[str]:
-    """Return the names a shell glob matches."""
-    return [name for name in names if fnmatch.fnmatchcase(name, glob)]
-
-
-def _release_globs() -> list[str]:
-    """Return every ``dist/...`` glob the release workflow selects archives with."""
-    scripts = _all_runs(_job("release-compatibility"))
-    globs: list[str] = []
-    for token in scripts.replace("\n", " ").split():
-        if "dist/" in token and "*" in token:
-            globs.append(token.split("dist/", 1)[1].strip("()\"'"))
-    return globs
-
-
-@pytest.mark.parametrize("version", VERSIONS)
-def test_every_release_glob_selects_one_package(version: str) -> None:
-    """A glob the workflow uses never matches both packages' archives."""
-    installer = _archive_names("whitaker-installer", version)
-    cli = _archive_names("whitaker", version)
-    for glob in _release_globs():
-        installer_hits = _matching(glob, installer)
-        cli_hits = _matching(glob, cli)
-        assert not (installer_hits and cli_hits), (
-            f"the glob {glob!r} matches both packages: {installer_hits + cli_hits}"
-        )
-
-
-def test_the_naive_glob_would_match_both_packages() -> None:
-    """Non-vacuity: a glob spanning both prefixes matches both packages."""
-    script = _all_runs(_job("release-compatibility"))
-    # A glob that lets the target segment span the `installer-` infix matches
-    # both packages' names; the workflow selects each with its own exact
-    # prefix, which cannot.
-    naive = "whitaker-*gnu-v*.tgz"
-    installer = _archive_names("whitaker-installer", "0.4.0")
-    cli = _archive_names("whitaker", "0.4.0")
-    assert _matching(naive, installer) and _matching(naive, cli), (
-        "the naive glob must match both, so the exact glob is load-bearing"
-    )
-    assert "whitaker-installer-x86_64-unknown-linux-gnu-v*.tgz" in script, (
-        "compatibility must select the installer archive with its exact prefix"
-    )

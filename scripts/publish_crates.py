@@ -45,6 +45,9 @@ import typing as typ
 import urllib.error
 import urllib.request
 
+if typ.TYPE_CHECKING:  # pragma: no cover - typing only
+    from collections.abc import Sequence
+
 #: The crates.io API base, overridable for tests through ``--registry-api``.
 DEFAULT_REGISTRY_API: typ.Final[str] = "https://crates.io/api/v1"
 
@@ -121,7 +124,7 @@ def is_published(registry_api: str, name: str, version: str) -> bool:
             status = response.status
     except urllib.error.HTTPError as error:
         status = error.code
-    except (urllib.error.URLError, TimeoutError) as error:
+    except OSError as error:
         raise PublishError(
             f"registry request for {name}/{version} failed: {error}"
         ) from error
@@ -136,7 +139,7 @@ def is_published(registry_api: str, name: str, version: str) -> bool:
 
 
 def unpublished_packages(
-    registry_api: str, packages: typ.Sequence[str], version: str
+    registry_api: str, packages: Sequence[str], version: str
 ) -> list[str]:
     """Return the packages whose ``version`` the registry does not have.
 
@@ -166,7 +169,7 @@ def unpublished_packages(
     ]
 
 
-def publish_command(packages: typ.Sequence[str]) -> list[str]:
+def publish_command(packages: Sequence[str]) -> list[str]:
     """Return the ``cargo publish`` argument vector for ``packages``.
 
     Parameters
@@ -186,7 +189,7 @@ def publish_command(packages: typ.Sequence[str]) -> list[str]:
     return command
 
 
-def run_cargo(command: typ.Sequence[str]) -> None:
+def run_cargo(command: Sequence[str]) -> None:
     """Run ``cargo`` with the supplied arguments.
 
     Parameters
@@ -210,7 +213,7 @@ def run_cargo(command: typ.Sequence[str]) -> None:
 
 def publish(
     registry_api: str,
-    packages: typ.Sequence[str],
+    packages: Sequence[str],
     version: str,
     *,
     dry_run: bool,
@@ -255,7 +258,13 @@ def publish(
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Return the command-line parser for the publication script."""
+    """Return the command-line parser for the publication script.
+
+    Returns
+    -------
+    argparse.ArgumentParser
+        The parser for the package, version, registry API, and dry-run options.
+    """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--package",

@@ -353,8 +353,8 @@ def test_warm_up_finds_a_nextest_installed_only_in_the_user_local_directory(
     )
 
 
-def test_contracts_target_runs_all_eight_under_the_ci_profile(tmp_path: Path) -> None:
-    """``make trybuild-contracts`` filters both passes to the eight contract tests.
+def test_contracts_target_runs_all_nine_under_the_ci_profile(tmp_path: Path) -> None:
+    """``make trybuild-contracts`` filters both passes to the nine contract tests.
 
     The target runs the workspace pass and then the feature-free
     ``whitaker_lint_core`` pass. Both must carry the contract filter, otherwise
@@ -371,7 +371,7 @@ def test_contracts_target_runs_all_eight_under_the_ci_profile(tmp_path: Path) ->
     )
     for line in filtered:
         assert f" -E {expected}" in line, (
-            f"expected the eight contract tests; got: {line}"
+            f"expected the nine contract tests; got: {line}"
         )
         assert "--profile ci" in line, f"expected the ci profile; got: {line}"
     tolerated_emptiness = [a for a in filtered if "--no-tests=pass" in a]

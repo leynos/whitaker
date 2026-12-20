@@ -7,8 +7,8 @@
 //! executables across all supported targets, and that error paths are handled
 //! correctly.
 
-use std::path::PathBuf;
-
+use camino::Utf8PathBuf;
+use cap_std::{ambient_authority, fs_utf8::Dir};
 use rstest::fixture;
 use rstest_bdd_macros::{given, scenario, then, when};
 use whitaker_installer::{
@@ -16,7 +16,6 @@ use whitaker_installer::{
     release_binary::ReleaseBinary,
     release_packaging::{
         self,
-        ArchiveFormat,
         ReleasePackageOutput,
         ReleasePackageParams,
         ReleasePackagingError,
@@ -24,6 +23,10 @@ use whitaker_installer::{
     },
     release_version::{InvalidReleaseVersion, ReleaseVersion},
 };
+
+mod release_support;
+
+use release_support::read_archive_entries;
 
 // ---------------------------------------------------------------------------
 // World type
@@ -36,13 +39,15 @@ struct ReleaseWorld {
     version: String,
     target: String,
     computed_filename: String,
-    temp_dir: Option<tempfile::TempDir>,
-    binary_path: Option<PathBuf>,
+    temp_guard: Option<tempfile::TempDir>,
+    temp_root: Option<Utf8PathBuf>,
+    binary_path: Option<Utf8PathBuf>,
     package_output: Option<ReleasePackageOutput>,
     packaging_error: Option<ReleasePackagingError>,
     version_error: Option<InvalidReleaseVersion>,
 }
 
+/// Build an empty release world for one scenario.
 #[whitaker_test_macros::allow_fixture_expansion_lints]
 #[fixture]
 fn world() -> ReleaseWorld { ReleaseWorld::default() }
@@ -58,6 +63,7 @@ fn world_binary(world: &ReleaseWorld) -> Result<ReleaseBinary, String> {
 // Step definitions
 // ---------------------------------------------------------------------------
 
+/// Resolve a package name to its release executable.
 fn binary_named(name: &str) -> Result<ReleaseBinary, String> {
     match name {
         "whitaker" => Ok(ReleaseBinary::Whitaker),
@@ -66,6 +72,7 @@ fn binary_named(name: &str) -> Result<ReleaseBinary, String> {
     }
 }
 
+/// Record the package, version, and target for archive naming.
 #[given("package \"{package}\", version \"{version}\" and target \"{target}\"")]
 fn given_package_version_and_target(
     world: &mut ReleaseWorld,
@@ -79,6 +86,7 @@ fn given_package_version_and_target(
     Ok(())
 }
 
+/// Record the package and target for packaging scenarios.
 #[given("package \"{package}\" and target \"{target}\"")]
 fn given_package_and_target(
     world: &mut ReleaseWorld,
@@ -105,33 +113,45 @@ fn world_version(world: &ReleaseWorld) -> Result<ReleaseVersion, String> {
 /// Stage a fake binary named for the world's package and target.
 fn stage_fake_binary(world: &mut ReleaseWorld) -> Result<(), String> {
     let temp = tempfile::tempdir().map_err(|error| format!("create temp dir: {error}"))?;
+    let root = Utf8PathBuf::try_from(temp.path().to_owned())
+        .map_err(|_| String::from("temporary directory path must be UTF-8"))?;
     let bin_name = release_packaging::binary_filename(world_binary(world)?, &world_target(world)?);
-    let binary_path = temp.path().join(&bin_name);
-    std::fs::write(&binary_path, b"fake-binary")
+    let binary_path = root.join(&bin_name);
+    let dir = Dir::open_ambient_dir(&root, ambient_authority())
+        .map_err(|error| format!("open temp dir: {error}"))?;
+    dir.write(&bin_name, b"fake-binary")
         .map_err(|error| format!("write fake binary: {error}"))?;
     world.binary_path = Some(binary_path);
-    world.temp_dir = Some(temp);
+    world.temp_root = Some(root);
+    world.temp_guard = Some(temp);
     Ok(())
 }
 
+/// Stage a fake installer binary for the world's target.
 #[given("a fake installer binary exists")]
 fn given_fake_installer_binary_exists(world: &mut ReleaseWorld) -> Result<(), String> {
     stage_fake_binary(world)
 }
 
+/// Stage a fake binary for the world's package and target.
 #[given("a fake binary exists")]
 fn given_fake_binary_exists(world: &mut ReleaseWorld) -> Result<(), String> {
     stage_fake_binary(world)
 }
 
+/// Record a binary path that does not exist in a fresh temp directory.
 #[given("the binary path does not exist")]
 fn given_binary_missing(world: &mut ReleaseWorld) -> Result<(), String> {
     let temp = tempfile::tempdir().map_err(|error| format!("create temp dir: {error}"))?;
-    world.binary_path = Some(temp.path().join("does-not-exist"));
-    world.temp_dir = Some(temp);
+    let root = Utf8PathBuf::try_from(temp.path().to_owned())
+        .map_err(|_| String::from("temporary directory path must be UTF-8"))?;
+    world.binary_path = Some(root.join("does-not-exist"));
+    world.temp_root = Some(root);
+    world.temp_guard = Some(temp);
     Ok(())
 }
 
+/// Compute the archive filename for the world's package, version, and target.
 #[when("the archive filename is computed")]
 fn when_archive_filename_computed(world: &mut ReleaseWorld) -> Result<(), String> {
     world.computed_filename = release_packaging::archive_filename(
@@ -146,21 +166,21 @@ fn when_archive_filename_computed(world: &mut ReleaseWorld) -> Result<(), String
 fn attempt_packaging(world: &mut ReleaseWorld) -> Result<(), String> {
     let target = world_target(world)?;
     let version = world_version(world)?;
-    let temp_dir = world
-        .temp_dir
-        .as_ref()
-        .ok_or_else(|| String::from("temp dir set"))?;
+    let output_dir = world
+        .temp_root
+        .clone()
+        .ok_or_else(|| String::from("temp root set"))?;
     let binary_path = world
         .binary_path
-        .as_ref()
+        .clone()
         .ok_or_else(|| String::from("binary path set"))?;
 
     let params = ReleasePackageParams {
         binary: world_binary(world)?,
         version,
         target,
-        binary_path: binary_path.clone(),
-        output_dir: temp_dir.path().to_path_buf(),
+        binary_path,
+        output_dir,
     };
 
     match release_packaging::package_release_binary(&params) {
@@ -170,19 +190,23 @@ fn attempt_packaging(world: &mut ReleaseWorld) -> Result<(), String> {
     Ok(())
 }
 
+/// Package the world's installer binary.
 #[when("the installer is packaged")]
 fn when_installer_packaged(world: &mut ReleaseWorld) -> Result<(), String> {
     attempt_packaging(world)
 }
 
+/// Package the world's binary and record the outcome.
 #[when("the binary is packaged")]
 fn when_binary_packaged(world: &mut ReleaseWorld) -> Result<(), String> { attempt_packaging(world) }
 
+/// Attempt packaging and record its outcome.
 #[when("packaging is attempted")]
 fn when_packaging_attempted(world: &mut ReleaseWorld) -> Result<(), String> {
     attempt_packaging(world)
 }
 
+/// Parse a raw release version and record any validation error.
 #[when("the release version \"{raw}\" is parsed")]
 fn when_release_version_parsed(world: &mut ReleaseWorld, raw: String) {
     match ReleaseVersion::try_from(raw) {
@@ -191,6 +215,7 @@ fn when_release_version_parsed(world: &mut ReleaseWorld, raw: String) {
     }
 }
 
+/// Assert the computed archive filename matches the expected name.
 #[then("the archive filename is \"{expected}\"")]
 fn then_archive_filename_is(world: &mut ReleaseWorld, expected: String) {
     assert_eq!(
@@ -199,6 +224,7 @@ fn then_archive_filename_is(world: &mut ReleaseWorld, expected: String) {
     );
 }
 
+/// Assert the produced archive contains the expected member path.
 #[then("the archive contains \"{expected_path}\"")]
 fn then_archive_contains(world: &mut ReleaseWorld, expected_path: String) -> Result<(), String> {
     let format = release_packaging::archive_format(&world_target(world)?);
@@ -218,6 +244,7 @@ fn then_archive_contains(world: &mut ReleaseWorld, expected_path: String) -> Res
     }
 }
 
+/// Assert the binstall URL ends with the computed archive filename.
 #[then("the binstall pkg-url ends with the archive filename")]
 fn then_binstall_url_ends_with_filename(world: &mut ReleaseWorld) {
     let url = binstall_metadata::expand_pkg_url(&world.version, &world.target);
@@ -228,6 +255,7 @@ fn then_binstall_url_ends_with_filename(world: &mut ReleaseWorld) {
     );
 }
 
+/// Assert packaging failed with a missing-binary error.
 #[then("a packaging error is returned")]
 fn then_packaging_error_returned(world: &mut ReleaseWorld) -> Result<(), String> {
     let err = world
@@ -241,6 +269,7 @@ fn then_packaging_error_returned(world: &mut ReleaseWorld) -> Result<(), String>
     }
 }
 
+/// Assert version validation rejected the input and named it.
 #[then("an invalid release version error names \"{raw}\"")]
 fn then_invalid_version_names(world: &mut ReleaseWorld, raw: String) -> Result<(), String> {
     let error = world
@@ -258,115 +287,73 @@ fn then_invalid_version_names(world: &mut ReleaseWorld, raw: String) -> Result<(
 }
 
 // ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-/// Read entry paths from an archive file.
-///
-/// # Errors
-///
-/// Returns an error when the archive cannot be opened or its entries read.
-fn read_archive_entries(
-    path: &std::path::Path,
-    format: ArchiveFormat,
-) -> Result<Vec<String>, String> {
-    match format {
-        ArchiveFormat::Tgz => read_tgz_entries(path),
-        ArchiveFormat::Zip => read_zip_entries(path),
-    }
-}
-
-/// Read entry paths from a `.tgz` archive.
-fn read_tgz_entries(path: &std::path::Path) -> Result<Vec<String>, String> {
-    let file = std::fs::File::open(path).map_err(|error| format!("open tgz: {error}"))?;
-    let gz = flate2::read::GzDecoder::new(file);
-    let mut archive = tar::Archive::new(gz);
-    archive
-        .entries()
-        .map_err(|error| format!("list tgz entries: {error}"))?
-        .map(|entry| {
-            let archive_entry = entry.map_err(|error| format!("read tar entry: {error}"))?;
-            let entry_path = archive_entry
-                .path()
-                .map_err(|error| format!("read tar entry path: {error}"))?;
-            Ok(entry_path.to_string_lossy().into_owned())
-        })
-        .collect()
-}
-
-/// Read entry paths from a `.zip` archive.
-fn read_zip_entries(path: &std::path::Path) -> Result<Vec<String>, String> {
-    let file = std::fs::File::open(path).map_err(|error| format!("open zip: {error}"))?;
-    let archive =
-        zip::ZipArchive::new(file).map_err(|error| format!("open zip archive: {error}"))?;
-    (0..archive.len())
-        .map(|index| {
-            archive
-                .name_for_index(index)
-                .map(ToOwned::to_owned)
-                .ok_or_else(|| format!("zip entry {index} has no name"))
-        })
-        .collect()
-}
-
-// ---------------------------------------------------------------------------
 // Scenario bindings
 // ---------------------------------------------------------------------------
 
+/// Bind the Linux archive-filename scenario.
 #[scenario(
     path = "tests/features/installer_release.feature",
     name = "Archive filename uses tgz for Linux target"
 )]
 fn scenario_archive_filename_tgz(world: ReleaseWorld) { let _ = world; }
 
+/// Bind the Windows archive-filename scenario.
 #[scenario(
     path = "tests/features/installer_release.feature",
     name = "Archive filename uses zip for Windows target"
 )]
 fn scenario_archive_filename_zip(world: ReleaseWorld) { let _ = world; }
 
+/// Bind the Unix archive-structure scenario.
 #[scenario(
     path = "tests/features/installer_release.feature",
     name = "Archive contains correct directory structure for Unix"
 )]
 fn scenario_archive_structure_unix(world: ReleaseWorld) { let _ = world; }
 
+/// Bind the Windows `.exe` archive scenario.
 #[scenario(
     path = "tests/features/installer_release.feature",
     name = "Windows archive contains exe binary"
 )]
 fn scenario_archive_structure_windows(world: ReleaseWorld) { let _ = world; }
 
+/// Bind the binstall URL template scenario.
 #[scenario(
     path = "tests/features/installer_release.feature",
     name = "Archive filename matches binstall pkg-url template"
 )]
 fn scenario_binstall_url_match(world: ReleaseWorld) { let _ = world; }
 
+/// Bind the missing-binary rejection scenario.
 #[scenario(
     path = "tests/features/installer_release.feature",
     name = "Packaging rejects missing binary"
 )]
 fn scenario_packaging_rejects_missing(world: ReleaseWorld) { let _ = world; }
 
+/// Bind the root CLI Linux archive-name scenario.
 #[scenario(
     path = "tests/features/installer_release.feature",
     name = "Root CLI archive filename uses tgz for Linux target"
 )]
 fn scenario_root_cli_filename_tgz(world: ReleaseWorld) { let _ = world; }
 
+/// Bind the root CLI Windows `.exe` scenario.
 #[scenario(
     path = "tests/features/installer_release.feature",
     name = "Root CLI Windows archive contains the exe binary"
 )]
 fn scenario_root_cli_windows_exe(world: ReleaseWorld) { let _ = world; }
 
+/// Bind the installer archive immutability scenario.
 #[scenario(
     path = "tests/features/installer_release.feature",
     name = "Installer archive is unchanged by the root CLI support"
 )]
 fn scenario_installer_unchanged(world: ReleaseWorld) { let _ = world; }
 
+/// Bind the escaping-version rejection scenario.
 #[scenario(
     path = "tests/features/installer_release.feature",
     name = "A version that escapes the output directory is refused"

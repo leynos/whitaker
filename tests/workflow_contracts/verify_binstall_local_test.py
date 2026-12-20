@@ -44,23 +44,27 @@ def test_archive_and_member_names_match_the_packager() -> None:
     assert (
         artefacts.archive_name("whitaker", "x86_64-unknown-linux-gnu", VERSION)
         == "whitaker-x86_64-unknown-linux-gnu-v0.4.0.tgz"
-    )
+    ), "the Linux archive name must match the packager"
     assert (
         artefacts.member_name("whitaker", "x86_64-pc-windows-msvc", VERSION)
         == "whitaker-x86_64-pc-windows-msvc-v0.4.0/whitaker.exe"
-    )
+    ), "the Windows member must end in .exe"
     assert (
         artefacts.member_name("whitaker", "aarch64-apple-darwin", VERSION)
         == "whitaker-aarch64-apple-darwin-v0.4.0/whitaker"
-    )
+    ), "the macOS member must have no executable suffix"
 
 
 def test_required_files_cover_both_packages_and_all_targets() -> None:
     """Every package and target contributes an archive and a sidecar."""
     required = artefacts.required_files(VERSION, artefacts.TARGETS)
-    assert set(required) == {"whitaker", "whitaker-installer"}
+    assert set(required) == {"whitaker", "whitaker-installer"}, (
+        "both release executables must be required"
+    )
     for names in required.values():
-        assert len(names) == len(artefacts.TARGETS) * 2
+        assert len(names) == len(artefacts.TARGETS) * 2, (
+            "each package must require an archive and sidecar for every target"
+        )
 
 
 def test_verify_dist_names_every_missing_file(tmp_path: Path) -> None:
@@ -78,14 +82,22 @@ def test_rewrite_origin_changes_only_the_origin() -> None:
     """The path shape, placeholders, and overrides stay verbatim."""
     table = artefacts.read_binstall_table(REPOSITORY_ROOT / "Cargo.toml")
     rewritten = artefacts.rewrite_origin(table, 4443)
-    assert rewritten["pkg-url"].startswith("https://127.0.0.1:4443/")
-    assert rewritten["pkg-url"].endswith("/{name}-{target}-v{version}.tgz")
-    assert rewritten["bin-dir"] == table["bin-dir"]
+    assert rewritten["pkg-url"].startswith("https://127.0.0.1:4443/"), (
+        "the pkg-url origin must be rewritten to localhost"
+    )
+    assert rewritten["pkg-url"].endswith("/{name}-{target}-v{version}.tgz"), (
+        "the pkg-url template suffix must stay unchanged"
+    )
+    assert rewritten["bin-dir"] == table["bin-dir"], (
+        "the bin-dir template must stay verbatim"
+    )
     windows = artefacts.WINDOWS_TARGET
     assert rewritten["overrides"][windows]["pkg-url"].startswith(
         "https://127.0.0.1:4443/"
+    ), "the Windows pkg-url override origin must be rewritten"
+    assert rewritten["overrides"][windows]["pkg-url"].endswith(".zip"), (
+        "the Windows pkg-url override must keep its zip suffix"
     )
-    assert rewritten["overrides"][windows]["pkg-url"].endswith(".zip")
 
 
 def test_rewrite_origin_refuses_a_foreign_origin() -> None:
@@ -97,7 +109,9 @@ def test_rewrite_origin_refuses_a_foreign_origin() -> None:
 def test_corrupt_bin_dir_names_a_missing_directory() -> None:
     """The negative control points bin-dir under a directory the archive lacks."""
     corrupted = artefacts.corrupt_bin_dir({"bin-dir": "{name}-{target}/{bin}"})
-    assert corrupted["bin-dir"] == "absent-dir/{bin}{binary-ext}"
+    assert corrupted["bin-dir"] == "absent-dir/{bin}{binary-ext}", (
+        "the negative control must point bin-dir at absent-dir"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -118,14 +132,28 @@ def test_synthesized_manifest_copies_identity_bins_features_and_table(
 
     synthesized = tomllib.loads(destination.read_text(encoding="utf-8"))
     real = tomllib.loads(source.read_text(encoding="utf-8"))
-    assert synthesized["package"]["name"] == real["package"]["name"]
-    assert synthesized["package"]["version"] == "0.4.0"
-    assert synthesized["package"].get("autobins") == real["package"].get("autobins")
-    assert synthesized["bin"] == real["bin"]
-    assert synthesized["features"] == real["features"]
+    assert synthesized["package"]["name"] == real["package"]["name"], (
+        "the synthesized manifest must keep the package identity"
+    )
+    assert synthesized["package"]["version"] == "0.4.0", (
+        "the synthesized manifest must carry the concrete release version"
+    )
+    assert synthesized["package"].get("autobins") == real["package"].get("autobins"), (
+        "the synthesized manifest must keep the autobins setting"
+    )
+    assert synthesized["bin"] == real["bin"], (
+        "the synthesized manifest must keep the binary targets"
+    )
+    assert synthesized["features"] == real["features"], (
+        "the synthesized manifest must keep the feature table"
+    )
     binstall = synthesized["package"]["metadata"]["binstall"]
-    assert binstall["bin-dir"] == "absent-dir/{bin}{binary-ext}"
-    assert "overrides" in binstall
+    assert binstall["bin-dir"] == "absent-dir/{bin}{binary-ext}", (
+        "the synthesized manifest must carry the corrupted bin-dir"
+    )
+    assert "overrides" in binstall, (
+        "the synthesized manifest must keep the binstall overrides"
+    )
 
 
 def test_synthesized_manifest_inherits_the_workspace_version(tmp_path: Path) -> None:
@@ -144,7 +172,9 @@ def test_synthesized_manifest_inherits_the_workspace_version(tmp_path: Path) -> 
     # the release version, as `main` reads from the root manifest.
     destination = tmp_path / "synth.Cargo.toml"
     release_version = verify.manifest_version(root)
-    assert release_version == "0.4.0"
+    assert release_version == "0.4.0", (
+        "the root manifest must supply the workspace release version"
+    )
     artefacts.synthesize_manifest(
         source,
         release_version,
@@ -152,7 +182,9 @@ def test_synthesized_manifest_inherits_the_workspace_version(tmp_path: Path) -> 
         destination,
     )
     synthesized = tomllib.loads(destination.read_text(encoding="utf-8"))
-    assert synthesized["package"]["version"] == "0.4.0"
+    assert synthesized["package"]["version"] == "0.4.0", (
+        "the member manifest must be synthesized with the workspace version"
+    )
 
 
 def test_manifest_version_reads_the_workspace_version() -> None:
@@ -161,7 +193,9 @@ def test_manifest_version_reads_the_workspace_version() -> None:
         (REPOSITORY_ROOT / "Cargo.toml").read_text(encoding="utf-8")
     )
     expected = document["workspace"]["package"]["version"]
-    assert verify.manifest_version(REPOSITORY_ROOT / "Cargo.toml") == expected
+    assert verify.manifest_version(REPOSITORY_ROOT / "Cargo.toml") == expected, (
+        "manifest_version must read the workspace package version"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -204,8 +238,12 @@ def _capture_requests(monkeypatch: pytest.MonkeyPatch) -> list[object]:
 def test_script_is_a_uv_script_with_no_dependencies() -> None:
     """The CI job runs the script before installing any Python package."""
     header = SCRIPT.read_text(encoding="utf-8").splitlines()[:6]
-    assert header[0] == "#!/usr/bin/env -S uv run --script"
-    assert any("dependencies = []" in line for line in header)
+    assert header[0] == "#!/usr/bin/env -S uv run --script", (
+        "the script must declare its uv run shebang"
+    )
+    assert any("dependencies = []" in line for line in header), (
+        "the script must declare no external dependencies"
+    )
 
 
 def test_main_defaults_to_every_supported_target(
@@ -260,4 +298,29 @@ def test_main_deduplicates_repeated_versions(
     assert result == 0, "the deduplicated run should succeed"
     assert getattr(captured[0], "versions") == ("0.4.0-rc.1",), (
         "a repeated version must run once, not install into the same root twice"
+    )
+
+
+def test_main_reports_a_missing_root_manifest(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A missing root manifest is reported through the CLI error handler."""
+    missing = tmp_path / "missing.toml"
+    result = verify.main(
+        [
+            "--dist",
+            str(tmp_path),
+            "--root-manifest",
+            str(missing),
+            "--installer-manifest",
+            str(tmp_path / "installer.Cargo.toml"),
+        ]
+    )
+    assert result == 1, "a missing root manifest must exit 1"
+    error = capsys.readouterr().err
+    assert "verify_binstall_local: cannot read" in error, (
+        f"the diagnostic must name the unreadable manifest: {error}"
+    )
+    assert str(missing) in error, (
+        f"the diagnostic must include the manifest path: {error}"
     )

@@ -14,6 +14,8 @@ Run via ``make test-workflow-contracts``.
 
 from __future__ import annotations
 
+import shlex
+
 from ubicloud_workflow_support import (
     REPOSITORY_ROOT,
     load_job,
@@ -62,12 +64,19 @@ def _make_recipe(target: str) -> str:
 def test_the_package_step_uses_the_locked_manifest() -> None:
     """Pin the command, so the check cannot drift to an unlocked run."""
     step = steps_by_name(load_job("linux-full"))[PACKAGE_STEP]
-    assert step.get("run") == PACKAGE_COMMAND
+    assert step.get("run") == PACKAGE_COMMAND, (
+        "the root CLI package step must run the make package-root-cli target"
+    )
 
     recipe = _make_recipe(PACKAGE_TARGET)
     assert "$(CARGO_LOCKED)" in recipe, "package-root-cli must stay locked"
-    for crate in VERIFIED_CRATES:
-        assert f"-p {crate}" in recipe, f"package-root-cli must verify {crate}"
+    tokens = shlex.split(recipe)
+    selectors = [
+        tokens[index + 1] for index, token in enumerate(tokens[:-1]) if token == "-p"
+    ]
+    assert selectors == list(VERIFIED_CRATES), (
+        "package-root-cli must select each verified crate with exact -p arguments"
+    )
     assert "--no-verify" not in recipe, (
         "package-root-cli must verify every crate, so a packaging failure "
         "cannot first appear at a tag (D-11)"

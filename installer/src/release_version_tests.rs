@@ -14,6 +14,7 @@ use super::*;
 // Table: the strings from the plan
 // ---------------------------------------------------------------------------
 
+/// Check each rejected version names its rejection class and quotes its input.
 #[rstest]
 #[case::empty("", "the version is empty")]
 #[case::parent_traversal("../0.4.0", "path separator")]
@@ -30,6 +31,7 @@ fn rejected_strings_name_their_class(#[case] raw: &str, #[case] expected_reason:
     assert_eq!(error.version, raw, "the diagnostic must quote the input");
 }
 
+/// Check `..` is admitted because no separator can follow it.
 #[test]
 fn dot_dot_is_admissible() {
     // `..` is harmless because a package and target always prefix it and a
@@ -43,6 +45,7 @@ fn dot_dot_is_admissible() {
 // ---------------------------------------------------------------------------
 
 proptest! {
+    /// Check every plain major.minor.patch triple is accepted.
     #[test]
     fn plain_triples_are_accepted(
         major in 0u32..100_000,
@@ -54,6 +57,7 @@ proptest! {
         prop_assert_eq!(version.as_str(), raw.as_str());
     }
 
+    /// Check a SemVer pre-release suffix over the admissible alphabet is accepted.
     #[test]
     fn pre_release_versions_are_accepted(
         major in 0u32..100_000,
@@ -65,6 +69,7 @@ proptest! {
         prop_assert!(ReleaseVersion::try_from(raw.as_str()).is_ok(), "rejected {raw:?}");
     }
 
+    /// Check a SemVer build-metadata suffix over the admissible alphabet is accepted.
     #[test]
     fn build_metadata_versions_are_accepted(
         major in 0u32..100_000,
@@ -98,6 +103,7 @@ fn assert_every_insertion_rejected(base: &str, character: char, expected_reason:
     }
 }
 
+/// Check both path separators are rejected at every insertion point.
 #[test]
 fn path_separators_are_rejected_everywhere() {
     let base = "1.2.3";
@@ -105,6 +111,7 @@ fn path_separators_are_rejected_everywhere() {
     assert_every_insertion_rejected(base, '\\', "path separator");
 }
 
+/// Check whitespace characters are rejected at every insertion point.
 #[test]
 fn whitespace_is_rejected_everywhere() {
     let base = "1.2.3";
@@ -113,6 +120,7 @@ fn whitespace_is_rejected_everywhere() {
     }
 }
 
+/// Check punctuation outside the admissible set is rejected at every position.
 #[test]
 fn punctuation_outside_the_admissible_set_is_rejected_everywhere() {
     let base = "1.2.3";
@@ -122,6 +130,7 @@ fn punctuation_outside_the_admissible_set_is_rejected_everywhere() {
 }
 
 proptest! {
+    /// Check every non-ASCII character is rejected at every insertion point.
     #[test]
     fn a_non_ascii_character_is_rejected(
         position in 0usize..6,
@@ -141,16 +150,26 @@ proptest! {
 // Construction and formatting
 // ---------------------------------------------------------------------------
 
+/// Check constructing from an owned string keeps the validated value.
 #[test]
 fn try_from_string_carries_the_owned_value() {
     let version = ReleaseVersion::try_from(String::from("0.4.0")).expect("valid");
-    assert_eq!(version.as_str(), "0.4.0");
+    assert_eq!(
+        version.as_str(),
+        "0.4.0",
+        "the owned version must keep its value"
+    );
 }
 
+/// Check `Display` and `AsRef` expose the same validated version string.
 #[test]
 fn display_and_as_ref_agree() {
     let version = ReleaseVersion::try_from("0.4.0-rc.1+b.5").expect("valid");
-    assert_eq!(format!("{version}"), version.as_str());
+    assert_eq!(
+        format!("{version}"),
+        version.as_str(),
+        "Display must match as_str"
+    );
     let borrowed: &str = version.as_ref();
-    assert_eq!(borrowed, version.as_str());
+    assert_eq!(borrowed, version.as_str(), "AsRef must match as_str");
 }

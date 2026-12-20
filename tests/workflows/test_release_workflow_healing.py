@@ -242,13 +242,21 @@ def _assert_compatibility_job(compatibility: dict[str, object]) -> None:
         "compatibility must fail with a named error when a build matrix failed"
     )
     guard_script = str(failure_guard.get("run", ""))
-    assert "needs.build-installer.result" in guard_script
-    assert "needs.build-dependency-binaries.result" in guard_script
-    assert "refusing to publish a partial release" in guard_script
+    assert "needs.build-installer.result" in guard_script, (
+        "the compatibility guard must inspect the installer producer result"
+    )
+    assert "needs.build-dependency-binaries.result" in guard_script, (
+        "the compatibility guard must inspect the dependency producer result"
+    )
+    assert "refusing to publish a partial release" in guard_script, (
+        "the compatibility guard must refuse a partial release explicitly"
+    )
     verification = _find_step_by_name(
         compatibility["steps"], "Verify x86 packaged compatibility"
     )
-    assert "No x86_64 Linux artefacts were produced" not in str(verification or {})
+    assert "No x86_64 Linux artefacts were produced" not in str(verification or {}), (
+        "compatibility must not use the obsolete skip fallback for missing artefacts"
+    )
     checkout = _find_step_by_name(compatibility["steps"], "Checkout")
     assert checkout is not None, (
         "release compatibility must check out the tagged source"

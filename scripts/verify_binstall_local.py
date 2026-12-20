@@ -176,20 +176,31 @@ def manifest_version(manifest: Path) -> str:
     Raises
     ------
     VerificationError
-        If the manifest declares no usable version.
+        If the manifest cannot be read or parsed, or declares no usable
+        version.
     """
-    document = tomllib.loads(manifest.read_text(encoding="utf-8"))
-    version = document.get("package", {}).get("version")
-    if isinstance(version, str):
-        return version
-    inherited = document.get("workspace", {}).get("package", {}).get("version")
-    if isinstance(inherited, str):
-        return inherited
-    raise VerificationError(f"{manifest} declares no version")
+    try:
+        document = tomllib.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        raise VerificationError(f"cannot read {manifest}: {error}") from error
+    match document:
+        case {"package": {"version": str() as version}}:
+            return version
+        case {"workspace": {"package": {"version": str() as version}}}:
+            return version
+        case _:
+            raise VerificationError(f"{manifest} declares no version")
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Return the command-line parser for the local binstall check."""
+    """Return the command-line parser for the local binstall check.
+
+    Returns
+    -------
+    argparse.ArgumentParser
+        The parser for the distribution, manifest, version, target, binstall
+        command, and negative-control options.
+    """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dist", type=Path, required=True)
     parser.add_argument("--root-manifest", type=Path, required=True)
@@ -240,9 +251,11 @@ def main(argv: list[str] | None = None) -> int:
         "whitaker": args.root_manifest,
         "whitaker-installer": args.installer_manifest,
     }
-    versions = _unique_versions(args.versions or [manifest_version(args.root_manifest)])
-    targets = tuple(args.targets) if args.targets else TARGETS
     try:
+        versions = _unique_versions(
+            args.versions or [manifest_version(args.root_manifest)]
+        )
+        targets = tuple(args.targets) if args.targets else TARGETS
         verify(
             args.dist,
             VerifyRequest(

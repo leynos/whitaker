@@ -30,12 +30,13 @@ use whitaker_installer::{
 /// The version and target the snapshot records, pinned so the file is stable.
 const SNAPSHOT_VERSION: &str = "0.3.0";
 
-/// A converter from a target name to the validated triple.
+/// Convert a target name to the validated triple.
 #[fixture]
 fn snapshot_target() -> impl Fn(&str) -> TargetTriple {
     |target| TargetTriple::try_from(target).expect("snapshot target must be supported")
 }
 
+/// Check the installer's archive naming stays unchanged for every target.
 #[rstest]
 #[case::linux_x86("x86_64-unknown-linux-gnu")]
 #[case::linux_arm("aarch64-unknown-linux-gnu")]

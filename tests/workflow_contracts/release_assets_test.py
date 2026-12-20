@@ -135,7 +135,9 @@ def test_archive_name_matches_the_packager(
     package: str, target: str, expected: str
 ) -> None:
     """The script's archive name is the packager's for the same inputs."""
-    assert archive_name(package, target, VERSION) == expected
+    assert archive_name(package, target, VERSION) == expected, (
+        f"archive_name({package!r}, {target!r}) must match the packager"
+    )
 
 
 def test_member_name_appends_exe_only_on_windows() -> None:
@@ -143,11 +145,11 @@ def test_member_name_appends_exe_only_on_windows() -> None:
     assert (
         member_name("whitaker", "x86_64-unknown-linux-gnu", VERSION)
         == "whitaker-x86_64-unknown-linux-gnu-v0.4.0/whitaker"
-    )
+    ), "non-Windows members must not carry an executable suffix"
     assert (
         member_name("whitaker", WINDOWS_TARGET, VERSION)
         == "whitaker-x86_64-pc-windows-msvc-v0.4.0/whitaker.exe"
-    )
+    ), "Windows members must carry the .exe suffix"
 
 
 # ---------------------------------------------------------------------------
@@ -164,7 +166,26 @@ def test_check_archive_accepts_a_single_expected_member(tmp_path: Path) -> None:
 def test_member_path_reads_zip_entries() -> None:
     """Zip members expose their path through ``filename``, not ``name``."""
     info = zipfile.ZipInfo("./nested/whitaker.exe")
-    assert member_path(info) == "nested/whitaker.exe"
+    assert member_path(info) == "nested/whitaker.exe", (
+        "zip member paths must drop the leading ./ normalization"
+    )
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        pytest.param("nested/./whitaker.exe", id="inner-dot"),
+        pytest.param("nested//whitaker.exe", id="double-slash"),
+        pytest.param("././nested/whitaker.exe", id="repeated-leading-dot"),
+        pytest.param("nested/whitaker.exe/", id="trailing-slash"),
+    ],
+)
+def test_member_path_does_not_normalize_crafted_aliases(raw: str) -> None:
+    """Non-canonical archive paths must not alias the expected member."""
+    info = zipfile.ZipInfo(raw)
+    assert member_path(info) == raw, (
+        "only a single leading ./ may be stripped from an archive member path"
+    )
 
 
 def test_check_archive_accepts_a_windows_zip_member(tmp_path: Path) -> None:
@@ -227,9 +248,11 @@ def test_check_complete_accepts_a_complete_set(tmp_path: Path) -> None:
     """A full release set passes and reports its counts."""
     _complete_dist(tmp_path)
     targets, archives, sidecars = check_complete(tmp_path, VERSION)
-    assert targets == len(TARGETS)
-    assert archives == len(TARGETS) * len(PACKAGES)
-    assert sidecars == archives
+    assert targets == len(TARGETS), "every supported target must be checked"
+    assert archives == len(TARGETS) * len(PACKAGES), (
+        "every target must contribute both packages' archives"
+    )
+    assert sidecars == archives, "every archive must have a sidecar"
 
 
 def test_check_complete_requires_every_supported_target(tmp_path: Path) -> None:
@@ -246,8 +269,10 @@ def test_check_complete_host_only_mode_requires_just_the_host_target(
     host = "x86_64-unknown-linux-gnu"
     _complete_dist(tmp_path, targets=(host,))
     targets, archives, _ = check_complete(tmp_path, VERSION, targets=(host,))
-    assert targets == 1
-    assert archives == len(PACKAGES)
+    assert targets == 1, "host-only mode must check one target"
+    assert archives == len(PACKAGES), (
+        "host-only mode must check both packages' archives"
+    )
 
 
 def test_check_complete_rejects_a_half_built_target(tmp_path: Path) -> None:
@@ -315,8 +340,10 @@ def test_cli_reports_a_complete_set(
             ]
         )
         == 0
+    ), "a complete host-target set must exit 0"
+    assert "complete (1 target(s)" in capsys.readouterr().out, (
+        "the CLI must report the checked target and archive counts"
     )
-    assert "complete (1 target(s)" in capsys.readouterr().out
 
 
 def test_cli_defaults_to_every_supported_target(
@@ -327,8 +354,10 @@ def test_cli_defaults_to_every_supported_target(
     assert (
         release_assets.main(["check-complete", str(tmp_path), "--version", VERSION])
         == 1
+    ), "a set missing supported targets must exit 1"
+    assert "missing or half-built" in capsys.readouterr().err, (
+        "the CLI must name the incomplete archive set"
     )
-    assert "missing or half-built" in capsys.readouterr().err
 
 
 def test_dry_run_uses_host_only_completeness_mode() -> None:
@@ -343,5 +372,9 @@ def test_dry_run_uses_host_only_completeness_mode() -> None:
 def test_script_is_a_uv_script_with_no_dependencies() -> None:
     """The release runs before any Python package is installed."""
     header = SCRIPT.read_text(encoding="utf-8").splitlines()[:6]
-    assert header[0] == "#!/usr/bin/env -S uv run --script"
-    assert any("dependencies = []" in line for line in header)
+    assert header[0] == "#!/usr/bin/env -S uv run --script", (
+        "the script must declare its uv run shebang"
+    )
+    assert any("dependencies = []" in line for line in header), (
+        "the script must declare no external dependencies"
+    )

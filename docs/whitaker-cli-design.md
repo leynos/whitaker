@@ -1028,8 +1028,11 @@ The design choices that matter:
   packages either executable, selected by a required `--package` argument. The
   packaging library is `whitaker_installer::release_packaging`; the identity of
   the two executables is the closed `ReleaseBinary` enum, and the version is
-  the path-safe `ReleaseVersion` newtype. The rename from `installer_packaging`
-  to `release_packaging` is a 0.4.0 source break, recorded in
+  the path-safe `ReleaseVersion` newtype. The binary owns its CLI-only value
+  enum and maps it to `ReleaseBinary`, while `binstall_metadata::release_for`
+  owns the binstall metadata translation, so the release identity carries no
+  CLI or metadata concerns. The rename from `installer_packaging` to
+  `release_packaging` is a 0.4.0 source break, recorded in
   [the 0.4.0 migration note](migrations/0.4.0.md).
 - **Structural lockstep.** The three published crates inherit
   `[workspace.package].version`, and the release fails unless the tag is `v`
@@ -1053,24 +1056,19 @@ The design choices that matter:
   binary, the `build-installer` job, the `installer-<target>` artefact, and the
   `release-installer-dry-run` target are documented as covering both
   executables; renaming them touches the release, CI, harness, and
-  documentation for no behaviour gain.
-  [Issue #745](https://github.com/leynos/whitaker/issues/745) owns those
-  renames.
+  documentation for no behaviour gain. Issue #745[^8] owns those renames.
 
 Deferred follow-ups, each with a tracked issue:
 
-- [Issue #745](https://github.com/leynos/whitaker/issues/745): rename the
-  externally visible installer-release identifiers.
-- [Issue #746](https://github.com/leynos/whitaker/issues/746): merge the
-  duplicated tar and zip writers and make installer archives byte-reproducible
-  (D-7).
-- [Issue #747](https://github.com/leynos/whitaker/issues/747) (closed as
-  superseded): its per-target download proposal would publish despite a failed
-  leg, contrary to the fail-closed contract; review round 02 implemented the
-  explicit producer guard and removed the silent skip instead.
-- [Issue #748](https://github.com/leynos/whitaker/issues/748): refuse a
-  re-dispatch that would clobber a published archive, replacing
-  `gh release upload --clobber`.
+- Issue #745[^8]: rename the externally visible installer-release identifiers.
+- Issue #746[^9]: merge the duplicated tar and zip writers and make installer
+  archives byte-reproducible (D-7).
+- Issue #747[^10] (closed as superseded): its per-target download proposal
+  would publish despite a failed leg, contrary to the fail-closed contract;
+  review round 02 implemented the explicit producer guard and removed the
+  silent skip instead.
+- Issue #748[^11]: refuse a re-dispatch that would clobber a published archive,
+  replacing `gh release upload --clobber`.
 
 ## Expected outcomes
 
@@ -1093,3 +1091,7 @@ If implemented, this design should deliver:
 [^5]: [Installer scanner implementation](../installer/src/scanner.rs)
 [^6]: [Installer metrics implementation](../installer/src/install_metrics.rs)
 [^7]: [Installer Cargo manifest](../installer/Cargo.toml)
+[^8]: [Issue #745](https://github.com/leynos/whitaker/issues/745)
+[^9]: [Issue #746](https://github.com/leynos/whitaker/issues/746)
+[^10]: [Issue #747](https://github.com/leynos/whitaker/issues/747)
+[^11]: [Issue #748](https://github.com/leynos/whitaker/issues/748)

@@ -11,9 +11,12 @@ Run via ``make test-workflow-contracts``.
 from __future__ import annotations
 
 import importlib
+import io
 import subprocess
 import sys
+import tarfile
 import types
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -170,9 +173,54 @@ def test_binstall_command_disables_compile_and_quick_install(tmp_path: Path) -> 
         cert=tmp_path / "cert.pem",
     )
     command = runner.binstall_command(case, ("cargo", "binstall"))
-    assert command[:2] == ["cargo", "binstall"]
-    assert command[command.index("--disable-strategies") + 1] == "compile,quick-install"
-    assert command[command.index("--targets") + 1] == "x86_64-pc-windows-msvc"
-    assert command[-1] == f"whitaker@{VERSION}"
-    assert "--no-track" in command
-    assert "--root-certificates" in command
+    assert command[:2] == ["cargo", "binstall"], (
+        "the command must invoke cargo binstall"
+    )
+    disable_index = command.index("--disable-strategies") + 1
+    assert command[disable_index] == "compile,quick-install", (
+        "the command must disable compile and quick-install fallbacks"
+    )
+    assert command[command.index("--targets") + 1] == "x86_64-pc-windows-msvc", (
+        "the command must target the requested triple"
+    )
+    assert command[-1] == f"whitaker@{VERSION}", (
+        "the command must end with the package and version"
+    )
+    assert "--no-track" in command, "the command must pass --no-track"
+    assert "--root-certificates" in command, (
+        "the command must trust the local root certificate"
+    )
+
+
+def _write_archive(path: Path, member: str) -> None:
+    """Write a one-member tgz or zip archive at ``path``."""
+    if path.suffix == ".zip":
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr(member, b"payload")
+        return
+    with tarfile.open(path, "w:gz") as archive:
+        info = tarfile.TarInfo(member)
+        info.size = len(b"payload")
+        archive.addfile(info, io.BytesIO(b"payload"))
+
+
+@pytest.mark.parametrize("suffix", [".tgz", ".zip"])
+def test_extract_member_reports_a_missing_member(tmp_path: Path, suffix: str) -> None:
+    """A missing archive member raises VerificationError naming both names."""
+    archive = tmp_path / f"archive{suffix}"
+    _write_archive(archive, "other/member")
+    with pytest.raises(artefacts.VerificationError, match="has no member"):
+        runner.extract_member(archive, "expected/member", tmp_path / "out")
+
+
+@pytest.mark.parametrize("suffix", [".tgz", ".zip"])
+def test_extract_member_writes_the_member_bytes(tmp_path: Path, suffix: str) -> None:
+    """An existing archive member is copied to the destination in full."""
+    archive = tmp_path / f"archive{suffix}"
+    _write_archive(archive, "expected/member")
+    destination = tmp_path / "out"
+    result = runner.extract_member(archive, "expected/member", destination)
+    assert result == destination, "extract_member must return the destination path"
+    assert destination.read_bytes() == b"payload", (
+        "extract_member must write the archive member's bytes"
+    )
