@@ -2675,6 +2675,67 @@ publication at `:520-527`. `ci.yml` now calls `make package-root-cli` at line
   `root_package_contract_test.py` moved to the verified three-crate
   `package-root-cli` (D-11).
 
+### Assessment-06 evidence checks (2026-12-20)
+
+Assessment `3-5-3-20261219-06` found no further implementation defects and
+asked for four acceptance-evidence checks before treating the whole plan as
+discharged. The checks below were recorded on base
+`335b0a8a4480263e76313c5db51755bc344cc19a` and the repair head
+`309254efa12e6346852253c7e3c5b5a8efe45737`.
+
+- **Red stage.** At base `335b0a8a4`, `git cat-file -e` exits 128 for the new
+  modules and suites `installer/src/release_binary.rs`,
+  `installer/src/release_version.rs`, `installer/src/release_packaging.rs`,
+  `installer/src/release_version_tests.rs`,
+  `installer/src/release_packaging_archive_tests.rs`,
+  `installer/src/release_packaging_tests.rs`,
+  `installer/tests/behaviour_release_packaging_cli.rs`,
+  `scripts/release_assets.py`, `scripts/publish_crates.py`,
+  `scripts/verify_binstall_local.py`, `tests/release_naming_properties.rs`,
+  `tests/workflow_contracts/release_assets_test.py`,
+  `tests/workflow_contracts/publish_crates_test.py`,
+  `tests/workflow_contracts/verify_binstall_local_test.py`, and
+  `tests/workflow_contracts/release_cli_artefacts_contract_test.py`. The base
+  packager CLI (`installer/src/bin/package_installer_bin.rs`) has no
+  `--package` argument, and `git grep` finds no `ReleaseBinary`,
+  `ReleaseVersion`, `release_packaging`, or `binstall_metadata::release_for`
+  symbol. The new tests therefore cannot compile or collect against the base
+  tree. `installer/src/archive_entry_type_tests.rs`,
+  `installer/tests/features/installer_release.feature`, and
+  `installer/tests/behaviour_installer_release.rs` exist at base, but their new
+  package-parametrized cases and scenarios exercise the absent surfaces.
+- **Standalone packaging time.** `time make package-root-cli` on a clean
+  checkout of the repair head completed in 10m 22s (`elapsed=622.479s`,
+  2026-12-20T04:16:24Z to 2026-12-20T04:26:46Z), verifying all three crates;
+  output is in `/tmp/package-root-cli-pr688.out`.
+- **Default-profile test result.** With no `NEXTEST_PROFILE` set, the focused
+  installer release/archive lib tests pass 76/76 and root
+  `release_naming_properties` passes 11/11. A whole-workspace local `make test`
+  reached the background command's 2-hour limit during compile-contract warmup
+  under the shared admission queue with no test failure recorded; hosted
+  `coverage-check` executes the default-profile `make test` subset and
+  `windows-compat` executes `make test NEXTEST_PROFILE=ci`.
+- **Host dry-run-to-binstall transcript.** On host target
+  `x86_64-unknown-linux-gnu`,
+  `make release-installer-dry-run RELEASE_DIST_DIR=/tmp/pr688-dry-run-dist`
+  created both archives and both `.sha256` sidecars, `release_assets.py`
+  reported `complete (1 target(s), 2 archive(s), 2 checksum(s))`, and
+  `whitaker --version` printed `whitaker 0.3.0`. Then
+  `scripts/verify_binstall_local.py --dist /tmp/pr688-dry-run-dist
+  --root-manifest Cargo.toml --installer-manifest installer/Cargo.toml --target
+  x86_64-unknown-linux-gnu --binstall /tmp/binstall-1.16.6/cargo-binstall`
+  (pinned `cargo-binstall` 1.16.6) exited 0 and reported
+  `installed for whitaker-installer, whitaker at ('0.3.0',)`; the same command
+  with `--negative-control` exited 0 and reported
+  `negative control passed for whitaker-installer, whitaker at ('0.3.0',)`
+  after the selected archive's 200 and exit 94 on the corrupted `absent-dir`
+  layout. Logs: `/tmp/dry-run-pr688.out`,
+  `/tmp/verify-binstall-positive-pr688.out`, and
+  `/tmp/verify-binstall-negative-pr688.out`.
+- **PR description D-12 summary.** The live PR body applies
+  `#[non_exhaustive]` only to `ReleasePackagingError`, matching the
+  implementation, plan, and migration guide.
+
 ## Interfaces and dependencies
 
 At the end of `EP-M1`, the `whitaker_installer` crate exposes:
