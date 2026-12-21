@@ -512,7 +512,7 @@ coverage-build: ## Compile the instrumented tests `make coverage` builds, withou
 			WARM_RUNNER=true
 
 trybuild-contracts: ## Run the trybuild compile-contract tests, which `make coverage` skips
-	@# `make coverage` leaves seven of these out (see TRYBUILD_CONTRACT_FILTER), so
+	@# `make coverage` leaves eight of these out (see TRYBUILD_CONTRACT_FILTER), so
 	@# a developer runs them here, plain and uninstrumented, under the `ci`
 	@# profile that gives them their serial group and build-sized allowance.
 	@# Filter both passes: the separate `whitaker_lint_core` pass would

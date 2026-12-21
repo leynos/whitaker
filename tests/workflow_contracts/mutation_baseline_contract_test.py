@@ -24,8 +24,10 @@ Run via ``make test-workflow-contracts``.
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -179,4 +181,46 @@ def test_the_mutation_baseline_matches_the_caller_feature_selection() -> None:
             "mutation-baseline must select the same features as the mutation "
             f"caller's extra-args; caller {caller_features!r}, "
             f"recipe {recipe_features!r} in {command!r}"
+        )
+
+
+def test_mutation_baseline_build_compiles_both_packages_and_runs_nothing(
+    tmp_path: Path,
+) -> None:
+    """``make mutation-baseline-build`` links the baselines without running them.
+
+    The target runs against a stub Cargo, so the assertion reads what Make
+    actually invokes: one compile-only command for each package, under the
+    feature selection the mutation caller passes.
+    """
+    log = tmp_path / "cargo.log"
+    cargo = tmp_path / "cargo"
+    cargo.write_text(
+        '#!/bin/sh\nprintf "%s\\n" "$*" >> "$CARGO_ARGUMENTS_LOG"\n', encoding="utf-8"
+    )
+    cargo.chmod(0o755)
+    result = subprocess.run(
+        ["make", "mutation-baseline-build", f"CARGO={cargo}"],
+        cwd=REPOSITORY_ROOT,
+        capture_output=True,
+        check=False,
+        env=os.environ | {"CARGO_ARGUMENTS_LOG": str(log)},
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+
+    commands = [line.split() for line in log.read_text(encoding="utf-8").splitlines()]
+    packages = [command[command.index("-p") + 1] for command in commands]
+    assert packages == [_root_package_name(), LINT_CORE_PACKAGE], (
+        f"expected one build of each baseline package; got: {commands}"
+    )
+    caller = load_workflow("mutation-testing.yml")["jobs"]["mutation"]
+    with_block = caller.get("with") or {}
+    caller_features = feature_tokens(shlex.split(str(with_block.get("extra-args", ""))))
+    for command in commands:
+        assert command[0] == "test" and "--no-run" in command, (
+            f"the twin must compile the tests and run none; got: {command}"
+        )
+        assert feature_tokens(command) == caller_features, (
+            f"expected the caller's feature selection; got: {command}"
         )

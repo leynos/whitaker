@@ -760,7 +760,7 @@ are never silently skipped in the pipeline.
 
 `make coverage` uses the same selected crate set and warning policy as
 `make test`, but runs it through cargo-llvm-cov's Nextest integration and skips
-seven trybuild contract tests (see the lane table below). The Makefile invokes
+eight trybuild contract tests (see the lane table below). The Makefile invokes
 `cargo-llvm-cov` directly, passes the coverage filter to Nextest, and assigns
 the absolute `COVERAGE_TARGET_DIR` (by default,
 `$(CURDIR)/target/llvm-cov-target`) to both `CARGO_LLVM_COV_TARGET_DIR` and
@@ -1622,23 +1622,22 @@ minus the eleven CI-excluded crates. Both coverage lanes run identical flags,
 so the pull-request gate and the trunk baseline are comparable.
 
 It differs from `make test` in one respect: it passes nextest a filterset
-(`COVERAGE_NEXTEST_FILTER`) that skips seven of the eight trybuild
-compile-contract tests, which assert that fixtures compile and add no coverage
-(about 250 s of the instrumented test phase). The eighth,
-`fixture_expansion_lint_attribute_contract`, stays in because it expands the
-`whitaker_test_macros` proc macro inside rustc and is worth four lines of that
-crate's coverage. Naming a filterset replaces the profile's `default-filter`, so
-`COVERAGE_BASE_FILTER` repeats the default profile's. The skipped contracts
-run in the `windows-compat` lane, whose `make test NEXTEST_PROFILE=ci` includes
-all eight; they are compile-time API contracts, not platform-specific. No Linux
-lane runs them: `linux-full` builds no test binaries, so a step there would pay
-for a cold, uninstrumented workspace test build (a trial added 1,693 s and took
-`linux-full` from about 10 to 37 minutes). To run them yourself, use
-`make trybuild-contracts` (or plain `make test`). A workflow contract keeps
-`TRYBUILD_CONTRACT_FILTER` equal to the nextest override's filter and
-`COVERAGE_SKIPPED_TRYBUILD_FILTER` equal to that list less the retained test,
-and an execution test runs the Makefile against a stub Cargo to check the
-arguments each target passes.
+(`COVERAGE_NEXTEST_FILTER`) that skips eight of the nine trybuild
+compile-contract tests, which assert that fixtures compile and add no coverage.
+The skipped tests include `trybuild_cases_compile_without_diagnostics`, the
+paragraph lint's fixture suite, which builds its fixture through nested Cargo.
+The ninth, `fixture_expansion_lint_attribute_contract`, stays in because it
+expands the `whitaker_test_macros` proc macro inside rustc and is worth four
+lines of that crate's coverage. Naming a filterset replaces the profile's
+`default-filter`, so `COVERAGE_BASE_FILTER` repeats the default profile's. The
+skipped contracts run in the `windows-compat` lane, whose
+`make test NEXTEST_PROFILE=ci` includes all nine; they are compile-time API
+contracts, not platform-specific. No Linux lane runs them: `linux-full` builds
+no test binaries, so a step there would pay for a cold, uninstrumented
+workspace test build (a trial added 1,693 s and took `linux-full` from about 10
+to 37 minutes). To run them yourself, use `make trybuild-contracts` (or plain
+`make test`). Execution tests run the Makefile against a stub Cargo to check
+the arguments each target passes.
 
 `make test-doc` is the second half of that one executed set, not a second lane.
 `cargo llvm-cov nextest` executes no doctests and `--all-targets` excludes

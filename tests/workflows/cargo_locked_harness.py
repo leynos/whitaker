@@ -297,7 +297,6 @@ def _assert_make_test_invocations(
         "nextest run",
         "test",
         "nextest run",
-        "nextest run",
     ], (
         f"make test must prepare before running its test commands; "
         f"recorded: {recorded!r}"
@@ -351,21 +350,21 @@ def _assert_make_test_environments(
     ]
     # The snapshot install (`run`) precedes the fetch preparation, which
     # precedes the warm-up (three commands), the two test passes, the driver
-    # test and the two nested test targets. Only those eight run offline.
+    # test and the nested root-library target. Only those seven run offline.
     assert [record[0] for record in recorded_environments] == [
         *["<unset>"] * 6,
-        *["true"] * 8,
+        *["true"] * 7,
     ], "preparation stays online while every test Cargo command runs offline"
     assert [record[5] for record in recorded_environments] == [
         *["<unset>"] * 6,
         *["nightly-test"] * 6,
-        *["<unset>"] * 2,
+        *["<unset>"],
     ], "test processes need the active Rustup toolchain environment"
     # The warm-up and every test command share the keyed driver directory the
     # Makefile exports, so the driver is built once and then reused.
     assert [record[3] for record in recorded_environments] == [
         expected_driver_path
-    ] * 14, "every recipe must see the same Dylint driver directory"
+    ] * 13, "every recipe must see the same Dylint driver directory"
     for record in recorded_environments[6:]:
         assert record[1] == str(cargo), (
             "tests must inherit the selected Cargo executable"
