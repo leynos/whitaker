@@ -4119,9 +4119,9 @@ it renders each manifest's `pkg-url` and `bin-dir` by literal substitution and
 compares the result with the packager's names for both executables across every
 target. For each target it applies that target's `overrides` entry to both
 templates, falling back to the top-level value independently where an override
-omits a field. It reads the real manifests rather than the constants, so a
-manifest edit and a code edit that drift together still fail. The manifest
-oracle and dependency-prefix helpers live in the
+omits a field. It reads the real manifests and fails when the rendered names
+disagree with the packager. If both produce the same incorrect name, this
+comparison passes. The manifest oracle and dependency-prefix helpers live in the
 `tests/release_naming_support/` submodule so both files stay under the
 repository's line limit. The namespace check derives every dependency prefix
 from `dependency_binaries::parse_manifest` over the embedded

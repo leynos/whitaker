@@ -2456,6 +2456,37 @@ record the state in `Progress` and `Decision log`, and escalate.
 
 ## Artefacts and notes
 
+### Acceptance replay on 2026-12-21
+
+At `a0f031895`, both local test profiles, doctests, 1,271 workflow tests,
+formatting checks, lint, Markdown lint and Mermaid validation passed. Hosted
+CI, Proofs and Verify binstall also passed.
+
+A disposable archive of `335b0a8a4` with test overlays reproduced the following
+results.
+
+- All five installer naming snapshots matched the original packaging API
+  with updates disabled. Commit `3df17277e` introduced the snapshots alongside
+  the implementation. The separate pre-refactor commit required by EP-M1 is
+  absent.
+- Naming properties and installer scenarios failed to import release modules.
+  The unit tests could not resolve `ReleaseBinary` and `ReleaseVersion`. The
+  base accepted the invocation in `missing_package` and rejected all 11 new
+  command-line cases at `--package`, before version validation. Four retained
+  packaging cases passed.
+- The release workflow contract exposed 15 failures across packaging, version
+  alignment, publication, compatibility and binstall. Installer-only selection
+  passed. The root package lacked the locked manifest check but preserved
+  packaging order. Both verifier suites lacked `verify_binstall_artefacts`.
+- With exit-code-2 stubs, 13 publication tests failed. The asset suite needed
+  test constants and callable stubs to collect. Of 28 failures, 25 were stub
+  exits. The others covered host-only completeness, documented `uv`
+  prerequisites and the script interpreter.
+
+This replay establishes suite-level failures. Historical evidence that each
+test failed for its intended reason before implementation remains unavailable.
+The acceptance exception remains open.
+
 ### Review round 02 repairs (2026-12-18)
 
 Assessment-ID `3-5-3-20261218-02`, base
