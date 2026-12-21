@@ -352,7 +352,9 @@ def test_warm_up_finds_a_nextest_installed_only_in_the_user_local_directory(
     )
 
 
-def test_contracts_target_runs_the_contracts_under_the_ci_profile(tmp_path: Path) -> None:
+def test_contracts_target_runs_the_contracts_under_the_ci_profile(
+    tmp_path: Path,
+) -> None:
     """``make trybuild-contracts`` filters both passes to the contract tests.
 
     The target runs the workspace pass and then the feature-free
@@ -369,9 +371,7 @@ def test_contracts_target_runs_the_contracts_under_the_ci_profile(tmp_path: Path
         f"expected the workspace and core passes to share the filter; got: {filtered}"
     )
     for line in filtered:
-        assert f" -E {expected}" in line, (
-            f"expected the contract tests; got: {line}"
-        )
+        assert f" -E {expected}" in line, f"expected the contract tests; got: {line}"
         assert "--profile ci" in line, f"expected the ci profile; got: {line}"
     tolerated_emptiness = [a for a in filtered if "--no-tests=pass" in a]
     assert len(tolerated_emptiness) == 1, (
