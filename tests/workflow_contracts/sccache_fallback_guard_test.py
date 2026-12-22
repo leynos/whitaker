@@ -67,9 +67,7 @@ def test_the_scan_finds_the_steps_it_is_meant_to_hold() -> None:
         "ci.yml:windows-compat",
         "rolling-release.yml:build-lints",
         "rolling-release.yml:build-dependency-binaries",
-        "ci.yml:coverage-check",
         "ci.yml:linux-full",
-        "coverage-main.yml:coverage-warmup",
     } <= labels, sorted(labels)
 
 

@@ -16,9 +16,7 @@ and packaging work. Its former uninstrumented run inside
 
 The two remaining executions are not duplicates: `windows-compat` runs the
 suite on a different platform, and `coverage-upload` runs it on `main`
-pushes, never on the same event as `coverage-check`. `coverage-warmup` also
-runs on `main` pushes and warms the lane's builds without repeating the
-suite's verdict.
+pushes, never on the same event as `coverage-check`.
 
 The coverage lane also runs `make mutation-baseline`, which executes the
 root package's and `whitaker_lint_core`'s test binaries under their default
@@ -95,7 +93,6 @@ TEST_COMMANDS = (
 JUSTIFIED_TEST_LANES: dict[str, str] = {
     "coverage-check": "the single Linux pull-request execution",
     "coverage-upload": "the main-branch coverage writer, a different trigger",
-    "coverage-warmup": "warms the coverage lane's builds without its verdict",
     "windows-compat": "a different platform",
 }
 

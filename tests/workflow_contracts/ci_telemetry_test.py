@@ -21,7 +21,7 @@ import typing as typ
 
 import pytest
 
-from ubicloud_workflow_support import all_jobs
+from ubicloud_workflow_support import HOSTED_RUNNER_JOBS, all_jobs
 
 PIN = "81374b6f183e59f0570ad36217ded90d3240fda6"
 ACTIONS = "leynos/shared-actions/.github/actions"
@@ -98,7 +98,12 @@ def test_the_report_carries_the_sccache_status(job: Job) -> None:
     assert (report.get("with") or {}).get("sccache-status") == STATUS
 
 
-@pytest.mark.parametrize("job", _ci_jobs(), ids=_ids(_ci_jobs()))
+def _cached_ci_jobs() -> list[Job]:
+    """Return the `ci.yml` jobs that compile with a compiler cache."""
+    return [j for j in _ci_jobs() if j[1] not in HOSTED_RUNNER_JOBS]
+
+
+@pytest.mark.parametrize("job", _cached_ci_jobs(), ids=_ids(_cached_ci_jobs()))
 def test_the_report_follows_the_statistics_it_reads(job: Job) -> None:
     """Finish reads `sccache-stats.json`, so the recorder must run before it."""
     steps = _steps(job[2])

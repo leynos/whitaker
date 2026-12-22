@@ -35,10 +35,8 @@ UBICLOUD_LINUX_RUNNER: str = "ubicloud-standard-2-ubuntu-2404"
 
 UBICLOUD_LINUX_JOBS: dict[str, dict[str, str]] = {
     "ci.yml": {
-        "coverage-check": UBICLOUD_LINUX_RUNNER,
         "linux-full": UBICLOUD_LINUX_RUNNER,
     },
-    "coverage-main.yml": {"coverage-warmup": UBICLOUD_LINUX_RUNNER},
 }
 
 GITHUB_HOSTED_RUNNERS = {

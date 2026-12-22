@@ -123,7 +123,7 @@ def _gha_lanes() -> list[str]:
 
 def test_there_are_gha_lanes_to_hold() -> None:
     """The presence half: a rule over no lanes passes by deleting them."""
-    assert {"coverage-check", "linux-full", "coverage-warmup"} <= set(_gha_lanes())
+    assert "linux-full" in _gha_lanes()
 
 
 @pytest.mark.parametrize("job_name", _gha_lanes())

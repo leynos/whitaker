@@ -9,9 +9,8 @@ proxy, a fresh branch's `linux-full` read 0 of 1,077 compilations and took
 29 minutes against 11 to 14 warm (run 35825720438), because `ci.yml` ran only
 on `pull_request` and `workflow_dispatch`.
 
-A job on a GitHub-hosted runner writes GitHub's store, which the Ubicloud
-lanes never read, so `coverage-upload` is no trunk writer: `coverage-warmup`
-is the coverage lane's.
+A job on a GitHub-hosted runner carries no compiler cache, so neither
+`coverage-check` nor `coverage-upload` has a trunk writer or is one.
 
 The rule this module reads is therefore "every pull-request lane on the
 Actions backend has exactly one trunk writer": a job that runs on a push to
@@ -47,7 +46,6 @@ from pull_request_reach import declares_trigger
 #: `ci.yml` runs it on that push, so its shapes are the lane's by construction
 #: rather than by a copy that could drift.
 TRUNK_WRITERS: typ.Final[dict[str, str]] = {
-    "coverage-check": "coverage-warmup",
     "linux-full": "linux-full",
 }
 

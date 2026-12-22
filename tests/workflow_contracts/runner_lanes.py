@@ -95,9 +95,7 @@ class RunnerLane(typ.NamedTuple):
 #: and a contract holds the lists to each other so neither can be extended
 #: alone.
 UBICLOUD_LANES: Final[tuple[RunnerLane, ...]] = (
-    RunnerLane("ci.yml", "coverage-check"),
     RunnerLane("ci.yml", "linux-full"),
-    RunnerLane("coverage-main.yml", "coverage-warmup"),
     RunnerLane("rolling-release.yml", "build-lints", "x86_64-unknown-linux-gnu"),
     RunnerLane("rolling-release.yml", "build-lints", "aarch64-unknown-linux-gnu"),
     RunnerLane(
