@@ -58,6 +58,7 @@ pub(crate) const EXPECTED_TEST_TARGETS: &[&str] = &[
     "behaviour_installer_release",
     "behaviour_packaging_cli",
     "behaviour_prebuilt",
+    "behaviour_release_packaging_cli",
     "behaviour_staging",
     "behaviour_workflows",
     "bootstrap_properties",

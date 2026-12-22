@@ -18,7 +18,7 @@ use crate::{
         DependencyBinaryInstaller,
     },
     dirs::BaseDirs,
-    installer_packaging::TargetTriple,
+    release_packaging::TargetTriple,
 };
 
 /// Repository installer test double that always reports a missing archive.

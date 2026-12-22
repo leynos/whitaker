@@ -18,13 +18,15 @@
 //! - [`error`] - Semantic error types with recovery hints
 //! - [`git`] - Repository cloning and updating
 //! - [`install_metrics`] - Local installer metrics persistence and summaries
-//! - [`installer_packaging`] - Installer binary archive packaging for release distribution
 //! - [`list`] - List command implementation
 //! - [`list_output`] - Output formatting for lint listing
 //! - [`output`] - Shell snippet generation for environment configuration
 //! - [`pipeline`] - Build and staging pipeline orchestration
 //! - [`prebuilt`] - Prebuilt artefact download and verification orchestrator
 //! - [`prebuilt_path`] - Canonical prebuilt extraction path derivation
+//! - [`release_binary`] - The executables the release workflow packages
+//! - [`release_packaging`] - Release-binary archive packaging for distribution
+//! - [`release_version`] - Validated, path-safe release versions
 //! - [`resolution`] - Crate resolution and validation
 //! - [`scanner`] - Lint scanner for discovering installed libraries
 //! - [`stager`] - File staging with platform-specific naming conventions
@@ -53,7 +55,6 @@ pub mod install_flow;
 pub mod install_metrics;
 /// Persists successful installation staging paths for root CLI forwarding.
 pub mod installation_record;
-pub mod installer_packaging;
 pub mod list;
 pub mod list_output;
 /// Coordinates installer commands without parsing arguments or exiting.
@@ -62,6 +63,9 @@ pub mod output;
 pub mod pipeline;
 pub mod prebuilt;
 pub mod prebuilt_path;
+pub mod release_binary;
+pub mod release_packaging;
+pub mod release_version;
 pub mod resolution;
 pub mod scanner;
 mod staged_suite;

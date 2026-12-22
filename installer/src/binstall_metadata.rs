@@ -5,6 +5,12 @@
 //! (§ Installer release artefacts). The constants serve as a single source
 //! of truth for both unit tests and BDD scenarios.
 
+use crate::{
+    artefact::target::TargetTriple,
+    release_binary::ReleaseBinary,
+    release_version::ReleaseVersion,
+};
+
 /// The GitHub repository URL prefix used in the `pkg-url` template.
 pub const REPO_URL: &str = "https://github.com/leynos/whitaker";
 
@@ -47,6 +53,47 @@ pub struct BinstallRelease<'a> {
     pub target: &'a str,
 }
 
+/// Build the binstall release record for one release executable.
+///
+/// This adapter owns the translation from the release identity and validated
+/// inputs into the template fields, keeping `ReleaseBinary` free of metadata
+/// concerns.
+///
+/// # Examples
+///
+/// ```
+/// use whitaker_installer::{
+///     artefact::target::TargetTriple,
+///     binstall_metadata::release_for,
+///     release_binary::ReleaseBinary,
+///     release_version::ReleaseVersion,
+/// };
+///
+/// let version = ReleaseVersion::try_from("0.4.0").expect("valid version");
+/// let target = TargetTriple::try_from("x86_64-unknown-linux-gnu").expect("valid target");
+/// let release = release_for(ReleaseBinary::Whitaker, &version, &target);
+/// assert_eq!(
+///     release.package_name, "whitaker",
+///     "package name comes from the binary"
+/// );
+/// assert_eq!(
+///     release.version, "0.4.0",
+///     "version is borrowed from the validated input"
+/// );
+/// ```
+#[must_use]
+pub fn release_for<'a>(
+    binary: ReleaseBinary,
+    version: &'a ReleaseVersion,
+    target: &'a TargetTriple,
+) -> BinstallRelease<'a> {
+    BinstallRelease {
+        package_name: binary.package_name(),
+        version: version.as_str(),
+        target: target.as_str(),
+    }
+}
+
 /// Expand the `pkg-url` template for a given version and target.
 ///
 /// Replaces `{name}`, `{version}`, and `{target}` with the supplied values.
@@ -63,8 +110,11 @@ pub struct BinstallRelease<'a> {
 /// ```
 #[must_use]
 pub fn expand_pkg_url(version: &str, target: &str) -> String {
+    // Delegating through the installer's identity keeps the two-argument forms
+    // and the enum from drifting apart: a rename of the installer's package
+    // name updates both in one place.
     expand_pkg_url_for(BinstallRelease {
-        package_name: "whitaker-installer",
+        package_name: ReleaseBinary::WhitakerInstaller.package_name(),
         version,
         target,
     })
@@ -112,8 +162,9 @@ pub fn expand_pkg_url_for(release: BinstallRelease<'_>) -> String {
 /// ```
 #[must_use]
 pub fn expand_bin_dir(version: &str, target: &str) -> String {
+    // Mirrors `expand_pkg_url`: the two-argument form names the installer.
     expand_bin_dir_for(BinstallRelease {
-        package_name: "whitaker-installer",
+        package_name: ReleaseBinary::WhitakerInstaller.package_name(),
         version,
         target,
     })

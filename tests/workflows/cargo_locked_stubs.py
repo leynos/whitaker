@@ -18,18 +18,14 @@ def _write_stub(directory: Path, name: str, body: str) -> Path:
     return path
 
 
-def _write_cargo_stub(directory: Path) -> Path:
-    """Write a Cargo stand-in that records arguments and selected environment."""
-    return _write_stub(
-        directory,
-        "cargo",
-        """echo "$@" >> "$CARGO_LOCKED_LOG"
+_CARGO_STUB_PREAMBLE = """echo "$@" >> "$CARGO_LOCKED_LOG"
 printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
     "${CARGO_NET_OFFLINE-<unset>}" "${CARGO-<unset>}" \
     "${CARGO_REAL-<unset>}" "${DYLINT_DRIVER_PATH-<unset>}" \
     "$*" "${RUSTUP_TOOLCHAIN-<unset>}" >> "$CARGO_LOCKED_ENV_LOG"
-case "$1" in
-metadata)
+"""
+
+_CARGO_STUB_METADATA = """metadata)
     # The two preparation queries must be distinguishable, so a test can tell
     # which output reached which destination.
     case " $* " in
@@ -38,26 +34,77 @@ metadata)
 '"version":"0.2.5"}],"resolve":{"nodes":[]}}' ;;
     esac
     ;;
-build)
-    target=""
+"""
+
+_CARGO_STUB_BUILD = """build)
+    build_target=""
+    build_package=""
+    previous=""
     for argument in "$@"; do
-        if [ "$previous" = "--target" ]; then target="$argument"; fi
+        if [ "$previous" = "--target" ]; then build_target="$argument"; fi
+        if [ "$previous" = "-p" ] || [ "$previous" = "--package" ]; then
+            build_package="$argument"
+        fi
         previous="$argument"
     done
-    mkdir -p "target/$target/release"
-    : > "target/$target/release/whitaker-installer"
-    cat > "target/$target/release/whitaker-package-installer" <<'EOF'
+    mkdir -p "target/$build_target/release"
+    : > "target/$build_target/release/whitaker-installer"
+    cat > "target/$build_target/release/whitaker-package-installer" <<'EOF'
 #!/bin/sh
+package=''
+target=''
+crate_version=''
+output_dir=''
+previous=''
 for argument in "$@"; do
-    if [ "$previous" = "--output-dir" ]; then output_dir="$argument"; fi
+    case "$previous" in
+        --package) package="$argument" ;;
+        --target) target="$argument" ;;
+        --crate-version) crate_version="$argument" ;;
+        --output-dir) output_dir="$argument" ;;
+    esac
     previous="$argument"
 done
-touch "$output_dir/whitaker-installer.tgz"
+case "$target" in
+    *windows*) extension=zip; suffix=.exe ;;
+    *) extension=tgz; suffix= ;;
+esac
+archive_name="$package-$target-v$crate_version.$extension"
+member="$package-$target-v$crate_version/$package$suffix"
+mkdir -p "$output_dir"
+workdir=$(mktemp -d)
+mkdir -p "$workdir/$package-$target-v$crate_version"
+printf 'fake %s release binary\n' "$package" > "$workdir/$member"
+if [ "$extension" = zip ]; then
+    (cd "$workdir" && python3 -m zipfile -c "$output_dir/$archive_name" "$member")
+else
+    tar -czf "$output_dir/$archive_name" -C "$workdir" "$member"
+fi
+rm -rf "$workdir"
 EOF
-    chmod 755 "target/$target/release/whitaker-package-installer"
+    chmod 755 "target/$build_target/release/whitaker-package-installer"
+    if [ "$build_package" = whitaker ]; then
+        cat > "target/$build_target/release/whitaker" <<'EOF'
+#!/bin/sh
+echo "whitaker 0.2.5"
+EOF
+        chmod 755 "target/$build_target/release/whitaker"
+    fi
     ;;
-esac""",
-    )
+"""
+
+_CARGO_STUB_BODY = (
+    _CARGO_STUB_PREAMBLE
+    + 'case "$1" in\n'
+    + _CARGO_STUB_METADATA
+    + _CARGO_STUB_BUILD
+    + "esac"
+)
+
+
+def _write_cargo_stub(directory: Path) -> Path:
+    """Write a Cargo stand-in that records arguments and selected environment."""
+    return _write_stub(directory, "cargo", _CARGO_STUB_BODY)
 
 
 def _write_tool_stubs(stub_dir: Path) -> None:

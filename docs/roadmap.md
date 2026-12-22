@@ -259,10 +259,15 @@ published-GPUI workspace invocation.
   `whitaker check`, and
   [ADR 0017](adrs/adr-0017-whitaker-check-exit-status-contract.md). Requires
   3.5.1.
-- [ ] 3.5.3. Publish `whitaker` release artefacts with `cargo-binstall`
-  metadata that mirror the existing installer packaging flow. See
-  [Whitaker CLI design](whitaker-cli-design.md) §Public CLI surface and
-  §Compatibility and migration. Requires 3.5.1, 4.2.1, and 4.3.1.
+- [x] 3.5.3. Publish `whitaker` release artefacts with `cargo-binstall`
+  metadata that mirror the existing installer packaging flow. Releases from
+  0.4.0 carry `whitaker` archives for every target, verified before and after
+  publication; `INV-PUBLISHED` (binstall installing the released archive on
+  Linux, macOS, and Windows) is post-release evidence, proved by the 0.4.0 tag.
+  See [Whitaker CLI design](whitaker-cli-design.md) §Public CLI surface and
+  §Compatibility and migration, and the
+  [ExecPlan](execplans/3-5-3-publish-whitaker-release-artefacts.md). Requires
+  3.5.1, 4.2.1, and 4.3.1.
 - [ ] 3.5.4. Extend `whitaker check` with its configuration surface: the
   configuration flags (`--config`, `install.lazy`), the rule-selection flags,
   and the install-behaviour flags (`--offline`, `--build-from-source`). See

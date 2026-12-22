@@ -171,3 +171,28 @@ fn pkg_url_contains_repo_url() {
         "expected URL to start with {REPO_URL}, got {url}"
     );
 }
+
+/// Check `release_for` carries the binary identity and borrowed inputs.
+#[test]
+fn release_for_carries_the_identity_and_inputs() {
+    let version = crate::release_version::ReleaseVersion::try_from("0.4.0").expect("valid version");
+    let target = crate::artefact::target::TargetTriple::try_from("x86_64-unknown-linux-gnu")
+        .expect("valid target");
+    let release = release_for(
+        crate::release_binary::ReleaseBinary::Whitaker,
+        &version,
+        &target,
+    );
+    assert_eq!(
+        release.package_name, "whitaker",
+        "package name comes from the binary"
+    );
+    assert_eq!(
+        release.version, "0.4.0",
+        "version is borrowed from ReleaseVersion"
+    );
+    assert_eq!(
+        release.target, "x86_64-unknown-linux-gnu",
+        "target is borrowed from TargetTriple"
+    );
+}
