@@ -7,8 +7,10 @@ installer library; the installer in turn uses the shared support crate.
 
 ## Preconditions
 
-- A [crates.io](https://crates.io) token is available, and `cargo login` has
-  been run.
+- Each of the three crates lists this repository as a
+  [trusted publisher](https://crates.io/docs/trusted-publishing) on crates.io,
+  as [Publish](#publish) describes. Publishing by hand instead needs a
+  crates.io token and `cargo login`.
 - The working tree is clean, and the release version is agreed.
 - The release notes and changelog (if maintained) are up-to-date.
 
@@ -36,14 +38,6 @@ the registry version of `whitaker-common`, and the release must publish
 the new registry version exists; it does not claim that the registry copy has
 already been published. See
 [#405](https://github.com/leynos/whitaker/issues/405).
-
-## Breaking changes pending the next release
-
-`whitaker-common::i18n::I18nError` gains a `Format { key, locale, errors }`
-variant. Adding an enum variant is a breaking change for downstream exhaustive
-matches, so the next `whitaker-common` release must be at least a minor version
-bump, and its notes must tell consumers to handle the new variant alongside
-`MissingMessage`.
 
 ## Pre-publish validation
 
@@ -184,7 +178,31 @@ binary; the 0.3.0 crate on crates.io has no such archive and builds from source.
 
 ## Publish
 
-When ready, publish from the repository root:
+Push an annotated `v<version>` tag on a commit that is on `main`. Once the
+GitHub release has its assets, the `publish-crates-io` job in `release.yml`
+publishes the three crates by trusted publishing: it exchanges GitHub's
+identity for a token that lasts 30 minutes, so the repository stores no
+registry secret.
+
+crates.io accepts that exchange only from the publisher registered for each
+crate. In the settings of `whitaker-common`, `whitaker-installer` and
+`whitaker`, register:
+
+| Field             | Value         |
+| ----------------- | ------------- |
+| Repository owner  | `leynos`      |
+| Repository name   | `whitaker`    |
+| Workflow filename | `release.yml` |
+| Environment       | `crates-io`   |
+
+_Table: The trusted publisher to register for each crate._
+
+The repository's `crates-io` environment admits only `v*` tags and waits for a
+maintainer's approval before the job starts. To repeat a failed publication,
+re-run the failed jobs of the tag's own run. A run dispatched from a branch
+cannot enter the environment; dispatch it with `--ref v<version>` instead.
+
+If trusted publishing is unavailable, publish from the tagged commit by hand:
 
 ```sh
 cargo publish -p whitaker-common
@@ -192,14 +210,13 @@ cargo publish -p whitaker-installer
 cargo publish -p whitaker
 ```
 
-The tagged `release.yml` does this for a release through
-`scripts/publish_crates.py` (D-4). The script asks crates.io which of the three
-versions already exist, skips those, then publishes the remainder in one
-`cargo publish -p … -p …`. Multi-package publication packages and verifies
-every named crate against a local staging registry before uploading any, so a
-verification failure uploads nothing; re-running the job completes a partial
-publication from an earlier upload failure instead of failing on the crates
-already present.
+The job publishes through `scripts/publish_crates.py` (D-4). The script asks
+crates.io which of the three versions already exist, skips those, then
+publishes the remainder in one `cargo publish -p … -p …`. Multi-package
+publication packages and verifies every named crate against a local staging
+registry before uploading any, so a verification failure uploads nothing;
+re-running the job completes a partial publication from an earlier upload
+failure instead of failing on the crates already present.
 
 ## Rolling release publication
 
@@ -339,7 +356,6 @@ reject such versions.
   whitaker@<version>`
   installs the prebuilt binary on Linux, macOS, and Windows, and
   `whitaker --version` prints `whitaker <version>`.
-- Tag the release if Git tags are maintained for published versions.
 - Announce the release through the agreed channels (team chat, mailing list,
   or social updates).
 - Verify documentation links for the installer still resolve (for example, the
