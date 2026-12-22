@@ -125,9 +125,6 @@ COMPILE_CONTRACTS: typ.Final[tuple[CompileContract, ...]] = (
 NESTED_TRYBUILD_TEST_FILTER: typ.Final[str] = (
     "test(trybuild_fixtures_compile_without_diagnostics)"
 )
-TRYBUILD_CONTRACT_FILTER: typ.Final[str] = (
-    f"{COMPILE_CONTRACT_FILTER} | {NESTED_TRYBUILD_TEST_FILTER}"
-)
 NESTED_TRYBUILD_FILTER: typ.Final[str] = (
     f"package(rstest_helper_should_be_fixture) & {NESTED_TRYBUILD_TEST_FILTER}"
 )

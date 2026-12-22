@@ -267,7 +267,7 @@ Whitaker Dylint suite over every workspace member (install via
     `-Clink-arg=-fuse-ld=mold`). The feature-free `whitaker_lint_core` pass and
     the `dylint_testing` driver tests also run with the development build
     flags; the driver tests add the `prefer-dynamic` pair. The
-    `test-root-lib` and `test-nextest-filter` guards set only `-D warnings`.
+    `test-root-lib` guard sets only `-D warnings`.
     The default nextest profile excludes installer integration-test binaries
     whose binary names carry the `slow_` prefix within the installer package
     (`package(whitaker-installer) & binary(/^slow_/)` in
@@ -285,9 +285,7 @@ Whitaker Dylint suite over every workspace member (install via
     same change. The guard treats a direct `installer/tests/*.rs` file and an
     `installer/tests/<dir>/main.rs` directory as targets, skips dotfiles, and
     rejects an explicit `[[test]]` entry or `[package] autotests = false`; fix
-    a failure where `tests/nextest_slow_filter.rs` names it. `make test` also
-    runs `make test-nextest-slow-scope`, which uses `cargo nextest list` to
-    assert the real `default` and `ci` selections. Use
+    a failure where `tests/nextest_slow_filter.rs` names it. Use
     `make test NEXTEST_PROFILE=ci` to run the slow tests. `make test` does not
     run doctests.
   - `make test-doc` runs `cargo test --doc --workspace --all-features` over

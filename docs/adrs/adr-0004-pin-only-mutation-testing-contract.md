@@ -219,3 +219,29 @@ features; the pull request does not claim a full `--test-workspace` baseline.
   the caller's exclusions, so that run is a failure rather than a distinct
   skip; making detection exclusion-aware is an upstream change in
   `leynos/shared-actions`, not here.
+
+### Amendment (2026-12-21): compile-only baseline on pull requests
+
+#### Compile-only context
+
+The `coverage-check` lane ran `make mutation-baseline`, which executed tests
+that other lanes already run, including a nested trybuild build of about ten
+minutes when cold. The guard exists to catch a baseline that stops linking, and
+compiling the test binaries is enough to show that.
+
+#### Compile-only decision
+
+`coverage-check` runs `make mutation-baseline-build`, which compiles the same
+test binaries with `--no-run` and executes no test. This replaces the
+2026-11-11 amendment's instruction to run the tests in that lane. The contract
+tests for the workflow step's command, placement and absence of skip or
+environment overrides are removed, because they pinned workflow text. The
+recipe's packages and the caller's feature selection remain checked, and an
+execution test checks that the compile-only target differs from the baseline
+only by `--no-run`.
+
+#### Compile-only consequences
+
+A baseline test that compiles but fails is no longer reported by the
+pull-request baseline step. The scheduled mutation run still executes the
+baseline before it tests a mutant.
