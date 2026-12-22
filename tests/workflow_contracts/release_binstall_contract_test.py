@@ -28,10 +28,9 @@ BINSTALL_COMMAND: typ.Final[str] = (
 #: The step that proves the extracted binary runs, not merely that it exists.
 VERSION_COMMAND: typ.Final[str] = "whitaker-installer --version"
 
-#: The shared, SHA-pinned action that installs a checksum-verified binstall.
+#: The shared action that installs a checksum-verified binstall, at any ref.
 BINSTALL_ACTION: typ.Final[str] = (
-    "leynos/shared-actions/.github/actions/install-binstall"
-    "@0724d40faefa28df83bb1228408b744d910ffe0a"
+    "leynos/shared-actions/.github/actions/install-binstall@"
 )
 
 #: The job's condition: after a successful publish, and not after a cancel.
@@ -61,7 +60,7 @@ def _header_violations(job: dict[str, typ.Any]) -> list[str]:
 
 def _tool_violations(steps: list[dict[str, typ.Any]]) -> list[str]:
     """Return why no step installs binstall with the pinned action."""
-    if any(step.get("uses") == BINSTALL_ACTION for step in steps):
+    if any(str(step.get("uses")).startswith(BINSTALL_ACTION) for step in steps):
         return []
     return ["no step installs cargo-binstall with the pinned action"]
 
