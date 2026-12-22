@@ -245,3 +245,7 @@ only by `--no-run`.
 A baseline test that compiles but fails is no longer reported by the
 pull-request baseline step. The scheduled mutation run still executes the
 baseline before it tests a mutant.
+
+`coverage-check` then moved to a GitHub-hosted runner, where it compiles
+without a compiler cache, and the trunk writer `coverage-warmup` was removed.
+The paragraph above on the trunk writer no longer applies.
