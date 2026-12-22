@@ -210,3 +210,11 @@ The router also records one exception to the forwarding rule: a first
 significant `check` token dispatches the built-in command instead of
 forwarding. Every other legacy invocation, including `whitaker --all -- ...`,
 forwards unchanged, so `CLI-REQ-FWD` still holds.
+
+2026-12-16, roadmap 3.5.3. GitHub release archives for the root executable now
+exist, closing the limitation this record's §Decision outcome and §Known risks
+recorded. From release 0.4.0 the release publishes, for each supported target, a
+`whitaker` archive beside the installer's, and `cargo binstall whitaker`
+installs it rather than compiling the crate. The version 0.3.0 is not
+backfilled; its archive is a post-release gap that the binstall version floor
+names. This note records the implementation; the decision above is unchanged.

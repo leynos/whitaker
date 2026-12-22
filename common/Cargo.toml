@@ -1,6 +1,6 @@
 [package]
 name = "whitaker-common"
-version = "0.3.0"
+version.workspace = true
 edition = "2024"
 description = "Internal common utilities for Whitaker lints"
 license.workspace = true

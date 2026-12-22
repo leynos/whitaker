@@ -63,11 +63,11 @@ current package with the Whitaker suite. Later runs reuse that installation.
 which is what a locked-down CI step wants.
 
 The standalone installer described below remains the explicit, scriptable
-route. Until root `whitaker` prebuilt artefacts are published (roadmap item
-3.5.3), the source route is `cargo install --path .` from a checkout;
-[Root CLI](#root-cli) describes it. Use the prebuilt artefacts once they exist,
-or the standalone installer, which provisions the lint suite without the root
-binary.
+route. From release 0.4.0, `cargo binstall whitaker` installs the prebuilt root
+binary from its GitHub archive; from a checkout, the source route is
+`cargo install --path .`. [Root CLI](#root-cli) describes both. Release 0.3.0
+publishes no `whitaker` archive, so its binstall route builds from source. The
+standalone installer provisions the lint suite without the root binary.
 
 ### Prerequisites
 
@@ -267,7 +267,11 @@ and call `whitaker-installer run`, which:
   driver unusable, ends with
   `whitaker: built the Dylint driver on first use; later runs reuse it`, which
   explains a slow run. A warm run whose driver Dylint rebuilt also re-verifies
-  the snapshot before it succeeds;
+  the snapshot before it succeeds. The installation records the driver's length
+  and SHA-256, not which file it is, so a bootstrap directory restored from a
+  CI cache or copied elsewhere keeps its verified driver, and a run builds
+  nothing as long as Dylint finds that driver usable. The first run after an
+  upgrade from a release that recorded the file instead is cold once;
 - exits with `cargo dylint`'s own status, so lint failures still fail CI.
 
 Paths are worked out from the current data directory each time, so moving the
@@ -348,7 +352,10 @@ parallel; later runs reuse it.
 The root `whitaker` command provides `check`, `install` and transitional `ls`
 commands, including `whitaker ls --json`; other arguments, such as `--all`, are
 forwarded to `cargo dylint`. From a checkout, install it with
-`cargo install --path .`. Crates.io packages and binstall archives are pending.
+`cargo install --path .`. From crates.io, install the prebuilt binary with
+`cargo binstall whitaker`; from release 0.4.0 every release publishes a
+`whitaker` archive for each supported target, so binstall downloads it rather
+than compiling. Release 0.3.0 carries no such archive and builds from source.
 When both `whitaker` binaries are on `PATH`, the first wins; `install` writes
 no compatibility scripts, so use `whitaker ls` rather than `whitaker-ls`.
 Consumers upgrading from 0.2.x should read

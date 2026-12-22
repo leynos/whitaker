@@ -1,36 +1,62 @@
 name: Verify binstall
 
-# Proves that `cargo binstall` installs the released installer from its own
-# archive on Linux, macOS, and Windows, then runs the installed bootstrap
+# Proves that `cargo binstall` installs the released executables from their own
+# archives on Linux, macOS, and Windows, then runs the installed bootstrap
 # against published assets only. It never builds, tags, or publishes anything:
 # permissions are read-only.
 #
+# Jobs:
+#
+# - `verify-binstall` installs `whitaker-installer` and runs its bootstrap. It
+#   is the shape this workflow has always had.
+# - `verify-binstall-cli` installs `whitaker` and compares `whitaker --version`.
+#   It reads the first-CLI-archive version floor from `release_assets.py` and
+#   skips below it, so the known historical gap (v0.3.0) is not a failure.
+# - `verify-binstall-manifest` installs through this checkout's metadata on a
+#   pull request, so a metadata change is proved before a release carries it.
+# - `verify-binstall-local` runs the real `cargo binstall` against archives the
+#   real packager produced, served over local HTTPS, before any release exists.
+#
 # Three ways in:
 #
-# - `release.yml` calls it after a successful publish (`workflow_call`).
+# - `release.yml` calls it after a successful publish (`workflow_call`), twice:
+#   once with the default (installer) shape and once with `verify: cli`.
 # - `workflow_dispatch` with a tag re-checks an already published release.
-# - A pull request that touches the metadata or this file runs the
-#   `verify-binstall-manifest` job, which installs through this checkout's
-#   `[package.metadata.binstall]` against the assets of the version that
-#   manifest names, so a metadata change is proved before a release carries it.
+# - A pull request that touches the metadata, the packager, or this file runs
+#   the manifest and local jobs.
 
 on:
   workflow_call:
     inputs:
       tag:
-        description: "Published release tag to verify (e.g. v0.3.0)"
+        description: "Published release tag to verify (e.g. v0.4.0)"
         required: true
+        type: string
+      verify:
+        description: >-
+          Which executable the post-publication job installs: "installer"
+          (default) or "cli".
+        required: false
+        default: installer
         type: string
   workflow_dispatch:
     inputs:
       tag:
-        description: "Published release tag to verify (e.g. v0.3.0)"
+        description: "Published release tag to verify (e.g. v0.4.0)"
         required: true
+        type: string
+      verify:
+        description: >-
+          Which executable the post-publication job installs: "installer"
+          (default) or "cli".
+        required: false
+        default: installer
         type: string
       scripts-ref:
         description: >-
-          Ref to take the verification scripts from instead of the tag, to
-          try a script change against a published release without releasing.
+          Ref to take the verification scripts from instead of the commit that
+          defines this workflow, to try a script change against a published
+          release without releasing.
         required: false
         default: ""
         type: string
@@ -47,6 +73,15 @@ on:
       - installer/Cargo.toml
       - Cargo.toml
       - installer/src/binstall_metadata.rs
+      - installer/src/release_*.rs
+      - installer/src/bin/package_installer_bin.rs
+      - scripts/verify_binstall_artefacts.py
+      - scripts/verify_binstall_local.py
+      - scripts/verify_binstall_runner.py
+      - scripts/verify_binstall_server.py
+      - scripts/release_asset_layout.py
+      - scripts/release_asset_versions.py
+      - scripts/release_assets.py
 
 permissions:
   contents: read
@@ -63,7 +98,9 @@ env:
 
 jobs:
   verify-binstall:
-    if: ${{ github.event_name != 'pull_request' }}
+    # The installer's post-publication proof. A call that asked for the CLI
+    # shape skips this job, so one reusable workflow serves both callers.
+    if: ${{ github.event_name != 'pull_request' && inputs.verify != 'cli' }}
     strategy:
       fail-fast: false
       matrix:
@@ -130,7 +167,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           persist-credentials: false
-          ref: ${{ inputs.scripts-ref || env.RELEASE_TAG }}
+          ref: ${{ inputs.scripts-ref || github.sha }}
           path: whitaker-checkout
 
       - name: Verify the installed bootstrap without public Clippy
@@ -154,6 +191,58 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  verify-binstall-cli:
+    # Installs the root CLI from its GitHub archive after a release, so the
+    # workflow that packages and uploads it is proved end to end. The floor
+    # keeps the known v0.3.0 gap a skip, not a failure, while any later release
+    # missing the archive fails here.
+    if: ${{ github.event_name != 'pull_request' && inputs.verify == 'cli' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install cargo-binstall
+        uses: leynos/shared-actions/.github/actions/install-binstall@0724d40faefa28df83bb1228408b744d910ffe0a
+
+      - name: Checkout the release scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.scripts-ref || github.sha }}
+
+      - name: Set up uv for the release scripts
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+
+      - name: Ask whether this version carries a CLI archive
+        id: floor
+        run: |
+          set -euo pipefail
+          v="${RELEASE_TAG#v}"
+          expected=$(scripts/release_assets.py cli-archives-expected "$v" | cut -d= -f2)
+          echo "expected=${expected}" >> "$GITHUB_OUTPUT"
+          if [[ "${expected}" != "true" ]]; then
+            echo "::notice::${v} predates the first CLI-archive version; nothing to install."
+          fi
+
+      - name: Install the released CLI from its archive
+        if: steps.floor.outputs.expected == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: >-
+          cargo binstall --no-confirm --disable-strategies compile,quick-install
+          "whitaker@${RELEASE_TAG#v}"
+
+      - name: Run the installed CLI
+        if: steps.floor.outputs.expected == 'true'
+        run: |
+          set -euo pipefail
+          [[ "$(whitaker --version)" == "whitaker ${RELEASE_TAG#v}" ]]
+
   verify-binstall-manifest:
     # Installs through this checkout's metadata instead of crates.io's, so the
     # metadata a pull request changes is the metadata under test. The version
@@ -163,6 +252,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+        package: ["whitaker-installer", "whitaker"]
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
@@ -173,16 +263,35 @@ jobs:
       - name: Install cargo-binstall
         uses: leynos/shared-actions/.github/actions/install-binstall@0724d40faefa28df83bb1228408b744d910ffe0a
 
-      # A version-bump pull request names a release that does not exist yet;
-      # there is nothing to install, so say so and skip rather than fail.
-      - name: Find the release this manifest names
+      - name: Set up uv for the release scripts
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+
+      # The root package inherits its version from [workspace.package] (D-3a),
+      # so `release_assets.py manifest-version` reads it with tomllib after
+      # asserting the inheritance. A literal `sed` would read the wrong table.
+      - name: Read the version this manifest names
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
+          PACKAGE: ${{ matrix.package }}
         run: |
           set -euo pipefail
-          version="$(sed -n 's/^version *= *"\(.*\)"/\1/p' installer/Cargo.toml | head -n 1)"
+          case "${PACKAGE}" in
+            whitaker-installer) manifest="installer/Cargo.toml" ;;
+            whitaker) manifest="Cargo.toml" ;;
+            *) echo "::error::Unknown package ${PACKAGE}"; exit 1 ;;
+          esac
+          version=$(scripts/release_assets.py manifest-version "${manifest}" | cut -d= -f2)
           echo "version=${version}" >> "$GITHUB_OUTPUT"
+          # The root CLI carries no archive before the first CLI-archive version.
+          if [[ "${PACKAGE}" == "whitaker" ]]; then
+            expected=$(scripts/release_assets.py cli-archives-expected "${version}" | cut -d= -f2)
+            if [[ "${expected}" != "true" ]]; then
+              echo "::notice::${version} predates the first CLI-archive version; nothing to install."
+              echo "published=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
           # Only a confirmed 404 means "not published"; any other lookup
           # failure fails the job (scripts/check-release-published.sh).
           state="$(bash scripts/check-release-published.sh "${version}")"
@@ -196,10 +305,128 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.release.outputs.version }}
-        run: >-
-          cargo binstall --no-confirm --disable-strategies compile,quick-install
-          --manifest-path installer/Cargo.toml "whitaker-installer@${VERSION}"
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          case "${PACKAGE}" in
+            whitaker-installer) manifest="installer/Cargo.toml" ;;
+            whitaker) manifest="Cargo.toml" ;;
+          esac
+          cargo binstall --no-confirm --disable-strategies compile,quick-install \
+            --manifest-path "${manifest}" "${PACKAGE}@${VERSION}"
 
-      - name: Run the installed installer
+      - name: Run the installed binary
         if: steps.release.outputs.published == 'true'
-        run: whitaker-installer --version
+        env:
+          PACKAGE: ${{ matrix.package }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$("${PACKAGE}" --version)" == "${PACKAGE} ${VERSION}" ]]
+
+  verify-binstall-local:
+    # Before a release exists, prove the resolution against the real tool: the
+    # real packager writes the archives, a local HTTPS server serves them under
+    # the release's URL shape, and the real binstall installs from them with
+    # the compile fallback disabled. A naming or layout regression fails here,
+    # not after a tag is pushed.
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Rust
+        uses: leynos/shared-actions/.github/actions/setup-rust@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
+
+      - name: Set up uv for the release scripts
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+
+      - name: Install cargo-binstall
+        uses: leynos/shared-actions/.github/actions/install-binstall@0724d40faefa28df83bb1228408b744d910ffe0a
+
+      # The dev profile is enough: naming and layout do not depend on the
+      # profile, and the archives are built by the same packager.
+      - name: Build both executables and the packager
+        run: |
+          set -euxo pipefail
+          cargo build --locked -p whitaker-installer
+          cargo build --locked -p whitaker
+          cargo build --locked -p whitaker-installer --bin whitaker-package-installer --features release-tools
+
+      - name: Package both archives for every supported target
+        id: package
+        run: |
+          set -euxo pipefail
+          version=$(scripts/release_assets.py manifest-version Cargo.toml | cut -d= -f2)
+          if [[ "$version" == *+* ]]; then
+            echo "::error::Workspace version $version contains SemVer build metadata ('+'); cargo binstall strips it, so release versions must omit build metadata."
+            exit 1
+          fi
+          prerelease="0.4.0-rc.1"
+          versions=("$version")
+          if [[ "$prerelease" != "$version" ]]; then
+            versions+=("$prerelease")
+          fi
+          mkdir -p dist
+          targets=(
+            x86_64-unknown-linux-gnu
+            aarch64-unknown-linux-gnu
+            x86_64-apple-darwin
+            aarch64-apple-darwin
+            x86_64-pc-windows-msvc
+          )
+          for packaged_version in "${versions[@]}"; do
+            for package in whitaker-installer whitaker; do
+              for target in "${targets[@]}"; do
+                ./target/debug/whitaker-package-installer \
+                  --package "$package" \
+                  --crate-version "$packaged_version" \
+                  --target "$target" \
+                  --binary-path "./target/debug/${package}" \
+                  --output-dir dist
+              done
+            done
+          done
+          scripts/generate_checksums.py dist/
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${prerelease}" >> "$GITHUB_OUTPUT"
+
+      # The check installs from the archives the packager just produced for all
+      # five targets. The packager names and archives bytes for any target
+      # triple; binstall resolves and extracts every cross-target archive
+      # without executing it, so this runner exercises the Windows `.zip`
+      # override and `.exe` member as well as every Unix archive. It runs at
+      # the release version and at a hyphen-only pre-release version, which
+      # binstall preserves; build metadata (`+`) is rejected at the release and
+      # packaging boundaries because binstall strips it.
+      - name: Verify binstall resolution at the release and pre-release versions
+        env:
+          # binstall still reads its own default manifest from the crates.io
+          # index over api.github.com, which is rate limited anonymously.
+          GITHUB_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.package.outputs.version }}
+          PRERELEASE: ${{ steps.package.outputs.prerelease }}
+        run: |
+          set -euxo pipefail
+          version_args=(--version "$VERSION")
+          if [[ "$PRERELEASE" != "$VERSION" ]]; then
+            version_args+=(--version "$PRERELEASE")
+          fi
+          scripts/verify_binstall_local.py --dist dist \
+            --root-manifest Cargo.toml \
+            --installer-manifest installer/Cargo.toml \
+            "${version_args[@]}"
+
+      - name: Prove the check can fail (negative control)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          scripts/verify_binstall_local.py --dist dist \
+            --root-manifest Cargo.toml \
+            --installer-manifest installer/Cargo.toml \
+            --negative-control

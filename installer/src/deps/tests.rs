@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use super::*;
 use crate::{
     dependency_binaries::{DependencyBinaryInstallError, MockDependencyBinaryInstaller},
-    installer_packaging::TargetTriple,
+    release_packaging::TargetTriple,
     test_utils::{
         ExpectedCall,
         StubDirs,

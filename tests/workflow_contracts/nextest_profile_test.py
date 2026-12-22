@@ -206,7 +206,7 @@ def test_coverage_filter_matches_the_default_profile(
 def test_windows_compat_runs_the_contracts_that_coverage_skips() -> None:
     """``windows-compat`` runs ``make test NEXTEST_PROFILE=ci``, which includes them.
 
-    ``make coverage`` skips seven compile-contract tests. They are compile-time API
+    ``make coverage`` skips nine compile-contract tests. They are compile-time API
     contracts, not platform-specific, and ``linux-full`` builds no test binaries
     (a step there cost a cold workspace test build, 1,693 s), so the Windows
     lane's full test run is their CI home.
