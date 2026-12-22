@@ -237,8 +237,8 @@ test binaries with `--no-run` and executes no test. This replaces the
 tests for the workflow step's command, placement and absence of skip or
 environment overrides are removed, because they pinned workflow text. The
 recipe's packages and the caller's feature selection remain checked, and an
-execution test checks that the compile-only target differs from the baseline
-only by `--no-run`.
+execution test checks that the compile-only target builds both packages with
+`--no-run` and the caller's feature selection.
 
 #### Compile-only consequences
 
