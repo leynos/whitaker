@@ -2067,12 +2067,14 @@ been added to `installer/Cargo.toml` and are validated by unit tests in
 `installer/src/binstall_metadata_tests.rs` and BDD scenarios in
 `installer/tests/features/binstall_metadata.feature`.
 
-**Implementation status (4.3.1):** The release workflow at
+**Implementation status (4.3.1, extended by 3.5.3):** The release workflow at
 `.github/workflows/release.yml` builds and packages the installer binary for
 all five supported targets, generates per-archive SHA-256 sidecars, and
-publishes the archives plus checksums to GitHub Releases. The
-`installer_packaging` module in `installer/src/installer_packaging.rs` provides
-archive creation logic, validated by unit tests and BDD scenarios in
+publishes the archives plus checksums to GitHub Releases. From 0.4.0 it also
+builds and packages the root `whitaker` binary for the same targets, in a
+separate build command. The `release_packaging` module in
+`installer/src/release_packaging.rs` provides archive creation logic for both
+executables, validated by unit tests and BDD scenarios in
 `installer/tests/features/installer_release.feature`.
 
 **Linux compatibility decision:** Published x86_64 GNU/Linux installer,

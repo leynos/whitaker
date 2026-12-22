@@ -99,6 +99,7 @@ excluded_crates = [
     "behaviour_installer_release",
     "behaviour_packaging_cli",
     "behaviour_prebuilt",
+    "behaviour_release_packaging_cli",
     "behaviour_staging",
     "slow_toolchain",
     "behaviour_workflows",

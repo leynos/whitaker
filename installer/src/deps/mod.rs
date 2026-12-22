@@ -244,7 +244,7 @@ pub struct DependencyInstallOptions<'a> {
     /// The repository-first installer implementation.
     pub repository_installer: &'a dyn DependencyBinaryInstaller,
     /// Host target override used for repository asset naming.
-    pub target: Option<crate::installer_packaging::TargetTriple>,
+    pub target: Option<crate::release_packaging::TargetTriple>,
     /// How the run reacts to a missing published artefact.
     pub policy: SourcePolicy,
 }

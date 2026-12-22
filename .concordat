@@ -1,3 +1,4 @@
+enrolled: true
 language:
   rust:
     build_defaults:

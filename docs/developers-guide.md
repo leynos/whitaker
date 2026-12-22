@@ -760,7 +760,7 @@ are never silently skipped in the pipeline.
 
 `make coverage` uses the same selected crate set and warning policy as
 `make test`, but runs it through cargo-llvm-cov's Nextest integration and skips
-eight trybuild contract tests (see the lane table below). The Makefile invokes
+nine trybuild contract tests (see the lane table below). The Makefile invokes
 `cargo-llvm-cov` directly, passes the coverage filter to Nextest, and assigns
 the absolute `COVERAGE_TARGET_DIR` (by default,
 `$(CURDIR)/target/llvm-cov-target`) to both `CARGO_LLVM_COV_TARGET_DIR` and
@@ -966,8 +966,11 @@ Mermaid/Nixie/Markdown validation, `make lint`, and `make publish-check`.
 `make release-installer-dry-run` to prove the workspace still builds on
 Windows, the installed binary can execute, and the Windows installer release
 packaging path stays valid. The release dry-run target is a POSIX-shell target;
-Windows CI runs it under Bash and requires the same command-line tools as local
-POSIX environments.
+Windows CI runs it under Bash and requires `CARGO` plus the `awk`, `jq`,
+`mktemp`, `rustc`, and `uv` commands, the same tools as local POSIX
+environments. Pass `RELEASE_DIST_DIR=<empty-or-absent dir>` to keep the dry-run
+archives instead of deleting the temporary directory; the directory must be
+empty or absent, and `docs/publishing.md` records the release procedure.
 
 The lanes share the workflow-level build contract: `BUILD_PROFILE=debug` narrows
 `sccache` keys to debug builds only; `CARGO_INCREMENTAL=0` disables
@@ -1622,16 +1625,16 @@ minus the eleven CI-excluded crates. Both coverage lanes run identical flags,
 so the pull-request gate and the trunk baseline are comparable.
 
 It differs from `make test` in one respect: it passes nextest a filterset
-(`COVERAGE_NEXTEST_FILTER`) that skips eight of the nine trybuild
+(`COVERAGE_NEXTEST_FILTER`) that skips nine of the ten trybuild
 compile-contract tests, which assert that fixtures compile and add no coverage.
 The skipped tests include `trybuild_cases_compile_without_diagnostics`, the
 paragraph lint's fixture suite, which builds its fixture through nested Cargo.
-The ninth, `fixture_expansion_lint_attribute_contract`, stays in because it
+The tenth, `fixture_expansion_lint_attribute_contract`, stays in because it
 expands the `whitaker_test_macros` proc macro inside rustc and is worth four
 lines of that crate's coverage. Naming a filterset replaces the profile's
 `default-filter`, so `COVERAGE_BASE_FILTER` repeats the default profile's. The
 skipped contracts run in the `windows-compat` lane, whose
-`make test NEXTEST_PROFILE=ci` includes all nine; they are compile-time API
+`make test NEXTEST_PROFILE=ci` includes all ten; they are compile-time API
 contracts, not platform-specific. No Linux lane runs them: `linux-full` builds
 no test binaries, so a step there would pay for a cold, uninstrumented
 workspace test build (a trial added 1,693 s and took `linux-full` from about 10
@@ -3983,7 +3986,10 @@ knows would reintroduce the duplicate for consumers still pinning an older
 release. The unit tests and the process test in
 `installer/tests/behaviour_packaging_cli.rs` package a release directory that
 holds every library and assert the archive and manifest hold exactly the
-standard lints and the suite.
+standard lints and the suite. The release-executable packager's process tests
+live in the sibling `installer/tests/behaviour_release_packaging_cli.rs`, which
+covers all ten package/target pairs and asserts single-member layout, bytes,
+and Unix mode bits.
 
 ### The pre-publish installer check
 
@@ -4057,10 +4063,101 @@ Workflow validation in `tests/workflows/` protects this contract from drift:
 When modifying release helpers, keep the workflow YAML, `installer/Cargo.toml`,
 and the metadata-based tests in lock-step.
 
+### The release packager packages either executable
+
+`whitaker-package-installer` (`installer/src/bin/package_installer_bin.rs`)
+packages one release executable per invocation. A required
+`--package <whitaker|whitaker-installer>` argument is parsed by the binary's
+CLI-only value enum and mapped to the closed `ReleaseBinary` enum in
+`installer/src/release_binary.rs`; `--crate-version` is parsed into the
+path-safe `ReleaseVersion` in `installer/src/release_version.rs`, and an
+inadmissible version fails before any output directory is created. The
+packaging library is `whitaker_installer::release_packaging`
+(`installer/src/release_packaging.rs`). Its path fields are
+`camino::Utf8PathBuf` and it opens and writes files through
+`cap_std::fs_utf8::Dir` capabilities; the packager CLI rejects a non-UTF-8 path
+before calling it. The crate name comes from `ReleaseBinary::package_name()`,
+so no hard-coded crate name remains. The release workflow and
+`release-installer-dry-run` pass `--package` explicitly for each executable;
+pass `RELEASE_DIST_DIR=<empty-or-absent dir>` to the dry run to keep its
+archives.
+
+Ownership is split so that each module has one job: `release_binary` owns the
+identity of the two executables without CLI or metadata concerns, the packager
+binary owns its CLI value enum, `release_version` owns version validation,
+`release_packaging` owns archive naming and layout, and `binstall_metadata`
+owns the template constants and expansion and translates a `ReleaseBinary`,
+version, and target into its `BinstallRelease` fields through `release_for`.
+The workflow and Makefile reach packaging only through the packager binary;
+tests may call the library directly. No workflow step computes an archive name
+by hand, except the `release-compatibility` selection globs and
+`scripts/release_assets.py`, whose naming scheme the contract tests hold to the
+Rust library. The contract test classifies each compatibility selector, expands
+the `${package}` selector against the dependency manifest, and asserts the
+selector's exact, non-empty archive matches. `make package-root-cli` runs the
+verified three-crate `cargo package`; see `docs/publishing.md`.
+
+`tests/release_naming_properties.rs` in the root package is the naming oracle:
+it renders each manifest's `pkg-url` and `bin-dir` by literal substitution and
+compares the result with the packager's names for both executables across every
+target. For each target it applies that target's `overrides` entry to both
+templates, falling back to the top-level value independently where an override
+omits a field. It reads the real manifests and fails when the rendered names
+disagree with the packager. If both produce the same incorrect name, this
+comparison passes. The manifest oracle and dependency-prefix helpers live in the
+`tests/release_naming_support/` submodule so both files stay under the
+repository's line limit. The namespace check derives every dependency prefix
+from `dependency_binaries::parse_manifest` over the embedded
+`installer/dependency-binaries.toml` and strips `v<version>.<ext>` from
+`archive_filename`, so a renamed dependency or changed target cannot hide a
+collision.
+
+### Release verification scripts
+
+Three scripts under `scripts/` support the release, each with a contract test in
+`tests/workflow_contracts/`. Their Python code imports only the standard
+library (`dependencies = []`), so `uv run --script` installs no Python
+packages. That guarantee covers Python dependencies only. At runtime,
+`verify_binstall_local.py` and `verify_binstall_server.py` require `openssl` on
+`PATH` to create the throwaway TLS certificate, and `verify_binstall_local.py`
+also requires `cargo-binstall` (`cargo binstall`) on `PATH`.
+
+- `release_assets.py` holds the naming scheme and the checks that depend on it:
+  `check-archive` (exactly one regular-file member and a verifying sidecar,
+  rejecting extra directories, symlinks, sparse entries, and the DOS directory
+  attribute), `check-complete` (all five targets carry both packages and both
+  sidecars; `--host-target` is the dry run's host-only mode; build-metadata
+  versions are refused), `cli-archives-expected` (the 0.4.0 CLI-archive floor),
+  and `manifest-version` (a member's inherited workspace version). Its layout
+  and checksum rules live in `release_asset_layout.py` and its SemVer and
+  manifest rules in `release_asset_versions.py`; both are standard-library-only
+  Python siblings imported by the script.
+- `publish_crates.py` publishes the three crates through one re-runnable,
+  verified `cargo publish`, skipping any version the registry already has.
+- `verify_binstall_local.py` runs the real `cargo binstall` against archives the
+  real packager produced, served over local HTTPS, before a release exists. Its
+  release-artefact naming and manifest rewriting live in
+  `verify_binstall_artefacts.py`, the per-case command and assertions in
+  `verify_binstall_runner.py`, and the local TLS server and request log in
+  `verify_binstall_server.py`; all are standard-library-only Python siblings
+  imported by the script. The `verify-binstall-local` job packages host-built
+  bytes under every supported target triple and runs the check at the release
+  version and the `0.4.0-rc.1` pre-release version, deduplicating when they
+  match, then runs its `--negative-control` to prove the check can fail. The
+  negative control requires the selected archive's successful request,
+  binstall's disabled-strategy exit code, and failure output naming the
+  complete corrupted `absent-dir/<binary>[.exe]` path. Build-metadata versions
+  are rejected at the release boundary and by the verifier. The packager does
+  not execute cross-target bytes; binstall resolves and extracts every target's
+  archive, including the Windows `.zip` override and `.exe` member.
+
+These scripts use `uv run --script` with `dependencies = []`, so a release
+never installs a Python package, and each passes Ruff under `ruff.toml`.
+
 ### Archive entries are regular files
 
 Every `tar::Builder` that produces a published archive calls
-`archive.sparse(false)`: `create_tgz_archive` in `installer_packaging.rs` and
+`archive.sparse(false)`: `create_tgz_archive` in `release_packaging.rs` and
 `dependency_packaging.rs`, and `create_archive` in `artefact/packaging.rs`. The
 `tar` crate stores a file with holes as a GNU sparse entry (typeflag `S`) by
 default, and a linked release binary often has holes on the build runner's
@@ -4086,13 +4183,31 @@ so an archive binstall cannot use fails the release run rather than compiling
 quietly. `tests/workflow_contracts/release_binstall_contract_test.py` holds
 that job's command, its pinned `cargo-binstall` and its condition.
 
-A dispatch of `verify-binstall.yml` can also take `scripts-ref` (the
-verification scripts from another ref) and `installer-ref` (an installer built
-from that ref, replacing the released one), so a fix to the installer's
-bootstrap or to the scripts is proved against the published assets before a
-release carries it. The job uploads the bootstrap logs as an artefact, and the
-PowerShell verifier prints the driver files and the warm run's output when a
-warm run rebuilds the driver.
+The same workflow defines three more jobs. `verify-binstall-cli` installs the
+root `whitaker` from its archive and compares `whitaker --version`; it reads
+`release_assets.py cli-archives-expected` first and skips below the
+first-CLI-archive version (0.4.0), so the 0.3.0 gap is a skip, not a failure.
+`release.yml` calls it after `publish` through the workflow's `verify: cli`
+input, as a separate caller so the installer's verified shape is untouched.
+`verify-binstall-manifest` runs on a pull request with a `package` matrix
+dimension and reads each manifest's inherited version through
+`release_assets.py manifest-version`. `verify-binstall-local` packages the
+host-built executable bytes under all five target triples and runs
+`scripts/verify_binstall_local.py` against them over local HTTPS, then its
+`--negative-control`. `release_cli_artefacts_contract_test.py` holds the caller
+wiring, the floor gate, the local job's all-target packaging, paths, and
+timeout, and the negative control; `release_fail_closed_contract_test.py` holds
+the fail-closed producer guard and the build leg's `v`-prefix and
+build-metadata rejections.
+
+A dispatch of `verify-binstall.yml` takes the same `verify` input as its
+reusable call (`installer` or `cli`, default `installer`), and can also take
+`scripts-ref` (the verification scripts from another ref) and `installer-ref`
+(an installer built from that ref, replacing the released one), so a fix to the
+installer's bootstrap or to the scripts is proved against the published assets
+before a release carries it. The job uploads the bootstrap logs as an artefact,
+and the PowerShell verifier prints the driver files and the warm run's output
+when a warm run rebuilds the driver.
 
 On Windows, Dylint reuses a persisted driver only if `dylint-driver -V`
 succeeds, and the probe needs the pinned toolchain's `bin` directory on `PATH`
@@ -6426,6 +6541,16 @@ program for tests and diagnostics; the unsuffixed forms use `cargo` from `PATH`.
 mean the installation is missing or stale, and the host variants mean the data
 directory is unknown or the filesystem failed.
 
+The driver slot (`bootstrap::driver::DriverSlot`) keeps two different records
+of a driver, and they must not be swapped. `DriverDigest` (length and SHA-256)
+is what the ready marker persists: it survives a cache restore or a copied
+directory, which recreate every file. `DriverIdentity` (length, times, device
+and inode) names one file and is never persisted; a run reads it before and
+after its child to notice that Dylint persisted a new driver, even with the
+same bytes. A run that hashes the driver describes the file again afterwards
+(`is_marked_ready`), so a driver replaced during the hash is not taken as the
+one compared.
+
 `whitaker check` never names that type. `src/adapters/check/fault.rs`
 translates each variant into the port's own `BootstrapFault`, one-to-one except
 for the snapshot, whose unreadable case becomes `SnapshotIo` because a denied
@@ -6760,13 +6885,18 @@ Query paths in the bootstrap must not use `Path::is_file`, `is_dir`, or
 storage fault into "not installed" or "cold". Use `bootstrap::probe`
 (`metadata_if_present`, and the public `is_present_dir`), which treats only
 `NotFound` as absence. `DriverSlot::is_ready` and `DriverSlot::has_driver`
-return `Result` for the same reason. The probe module serves the `bootstrap`
-module and the installer's bootstrap step (`report_bootstrap_plan`).
-`clippy_snapshot::probe` (`is_present`, `is_present_dir`, `is_present_file`)
-applies the same rule inside `clippy_snapshot`, returning
-`ClippySnapshotError::Io`: generation metadata, bundle discovery, generation
-reuse, and the repository and alternates checks all use it. Other installer
-code keeps its own error types rather than borrowing either.
+return `Result` for the same reason. `is_ready` reads the marker first and
+hashes the driver only when a marker in the current format exists; a missing,
+invalid or earlier-release marker, a missing driver, and a driver that
+disappears while it is hashed all answer `false`. `mark_ready` records the
+digest of the driver present when it is called, under the lock. The probe
+module serves the `bootstrap` module and the installer's bootstrap step
+(`report_bootstrap_plan`). `clippy_snapshot::probe` (`is_present`,
+`is_present_dir`, `is_present_file`) applies the same rule inside
+`clippy_snapshot`, returning `ClippySnapshotError::Io`: generation metadata,
+bundle discovery, generation reuse, and the repository and alternates checks
+all use it. Other installer code keeps its own error types rather than
+borrowing either.
 
 `bootstrap::telemetry` and `clippy_snapshot::telemetry` own the metric names
 and their bounded labels. They follow the
@@ -7852,8 +7982,7 @@ key.
 It discovers the compile-contract tests rather than listing them. A test that
 drives `trybuild` invokes a nested cargo build, so it costs what a build costs
 and the base per-test allowance is the wrong order of magnitude for it. The
-current discovery finds eight tests across
-`common/tests/public_api_contract.rs`,
+current discovery finds nine tests across `common/tests/public_api_contract.rs`,
 `crates/whitaker_sarif/tests/api_contract.rs`, `installer/tests/ui.rs`,
 `crates/whitaker_test_macros/tests/ui.rs`,
 `crates/rstest_helper_should_be_fixture/tests/ui.rs`, and the root
@@ -7866,17 +7995,18 @@ the run. A handwritten list would have had the same hole, and a discovery that
 stops recognizing the call would sweep a smaller set silently, so finding
 nothing is a failure rather than a pass.
 
-Seven of the tests are members of the capacity-one `serial-trybuild-contracts`
+Eight of the tests are members of the capacity-one `serial-trybuild-contracts`
 group: `ortho_config_and_clap_derives_compile_together`,
 `dependency_check_result_contract_is_public`,
 `fixture_expansion_lint_attribute_contract`,
 `public_const_api_works_in_const_context`,
+`release_packaging_error_is_non_exhaustive`,
 `renamed_common_apis_are_public_and_legacy_names_stay_removed`,
 `renamed_sarif_api_is_public_and_legacy_names_stay_removed`, and
 `sha2_0_11_pre_migration_patterns_fail_to_compile`. Trybuild writes under
 `target/tests/trybuild`, separate from Dylint's `debug` and `debug/examples`
 artefacts, so this group can run alongside the capacity-one `serial-dylint-ui`
-group. The eighth, `trybuild_fixtures_compile_without_diagnostics`, stays in
+group. The ninth, `trybuild_fixtures_compile_without_diagnostics`, stays in
 `serial-dylint-ui`: it shares `ExampleHarnessLock` with the
 `rstest_helper_should_be_fixture` example-harness tests, and a separate group
 would let the two contend until the lock's six-minute ceiling expired under a
@@ -7886,8 +8016,8 @@ for issue #513 records the target, environment and lock checks behind this
 split.
 
 `tests/workflow_contracts/nextest_group_test.py` holds that boundary in both
-profiles: the seven contracts must match no `serial-dylint-ui` override, and
-the eighth must keep its own override in that group. Answering the first
+profiles: the eight contracts must match no `serial-dylint-ui` override, and
+the ninth must keep its own override in that group. Answering the first
 question with a real `cargo nextest list` would compile the workspace, so
 `tests/workflow_contracts/nextest_filter.py` evaluates a filter expression
 against what is known about a test instead. It belongs to the workflow

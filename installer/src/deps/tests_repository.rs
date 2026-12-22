@@ -18,7 +18,7 @@ use super::{
 use crate::{
     dependency_binaries::{DependencyBinaryInstallError, MockDependencyBinaryInstaller},
     error::InstallerError,
-    installer_packaging::TargetTriple,
+    release_packaging::TargetTriple,
     test_utils::{
         StubDirs,
         StubExecutor,

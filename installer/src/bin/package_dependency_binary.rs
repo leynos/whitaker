@@ -15,8 +15,8 @@ use whitaker_installer::{
         package_dependency_binary,
         write_provenance_markdown,
     },
-    installer_packaging::TargetTriple,
     output::write_stderr_line,
+    release_packaging::TargetTriple,
 };
 
 /// Package repository-hosted dependency binaries for release publication.

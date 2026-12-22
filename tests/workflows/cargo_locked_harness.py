@@ -116,6 +116,18 @@ def _prepare_workspace(environment: MakeRunEnvironment) -> Path:
             REPO_ROOT / "scripts/check_skill_metadata.py",
             scripts_directory / "check_skill_metadata.py",
         ),
+        (
+            REPO_ROOT / "scripts/release_asset_layout.py",
+            scripts_directory / "release_asset_layout.py",
+        ),
+        (
+            REPO_ROOT / "scripts/release_asset_versions.py",
+            scripts_directory / "release_asset_versions.py",
+        ),
+        (
+            REPO_ROOT / "scripts/release_assets.py",
+            scripts_directory / "release_assets.py",
+        ),
         # `publish-check` reads `rust-toolchain.toml` for the channel and shells
         # out to `scripts/install-dylint-tools.sh`; provide the manifest and a
         # no-op stub so the recipe runs without a real toolchain or network

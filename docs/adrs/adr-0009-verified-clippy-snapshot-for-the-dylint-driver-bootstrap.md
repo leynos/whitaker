@@ -198,6 +198,28 @@ either mode.
 
 ## Amendments
 
+### 2026-12-18: the ready marker records content, not file identity
+
+The accepted text above is preserved. Where it says the ready marker records
+the identity of the driver whose snapshot was verified, the marker now records
+the length and SHA-256 of that driver, and a run shares the driver only while
+its bytes match (DF12-150).
+
+The reason is that a file's identity (device, inode, times) does not survive a
+cache restore or a copied bootstrap directory, which recreate every file. A
+marker that named the file called each restored, verified driver cold, so every
+consumer rebuilt it on every run (32 to 157 s). The file identity remains the
+signal that the child of one run persisted a new driver, which holds for the
+life of that run and is never persisted. Reading the driver to hash it costs a
+fraction of a second on a warm run.
+
+Two consequences. A rebuild whose bytes differ from the marked driver is still
+treated as unverified, so the paragraph above about a run that starts while
+another verifies its rebuild holds for such rebuilds. A rebuild that comes out
+byte for byte the same is the verified driver, and a run may use it without
+waiting. A marker from an earlier release records no content, so the first run
+after an upgrade is cold once.
+
 [ADR 0022](adr-0022-policy-and-adapter-boundaries-for-the-clippy-snapshot.md)
 (2026-11-08) records the policy and adapter boundaries that implement the
 verification and installation decided here (issue #529). It moves the

@@ -152,7 +152,13 @@ def test_binstall_authenticates_to_the_github_api() -> None:
     carries the workflow token.
     """
     jobs = load_workflow("verify-binstall.yml")["jobs"]
+    # `verify-binstall-local` runs the check script, which invokes binstall
+    # itself; its auth is held by that step's `GITHUB_TOKEN` (below) rather than
+    # by a `cargo binstall` line in the workflow.
+    scripted = {"verify-binstall-local"}
     for name, job in jobs.items():
+        if name in scripted:
+            continue
         installs = [
             step
             for step in job.get("steps", [])
@@ -160,7 +166,25 @@ def test_binstall_authenticates_to_the_github_api() -> None:
         ]
         assert installs, f"{name} installs nothing with cargo binstall"
         for step in installs:
-            assert (step.get("env") or {}).get("GITHUB_TOKEN") == "${{ github.token }}"
+            token = (step.get("env") or {}).get("GITHUB_TOKEN")
+            assert token == "${{ github.token }}", (
+                f"{name} must pass the workflow token to cargo binstall"
+            )
+
+
+def test_the_local_check_passes_the_workflow_token() -> None:
+    """The local script's binstall runs still carry the workflow token."""
+    job = load_workflow("verify-binstall.yml")["jobs"]["verify-binstall-local"]
+    scripted = [
+        step
+        for step in job.get("steps", [])
+        if "verify_binstall_local.py" in str(step.get("run", ""))
+    ]
+    assert scripted, "the local job must run the check script"
+    for step in scripted:
+        assert (step.get("env") or {}).get("GITHUB_TOKEN") == "${{ github.token }}", (
+            f"the local check step must pass the workflow token: {step}"
+        )
 
 
 _GOOD: typ.Final = {

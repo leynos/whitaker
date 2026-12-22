@@ -29,7 +29,7 @@ use super::{
 use crate::{
     dependency_binaries::DependencyBinaryInstaller,
     error::{InstallerError, Result},
-    installer_packaging::TargetTriple,
+    release_packaging::TargetTriple,
 };
 
 pub(super) struct RepositoryInstallContext<'a> {

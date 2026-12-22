@@ -30,6 +30,14 @@ fn dependency_check_result_contract_is_public() {
     cases.compile_fail("tests/ui/legacy_installer_error_match.rs");
 }
 
+/// Pin the non-exhaustive compile-time contract for release packaging errors.
+#[test]
+fn release_packaging_error_is_non_exhaustive() {
+    let cases = trybuild::TestCases::new();
+    cases.pass("tests/ui/pass_release_packaging_error_wildcard_match.rs");
+    cases.compile_fail("tests/ui/release_packaging_error_exhaustive_match.rs");
+}
+
 #[test]
 fn public_const_api_works_in_const_context() {
     let cases = trybuild::TestCases::new();

@@ -238,35 +238,6 @@ fn package_lints_release_dir_ships_only_libraries_the_pinned_installer_prunes() 
 }
 
 #[test]
-fn package_installer_binary_creates_release_archive() {
-    let temp_dir = tempdir().expect("temporary directory");
-    let binary = temp_dir.path().join("whitaker-installer");
-    let output_dir = temp_dir.path().join("dist");
-    fs::write(&binary, b"fixture installer executable").expect("write fixture binary");
-
-    let output = Command::new(env!("CARGO_BIN_EXE_whitaker-package-installer"))
-        .args([
-            "--crate-version",
-            "0.2.9",
-            "--target",
-            "x86_64-unknown-linux-gnu",
-            "--binary-path",
-        ])
-        .arg(&binary)
-        .arg("--output-dir")
-        .arg(&output_dir)
-        .output()
-        .expect("run package-installer binary");
-
-    assert_success(&output, "whitaker-package-installer");
-    assert!(
-        output_dir
-            .join("whitaker-installer-x86_64-unknown-linux-gnu-v0.2.9.tgz")
-            .is_file()
-    );
-}
-
-#[test]
 fn package_dependency_binary_creates_release_archive() {
     let temp_dir = tempdir().expect("temporary directory");
     let binary = temp_dir.path().join("cargo-dylint");
