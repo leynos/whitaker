@@ -164,7 +164,6 @@ def _expected_environment_rows(
         f"test|nextest|true|{cargo}|{metadata}|true|nightly-test",
         f"test|test|true|{cargo}|<unset>|false|nightly-test",
         f"test|nextest|true|{cargo}|<unset>|false|<unset>",
-        f"test|nextest|true|{cargo}|<unset>|false|<unset>",
     ]
 
 
@@ -353,8 +352,10 @@ def test_warm_up_finds_a_nextest_installed_only_in_the_user_local_directory(
     )
 
 
-def test_contracts_target_runs_all_eight_under_the_ci_profile(tmp_path: Path) -> None:
-    """``make trybuild-contracts`` filters both passes to the eight contract tests.
+def test_contracts_target_runs_the_contracts_under_the_ci_profile(
+    tmp_path: Path,
+) -> None:
+    """``make trybuild-contracts`` filters both passes to the contract tests.
 
     The target runs the workspace pass and then the feature-free
     ``whitaker_lint_core`` pass. Both must carry the contract filter, otherwise
@@ -370,9 +371,7 @@ def test_contracts_target_runs_all_eight_under_the_ci_profile(tmp_path: Path) ->
         f"expected the workspace and core passes to share the filter; got: {filtered}"
     )
     for line in filtered:
-        assert f" -E {expected}" in line, (
-            f"expected the eight contract tests; got: {line}"
-        )
+        assert f" -E {expected}" in line, f"expected the contract tests; got: {line}"
         assert "--profile ci" in line, f"expected the ci profile; got: {line}"
     tolerated_emptiness = [a for a in filtered if "--no-tests=pass" in a]
     assert len(tolerated_emptiness) == 1, (
@@ -381,3 +380,36 @@ def test_contracts_target_runs_all_eight_under_the_ci_profile(tmp_path: Path) ->
     assert all("llvm-cov" not in a for a in lines), (
         f"expected no instrumentation; got: {lines}"
     )
+
+
+def test_coverage_skips_the_paragraph_contract_that_the_contracts_target_runs(
+    tmp_path: Path,
+) -> None:
+    """The paragraph lint's trybuild suite leaves coverage but is still run.
+
+    It compiles a fixture project through nested Cargo and adds no coverage,
+    so ``make coverage`` must hand it to nextest inside the negated group,
+    while ``make trybuild-contracts`` must still select it.
+    """
+    contract = "test(trybuild_cases_compile_without_diagnostics)"
+    coverage_root = tmp_path / "coverage"
+    contracts_root = tmp_path / "contracts"
+    coverage_root.mkdir()
+    contracts_root.mkdir()
+
+    coverage = [
+        a
+        for a in _cargo_arguments(coverage_root, "coverage")
+        if "llvm-cov" in a and " -E " in a
+    ]
+    assert len(coverage) == 1, f"expected one filtered coverage pass; got: {coverage}"
+    _, negation, skipped = coverage[0].partition(" & not (")
+    assert negation, f"coverage passed no negated group; got: {coverage[0]}"
+    assert contract in skipped, f"coverage must skip {contract}; got: {coverage[0]}"
+
+    contracts = [
+        a for a in _cargo_arguments(contracts_root, "trybuild-contracts") if " -E " in a
+    ]
+    assert contracts, "trybuild-contracts ran no filtered pass"
+    for line in contracts:
+        assert contract in line, f"expected {contract} to be selected; got: {line}"
