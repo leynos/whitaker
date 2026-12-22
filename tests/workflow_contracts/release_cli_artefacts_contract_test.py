@@ -194,13 +194,32 @@ def test_the_publish_job_checks_the_set_is_complete() -> None:
 
 def test_the_publish_job_publishes_through_the_script() -> None:
     """All three crates publish through the re-runnable script, not bare cargo."""
-    scripts = _all_runs(_job("publish"))
+    scripts = _all_runs(_job("publish-crates-io"))
     assert PUBLISH_SCRIPT in scripts, "publish must use the publication script"
     for name in ("whitaker-common", "whitaker-installer", "whitaker"):
         assert f"--package {name}" in scripts, f"publish must name {name}"
     # A bare per-crate cargo publish would not be re-runnable as a set.
     assert "cargo publish -p" not in scripts, (
         "publish must not call cargo publish directly"
+    )
+
+
+def test_only_the_publishing_job_can_authenticate_to_crates_io() -> None:
+    """One protected job holds publishing authority, and no secret is stored."""
+    workflow = load_workflow("release.yml")
+    holders = {
+        name
+        for name, job in workflow["jobs"].items()
+        if "id-token" in (job.get("permissions") or {})
+    }
+    assert holders == {"publish-crates-io"}, (
+        f"only publish-crates-io may request an identity token, not {holders}"
+    )
+    assert workflow["jobs"]["publish-crates-io"].get("environment") == "crates-io", (
+        "crates.io accepts the identity token from the crates-io environment only"
+    )
+    assert "secrets.CARGO_REGISTRY_TOKEN" not in str(workflow), (
+        "trusted publishing replaces the stored registry token"
     )
 
 
@@ -222,12 +241,12 @@ def test_release_compatibility_checks_the_cli_archive() -> None:
 
 
 def test_release_calls_the_post_publication_cli_verification() -> None:
-    """``release.yml`` calls ``verify-binstall-cli`` after a successful publish."""
+    """``release.yml`` calls ``verify-binstall-cli`` once crates.io has the crates."""
     jobs = load_workflow("release.yml")["jobs"]
     assert "verify-binstall-cli" in jobs, "release.yml must call verify-binstall-cli"
     job = jobs["verify-binstall-cli"]
-    assert job.get("needs") == "publish", (
-        "verify-binstall-cli must run after publish completes"
+    assert job.get("needs") == "publish-crates-io", (
+        "verify-binstall-cli must run after the crates are published"
     )
     assert job.get("uses") == "./.github/workflows/verify-binstall.yml", (
         "verify-binstall-cli must call the reusable verification workflow"

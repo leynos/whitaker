@@ -184,7 +184,7 @@ dependencies = [
 
 [[package]]
 name = "brain_type"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "camino",
  "dylint_linting",
@@ -228,7 +228,7 @@ checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
 
 [[package]]
 name = "bumpy_road_function"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "camino",
  "dylint_linting",
@@ -415,7 +415,7 @@ checksum = "c8d4a3bb8b1e0c1050499d1815f5ab16d04f0959b233085fb31653fbfc9d98f9"
 
 [[package]]
 name = "clippy_utils"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "rustc_hir",
  "rustc_lint",
@@ -451,7 +451,7 @@ dependencies = [
 
 [[package]]
 name = "conditional_max_n_branches"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "camino",
  "dylint_linting",
@@ -1032,7 +1032,7 @@ dependencies = [
 
 [[package]]
 name = "function_attrs_follow_docs"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "dylint_linting",
  "dylint_testing",
@@ -1604,7 +1604,7 @@ dependencies = [
 
 [[package]]
 name = "macro_aware_cognitive_complexity"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "camino",
@@ -1720,7 +1720,7 @@ dependencies = [
 
 [[package]]
 name = "missing_docs_in_test_functions"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "camino",
  "dylint_linting",
@@ -1770,7 +1770,7 @@ dependencies = [
 
 [[package]]
 name = "module_max_lines"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "camino",
  "dylint_linting",
@@ -1793,7 +1793,7 @@ dependencies = [
 
 [[package]]
 name = "module_must_have_inner_docs"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "dylint_linting",
  "dylint_testing",
@@ -1829,7 +1829,7 @@ dependencies = [
 
 [[package]]
 name = "no_expect_outside_tests"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "camino",
  "dylint_linting",
@@ -1855,7 +1855,7 @@ dependencies = [
 
 [[package]]
 name = "no_std_fs_operations"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "camino",
@@ -1888,7 +1888,7 @@ dependencies = [
 
 [[package]]
 name = "no_unwrap_or_else_panic"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "camino",
  "clippy_utils",
@@ -2662,7 +2662,7 @@ checksum = "5a763e4ca8dea3871aef38f58ef0a6fa9b8a47dd06e34f1503aa32467db87d70"
 
 [[package]]
 name = "rstest_helper_should_be_fixture"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "dylint_linting",
  "dylint_testing",
@@ -2757,19 +2757,19 @@ checksum = "ab03008eb631b703dd16978282ae36c73282e7922fe101a4bd072a40ecea7b8b"
 
 [[package]]
 name = "rustc_ast"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "rustc_attr_data_structures"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "rustc_hir"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "rustc_hir_typeck"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "rustc_lexer"
@@ -2782,19 +2782,19 @@ dependencies = [
 
 [[package]]
 name = "rustc_lint"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "rustc_middle"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "rustc_session"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "rustc_span"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "rustc_version"
@@ -3050,7 +3050,7 @@ checksum = "bbbb5d9659141646ae647b42fe094daf6c6192d1620870b449d9557f748b2daa"
 
 [[package]]
 name = "single_binding_paragraph"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "dylint_linting",
  "dylint_testing",
@@ -3117,7 +3117,7 @@ dependencies = [
 
 [[package]]
 name = "string_continuation_style"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "camino",
@@ -3245,7 +3245,7 @@ checksum = "8f50febec83f5ee1df3015341d8bd429f2d1cc62bcba7ea2076759d315084683"
 
 [[package]]
 name = "test_must_not_have_example"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "camino",
  "dylint_linting",
@@ -3868,7 +3868,7 @@ dependencies = [
 
 [[package]]
 name = "whitaker"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "camino",
  "cap-std",
@@ -3899,7 +3899,7 @@ dependencies = [
 
 [[package]]
 name = "whitaker-cli"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "cap-std",
  "clap",
@@ -3913,7 +3913,7 @@ dependencies = [
 
 [[package]]
 name = "whitaker-common"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "camino",
  "cap-std",
@@ -3943,7 +3943,7 @@ dependencies = [
 
 [[package]]
 name = "whitaker-installer"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "camino",
  "cap-std",
@@ -3985,7 +3985,7 @@ dependencies = [
 
 [[package]]
 name = "whitaker_clones_core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "camino",
  "cap-std",
@@ -4015,7 +4015,7 @@ dependencies = [
 
 [[package]]
 name = "whitaker_lint_core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "camino",
  "cap-std",
@@ -4040,7 +4040,7 @@ dependencies = [
 
 [[package]]
 name = "whitaker_sarif"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "camino",
  "cap-std",
@@ -4059,7 +4059,7 @@ dependencies = [
 
 [[package]]
 name = "whitaker_string_literals"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "googletest",
  "insta",

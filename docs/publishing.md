@@ -7,8 +7,10 @@ installer library; the installer in turn uses the shared support crate.
 
 ## Preconditions
 
-- A [crates.io](https://crates.io) token is available, and `cargo login` has
-  been run.
+- Each of the three crates lists this repository as a
+  [trusted publisher](https://crates.io/docs/trusted-publishing) on crates.io,
+  as [Publish](#publish) describes. Publishing by hand instead needs a
+  crates.io token and `cargo login`.
 - The working tree is clean, and the release version is agreed.
 - The release notes and changelog (if maintained) are up-to-date.
 
@@ -36,14 +38,6 @@ the registry version of `whitaker-common`, and the release must publish
 the new registry version exists; it does not claim that the registry copy has
 already been published. See
 [#405](https://github.com/leynos/whitaker/issues/405).
-
-## Breaking changes pending the next release
-
-`whitaker-common::i18n::I18nError` gains a `Format { key, locale, errors }`
-variant. Adding an enum variant is a breaking change for downstream exhaustive
-matches, so the next `whitaker-common` release must be at least a minor version
-bump, and its notes must tell consumers to handle the new variant alongside
-`MissingMessage`.
 
 ## Pre-publish validation
 
@@ -159,22 +153,22 @@ packaged smoke contract together.
 
 ## Dry run
 
-Perform a dry run for common first. After that package has reached crates.io,
-perform the installer dry run so Cargo can resolve its registry dependency:
+Review all three packages before pushing the tag, because the release publishes
+them together without a pause between them:
 
 ```sh
-cargo publish -p whitaker-common --dry-run
-cargo publish -p whitaker-installer --dry-run
+cargo publish --locked --dry-run \
+  -p whitaker-common -p whitaker-installer -p whitaker
 ```
 
-Review the package contents in the output. If files need to be excluded or
-included, adjust `common/Cargo.toml` for `whitaker-common`, or the appropriate
-package manifest for the other crates, then repeat the relevant dry run.
+Cargo packages the three crates together and resolves each against its siblings
+through a local staging registry, so the dry run works before any of them is on
+crates.io. Naming one crate alone does not: Cargo then looks for its siblings
+in the registry.
 
-Dry-run `whitaker` separately, with `cargo publish -p whitaker --dry-run`, after
-`whitaker-installer` has been published. Before that point Cargo resolves the
-installer from the registry, where the APIs the root CLI uses do not yet exist,
-so the dry run cannot succeed.
+Review the package contents in the output. If files need to be excluded or
+included, adjust that crate's manifest (`common/Cargo.toml`,
+`installer/Cargo.toml` or the root `Cargo.toml`), then repeat the dry run.
 
 Publishing the root `whitaker` package reserves that crates.io name. Perform
 that first publication only after the release gates and package contents have
@@ -184,22 +178,55 @@ binary; the 0.3.0 crate on crates.io has no such archive and builds from source.
 
 ## Publish
 
-When ready, publish from the repository root:
+Push an annotated `v<version>` tag on a commit that is on `main`. Once the
+GitHub release has its assets, the `publish-crates-io` job in `release.yml`
+publishes the three crates by trusted publishing: it exchanges GitHub's
+identity for a token that lasts 30 minutes, so the repository stores no
+registry secret.
+
+crates.io accepts that exchange only from the publisher registered for each
+crate. In the settings of `whitaker-common`, `whitaker-installer` and
+`whitaker`, register:
+
+| Field             | Value         |
+| ----------------- | ------------- |
+| Repository owner  | `leynos`      |
+| Repository name   | `whitaker`    |
+| Workflow filename | `release.yml` |
+| Environment       | `crates-io`   |
+
+_Table: The trusted publisher to register for each crate._
+
+The repository's `crates-io` environment admits only `v*` tags and waits for a
+maintainer's approval before the job starts. To repeat a failed publication,
+re-run the failed jobs of the tag's own run. A run dispatched from a branch
+cannot enter the environment; dispatch it with `--ref v<version>` instead.
+
+If trusted publishing is unavailable, check out the tag, sign in with
+`cargo login`, and run the same script by hand. It skips every version that is
+already on crates.io, so it also completes a partial publication:
 
 ```sh
-cargo publish -p whitaker-common
-cargo publish -p whitaker-installer
-cargo publish -p whitaker
+scripts/publish_crates.py --version <version> \
+  --package whitaker-common --package whitaker-installer --package whitaker
 ```
 
-The tagged `release.yml` does this for a release through
-`scripts/publish_crates.py` (D-4). The script asks crates.io which of the three
-versions already exist, skips those, then publishes the remainder in one
-`cargo publish -p … -p …`. Multi-package publication packages and verifies
-every named crate against a local staging registry before uploading any, so a
-verification failure uploads nothing; re-running the job completes a partial
-publication from an earlier upload failure instead of failing on the crates
-already present.
+The release's binstall checks wait for the trusted job, so they are skipped
+when it fails, and publishing by hand does not start them. Run both before
+finishing the release:
+
+```sh
+gh workflow run verify-binstall.yml -f tag=v<version> -f verify=installer
+gh workflow run verify-binstall.yml -f tag=v<version> -f verify=cli
+```
+
+The job publishes through `scripts/publish_crates.py` (D-4). The script asks
+crates.io which of the three versions already exist, skips those, then
+publishes the remainder in one `cargo publish -p … -p …`. Multi-package
+publication packages and verifies every named crate against a local staging
+registry before uploading any, so a verification failure uploads nothing;
+re-running the job completes a partial publication from an earlier upload
+failure instead of failing on the crates already present.
 
 ## Rolling release publication
 
@@ -339,7 +366,6 @@ reject such versions.
   whitaker@<version>`
   installs the prebuilt binary on Linux, macOS, and Windows, and
   `whitaker --version` prints `whitaker <version>`.
-- Tag the release if Git tags are maintained for published versions.
 - Announce the release through the agreed channels (team chat, mailing list,
   or social updates).
 - Verify documentation links for the installer still resolve (for example, the
