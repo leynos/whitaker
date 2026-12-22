@@ -36,7 +36,7 @@ BINSTALL_ACTION: typ.Final[str] = (
 
 #: The job's condition: after a successful publish, and not after a cancel.
 VERIFY_CONDITION: typ.Final[str] = (
-    "${{ !cancelled() && needs.publish.result == 'success' }}"
+    "${{ !cancelled() && needs.publish-crates-io.result == 'success' }}"
 )
 
 
@@ -50,8 +50,10 @@ def _verify_job(workflow: dict[str, typ.Any]) -> dict[str, typ.Any]:
 def _header_violations(job: dict[str, typ.Any]) -> list[str]:
     """Return why a job would not run after, and only after, a publish."""
     violations: list[str] = []
-    if job.get("needs") != "publish":
-        violations.append(f"the job must need publish, not {job.get('needs')!r}")
+    if job.get("needs") != "publish-crates-io":
+        violations.append(
+            f"the job must need publish-crates-io, not {job.get('needs')!r}"
+        )
     if job.get("if") != VERIFY_CONDITION:
         violations.append(f"the job condition must be {VERIFY_CONDITION!r}")
     return violations
@@ -96,7 +98,7 @@ def binstall_violations(job: dict[str, typ.Any]) -> list[str]:
 
     Examples
     --------
-    >>> binstall_violations({"needs": "publish", "if": VERIFY_CONDITION,
+    >>> binstall_violations({"needs": "publish-crates-io", "if": VERIFY_CONDITION,
     ...     "steps": [{"uses": BINSTALL_ACTION},
     ...               {"run": BINSTALL_COMMAND},
     ...               {"run": VERSION_COMMAND}]})
@@ -188,7 +190,7 @@ def test_the_local_check_passes_the_workflow_token() -> None:
 
 
 _GOOD: typ.Final = {
-    "needs": "publish",
+    "needs": "publish-crates-io",
     "if": VERIFY_CONDITION,
     "steps": [
         {"uses": BINSTALL_ACTION},
