@@ -156,8 +156,8 @@ arguments do not fit it (`Format { key, locale, errors }`). `Format` names the
 offending variable through Fluent's error text. Exhaustive matches on
 `I18nError` must handle both variants; a match that only handles
 `MissingMessage` stops compiling, which is the intended migration signal. The
-next published `whitaker-common` release records the added variant as a
-breaking change in [the publishing guide](publishing.md).
+[0.4.0 migration guide](migrations/0.4.0.md) records the added variant as a
+breaking change.
 
 A formatting failure in the requested locale is reported to the lookup observer
 even when the `en-GB` fallback renders usable text. The collecting observer
@@ -4204,8 +4204,9 @@ The same workflow defines three more jobs. `verify-binstall-cli` installs the
 root `whitaker` from its archive and compares `whitaker --version`; it reads
 `release_assets.py cli-archives-expected` first and skips below the
 first-CLI-archive version (0.4.0), so the 0.3.0 gap is a skip, not a failure.
-`release.yml` calls it after `publish` through the workflow's `verify: cli`
-input, as a separate caller so the installer's verified shape is untouched.
+`release.yml` calls it through the workflow's `verify: cli` input, as a
+separate caller so the installer's verified shape is untouched. Both callers
+wait for `publish-crates-io`, because they install the versions it publishes.
 `verify-binstall-manifest` runs on a pull request with a `package` matrix
 dimension and reads each manifest's inherited version through
 `release_assets.py manifest-version`. `verify-binstall-local` packages the
@@ -4216,6 +4217,15 @@ wiring, the floor gate, the local job's all-target packaging, paths, and
 timeout, and the negative control; `release_fail_closed_contract_test.py` holds
 the fail-closed producer guard and the build leg's `v`-prefix and
 build-metadata rejections.
+
+The `publish-crates-io` job in `release.yml` publishes the three crates by
+trusted publishing. It exchanges the job's GitHub identity for a short-lived
+crates.io token, so the repository stores no registry secret that could leak or
+expire. It is the only job with `id-token: write`. It runs in the `crates-io`
+environment, which admits only `v*` tags and waits for a maintainer's approval,
+and it refuses a commit that is not on `main`. Each crate's crates.io settings
+must name this workflow and environment as its trusted publisher; see
+[Publish](publishing.md#publish) for the values and for the manual fallback.
 
 A dispatch of `verify-binstall.yml` takes the same `verify` input as its
 reusable call (`installer` or `cli`, default `installer`), and can also take
