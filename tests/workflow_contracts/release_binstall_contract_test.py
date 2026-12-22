@@ -28,9 +28,9 @@ BINSTALL_COMMAND: typ.Final[str] = (
 #: The step that proves the extracted binary runs, not merely that it exists.
 VERSION_COMMAND: typ.Final[str] = "whitaker-installer --version"
 
-#: The shared action that installs a checksum-verified binstall, at any ref.
+#: The shared action that installs a checksum-verified binstall.
 BINSTALL_ACTION: typ.Final[str] = (
-    "leynos/shared-actions/.github/actions/install-binstall@"
+    "leynos/shared-actions/.github/actions/install-binstall"
 )
 
 #: The job's condition: after a successful publish, and not after a cancel.
@@ -59,9 +59,11 @@ def _header_violations(job: dict[str, typ.Any]) -> list[str]:
 
 
 def _tool_violations(steps: list[dict[str, typ.Any]]) -> list[str]:
-    """Return why no step installs binstall with the pinned action."""
-    if any(str(step.get("uses")).startswith(BINSTALL_ACTION) for step in steps):
-        return []
+    """Return why no step installs binstall with the shared action, at any ref."""
+    for step in steps:
+        action, _, ref = str(step.get("uses", "")).partition("@")
+        if action == BINSTALL_ACTION and ref:
+            return []
     return ["no step installs cargo-binstall with the pinned action"]
 
 
@@ -98,7 +100,7 @@ def binstall_violations(job: dict[str, typ.Any]) -> list[str]:
     Examples
     --------
     >>> binstall_violations({"needs": "publish-crates-io", "if": VERIFY_CONDITION,
-    ...     "steps": [{"uses": BINSTALL_ACTION},
+    ...     "steps": [{"uses": f"{BINSTALL_ACTION}@ref"},
     ...               {"run": BINSTALL_COMMAND},
     ...               {"run": VERSION_COMMAND}]})
     []
@@ -192,7 +194,7 @@ _GOOD: typ.Final = {
     "needs": "publish-crates-io",
     "if": VERIFY_CONDITION,
     "steps": [
-        {"uses": BINSTALL_ACTION},
+        {"uses": f"{BINSTALL_ACTION}@ref"},
         {"run": BINSTALL_COMMAND},
         {"run": VERSION_COMMAND},
     ],
@@ -244,6 +246,11 @@ _GOOD: typ.Final = {
             },
             "pinned action",
             id="an-unrelated-action",
+        ),
+        pytest.param(
+            _GOOD | {"steps": [{"uses": f"{BINSTALL_ACTION}@"}, *_GOOD["steps"][1:]]},
+            "pinned action",
+            id="an-action-without-a-ref",
         ),
         pytest.param(
             _GOOD | {"needs": "build-installer"},
