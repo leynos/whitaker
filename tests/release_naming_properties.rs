@@ -6,8 +6,10 @@
 //! binstall requests a file that does not exist and falls back silently to a
 //! source build. These tests pin `INV-NAME` for both executables: the
 //! packager's names equal the independently rendered templates, read from the
-//! real manifests rather than from the constants, so a manifest edit and a
-//! packager edit cannot drift together.
+//! real manifests rather than from the constants, so an edit to only one of
+//! them fails. That is correspondence, not correctness: if both produce the
+//! same wrong name, the comparison passes. The fixed-name tests pin the
+//! expected names themselves.
 //!
 //! They also settle `INV-NAMESPACE`: the version-free prefixes of every release
 //! asset are prefix-free, so by `L-PREFIX` no two assets collide whatever

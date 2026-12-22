@@ -1,7 +1,8 @@
 //! Shared manifest oracle and namespace helpers for release naming tests.
 //!
 //! The oracle renders the real manifests' binstall templates by literal
-//! substitution so a manifest edit and a packager edit cannot drift together.
+//! substitution, so a manifest and the packager cannot disagree unnoticed. It
+//! cannot detect the same wrong name in both; fixed-name tests cover that.
 //! The namespace helpers derive version-free archive prefixes from the real
 //! dependency manifest and check the resulting prefix set.
 

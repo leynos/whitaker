@@ -1026,6 +1026,16 @@ breaching them.
   stubbed inputs; and documentation, assertion diagnostics, and missing-member
   error paths were completed. Date/Author: 2026-12-19, implementation agent
   from CodeRabbit formal-review pre-merge checks and inline findings.
+- D-19. Decision: waive two historical evidence requirements (2026-12-22):
+  that each new test was seen to fail for its intended reason before
+  implementation, and that the installer naming snapshots were committed
+  separately before the refactor (`EP-M1`). Rationale: neither record can be
+  created after the fact without rewriting history. The replay of 2026-12-21
+  shows that all five snapshots match the original packaging API, and that the
+  suites fail against the base. No functional defect is open. The waiver covers
+  this evidence only; `INV-PUBLISHED` is still verified on Linux, macOS and
+  Windows after the 0.4.0 release. Date/Author: 2026-12-22, SRE desk lead, to
+  whom the user delegated the decision.
 
 ## Outcomes & retrospective
 
@@ -2485,7 +2495,7 @@ results.
 
 This replay establishes suite-level failures. Historical evidence that each
 test failed for its intended reason before implementation remains unavailable.
-The acceptance exception remains open.
+The user accepted this exception on 2026-12-22 (D-19).
 
 ### Review round 02 repairs (2026-12-18)
 
