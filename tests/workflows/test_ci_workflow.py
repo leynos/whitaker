@@ -90,10 +90,6 @@ def _assert_steps_in_order(
         search_from = step_index + 1
 
 
-
-
-
-
 def _find_step(job: Mapping[str, Any], name: str) -> dict[str, Any]:
     """Return a named workflow step from the job mapping."""
     match job.get("steps"):
