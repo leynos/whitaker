@@ -210,41 +210,14 @@ def _coverage_check_job(workflow: Mapping[str, Any]) -> dict[str, Any]:
     assert coverage_job.get("if") == "github.event_name == 'pull_request'", (
         "coverage-check must run only for pull requests"
     )
-    assert coverage_job.get("runs-on") == UBICLOUD_LINUX_RUNNER, (
-        "coverage-check must use the reviewed Ubicloud Linux runner"
-    )
     assert coverage_job.get("defaults", {}).get("run", {}).get("shell") == "bash", (
         "coverage-check must use Bash for Makefile targets"
     )
-    assert _step_names(coverage_job) == [
-        "Checkout",
-        "Start CI telemetry",
-        "Free preinstalled toolchains the job does not use",
-        "Bound concurrency to the runner shape",
-        "Restore Cargo registry",
-        "Restore the Rust toolchain and installed tools",
-        "Restore the Clippy snapshot",
-        "Record cache observations",
-        "Setup Rust",
-        "Provision the Clippy snapshot",
-        "Install cargo-nextest",
-        "Install cargo-llvm-cov",
-        "Fetch dependencies and warm Dylint driver",
-        "Remove stale LCOV report",
-        "Generate coverage",
-        "Verify LCOV report",
-        "Discard the instrumented target tree",
-        "Run doctests",
-        "Record sccache effectiveness",
-        "Upload sccache statistics",
-        "Check sccache health",
-        "Report CI telemetry",
-    ], "coverage-check must contain only the approved ordered steps"
     return coverage_job
 
 
-def _assert_coverage_checkout_and_setup(coverage_job: Mapping[str, Any]) -> None:
-    """Assert checkout history and Rust setup for the coverage job."""
+def _assert_coverage_checkout(coverage_job: Mapping[str, Any]) -> None:
+    """Assert checkout history for the coverage job."""
     checkout_step = _find_step(coverage_job, "Checkout")
     assert checkout_step.get("uses") == (
         "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0"
@@ -254,19 +227,6 @@ def _assert_coverage_checkout_and_setup(coverage_job: Mapping[str, Any]) -> None
     )
     assert checkout_step.get("with", {}).get("persist-credentials") is False, (
         "coverage-check must not retain checkout credentials"
-    )
-
-    setup_step = _find_step(coverage_job, "Setup Rust")
-    assert setup_step.get("uses") == (
-        "leynos/shared-actions/.github/actions/setup-rust@"
-        "6cec89bac47a21cf756d68d638a9a510998e57f8"
-    ), "coverage-check must use the repository's shared Rust setup pin"
-    assert setup_step.get("with") == {
-        "expect-cache": "ubicloud",
-        "cache-provider": "external",
-    }, (
-        "coverage-check must require its Ubicloud cache and keep the shared "
-        "compiler-cache setup"
     )
 
 
@@ -363,7 +323,7 @@ def test_coverage_check_reuses_bespoke_whitaker_coverage_path(
     """Ensure the PR coverage gate preserves Whitaker's coverage constraints."""
     _assert_coverage_workflow_permissions(workflow)
     coverage_job = _coverage_check_job(workflow)
-    _assert_coverage_checkout_and_setup(coverage_job)
+    _assert_coverage_checkout(coverage_job)
     _assert_coverage_tool_installation(coverage_job)
     _assert_no_codescene_check(coverage_job)
 

@@ -73,6 +73,7 @@ CACHE_KEY_WRITERS: dict[str, str] = {
     "cargo-registry-lint-v1-": "linux-full",
     "tools-lint-v1-": "linux-full",
     "dylint-tools-v1-": "linux-full",
+    "clippy-snapshot-v1-": "linux-full",
     # No `sccache-*` family is listed, and none may be. `setup-rust` points
     # every Ubicloud lane's sccache at Ubicloud's cache proxy, so no lane
     # archives `~/.cache/sccache` and there is no directory for a family to

@@ -26,7 +26,8 @@ name: Coverage (main)
 # `coverage-upload` measures and uploads on a GitHub-hosted runner and saves no
 # cache. No job warms one for `ci.yml`'s `coverage-check`, which also runs on a
 # GitHub-hosted runner and builds cold. `ci.yml`'s `linux-full` also runs on
-# push to `main`, as the writer for the lint lane's keys and shapes.
+# push to `main`, as the writer for the lint lane's keys and shapes and for
+# the Clippy snapshot.
 
 on:
   push:

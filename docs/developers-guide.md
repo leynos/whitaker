@@ -1077,7 +1077,7 @@ Table: Cache ownership for the Ubicloud Linux lanes.
 | `tools-coverage-v1-`          | `~/.rustup`, `~/.cargo/bin`, `~/.local/bin`, `~/.cache/uv`, `~/.local/share/uv` | none         | `coverage-check`               |
 | `tools-lint-v1-`              | the same paths plus `~/.cache/merman`                                           | `linux-full` | `linux-full`                   |
 | `dylint-tools-v1-`            | `~/.cache/whitaker-dylint-tools`                                                | `linux-full` | `linux-full`                   |
-| `clippy-snapshot-v1-`         | `~/.cache/whitaker-clippy-snapshot`                                             | none         | `linux-full`, `coverage-check` |
+| `clippy-snapshot-v1-`         | `~/.cache/whitaker-clippy-snapshot`                                             | `linux-full` | `linux-full`, `coverage-check` |
 
 No Ubicloud leg archives a compiler cache, and no `sccache-*` family may appear
 in the table. Every Ubicloud job's sccache reads and writes Ubicloud's cache
@@ -1100,8 +1100,10 @@ and the compiled-tool keys add the Ubuntu release because a binary built on
 Ubuntu 24.04 must never be restored onto 22.04.
 
 The Clippy snapshot key omits those discriminators on purpose. Its content is
-platform-independent Git history, and `linux-full` restores it. The Windows
-lane never restores it.
+platform-independent Git history, and `linux-full` saves and restores it in
+Ubicloud's cache. `coverage-check` also asks for it, but a GitHub-hosted runner
+cannot read that store, so it builds the snapshot itself. The Windows lane never
+restores it.
 
 Restores run on every event. Saves are guarded by
 `github.ref == 'refs/heads/main'` and by a missed restore. A pull request

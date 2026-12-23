@@ -651,8 +651,9 @@ jobs:
 
       # Saves are restricted to the trusted branch, so a pull request reads the
       # published generation without racing another lane for the same key. The
-      # push to `main` makes this job the lint lane's writer, for these archives
-      # and for its compiler cache alike; see the developers' guide.
+      # push to `main` makes this job the lint lane's writer, for these archives,
+      # the Clippy snapshot and its compiler cache alike; see the developers'
+      # guide.
       - name: Save Cargo registry
         if: github.ref == 'refs/heads/main' && steps.cargo-registry.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
@@ -681,6 +682,13 @@ jobs:
         with:
           path: ~/.cache/whitaker-dylint-tools
           key: ${{ steps.dylint-tools.outputs.cache-primary-key }}
+
+      - name: Save the Clippy snapshot
+        if: github.ref == 'refs/heads/main' && steps.clippy-snapshot-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/whitaker-clippy-snapshot
+          key: ${{ steps.clippy-snapshot-cache.outputs.cache-primary-key }}
 
   windows-compat:
     # Runs on the push to `main` as well, to write `main`'s scope of GitHub's
