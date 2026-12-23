@@ -1102,8 +1102,8 @@ Ubuntu 24.04 must never be restored onto 22.04.
 The Clippy snapshot key omits those discriminators on purpose. Its content is
 platform-independent Git history, and `linux-full` saves and restores it in
 Ubicloud's cache. `coverage-check` also asks for it, but a GitHub-hosted runner
-cannot read that store, so it builds the snapshot itself. The Windows lane never
-restores it.
+cannot read that store, so it builds the snapshot itself. The Windows lane
+never restores it.
 
 Restores run on every event. Saves are guarded by
 `github.ref == 'refs/heads/main'` and by a missed restore. A pull request
