@@ -103,7 +103,7 @@ jobs:
 
       - name: Setup Rust
         id: setup-rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
+        uses: leynos/shared-actions/.github/actions/setup-rust@0c0b782314c1d5a9f610c874cb169135d80dcc9b
         with:
           # GitHub-hosted: the Actions cache service is the only backend, so
           # there is no proxy to assert against.
