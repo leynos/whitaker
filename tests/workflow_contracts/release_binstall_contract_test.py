@@ -250,7 +250,12 @@ _GOOD: typ.Final = {
         pytest.param(
             _GOOD | {"steps": [{"uses": f"{BINSTALL_ACTION}@"}, *_GOOD["steps"][1:]]},
             "pinned action",
-            id="an-action-without-a-ref",
+            id="an-action-with-an-empty-ref",
+        ),
+        pytest.param(
+            _GOOD | {"steps": [{"uses": BINSTALL_ACTION}, *_GOOD["steps"][1:]]},
+            "pinned action",
+            id="a-bare-action-path",
         ),
         pytest.param(
             _GOOD | {"needs": "build-installer"},
