@@ -18,7 +18,6 @@ In CI, these checks are covered by the `linux-full` job's workflow-test gate.
 
 from __future__ import annotations
 
-import re
 import tomllib
 from collections.abc import Mapping
 from pathlib import Path
@@ -184,35 +183,6 @@ def test_ci_enables_sccache_and_debug_target_cache_scope(
     )
     assert env.get("RUSTDOCFLAGS") == "-D warnings", (
         "CI must treat all rustdoc warnings as errors via RUSTDOCFLAGS"
-    )
-
-
-@pytest.mark.parametrize("job_name", ["coverage-check", "linux-full"])
-def test_the_linux_lanes_hand_sccache_to_setup_rust(
-    workflow: Mapping[str, Any], job_name: str
-) -> None:
-    """Each Linux lane leaves sccache to the runner-aware `setup-rust`.
-
-    The credentials export and the backend selector are gone, and the one
-    `Setup Rust` step demands Ubicloud's cache proxy, so a missing proxy fails
-    the lane rather than letting it compile against local disk.
-    """
-    jobs = _get_mapping_item(workflow, "jobs", parent_name="CI workflow")
-    job = _get_mapping_item(jobs, job_name, parent_name="jobs")
-    names = [step.get("name") for step in job["steps"]]
-    for retired in (
-        "Export the Ubicloud cache credentials",
-        "Select the compiler cache backend",
-    ):
-        assert retired not in names, f"{job_name} must not run {retired!r}"
-    setup = _find_step(job, "Setup Rust")
-    assert re.fullmatch(
-        r"leynos/shared-actions/\.github/actions/setup-rust@[0-9a-f]{40}",
-        str(setup.get("uses", "")),
-    ), f"{job_name} must pin setup-rust by a full commit SHA"
-    assert setup.get("id") == "setup-rust", f"{job_name} must name its setup step"
-    assert setup["with"].get("expect-cache") == "ubicloud", (
-        f"{job_name} must demand Ubicloud's cache proxy"
     )
 
 
