@@ -237,11 +237,15 @@ test binaries with `--no-run` and executes no test. This replaces the
 tests for the workflow step's command, placement and absence of skip or
 environment overrides are removed, because they pinned workflow text. The
 recipe's packages and the caller's feature selection remain checked, and an
-execution test checks that the compile-only target differs from the baseline
-only by `--no-run`.
+execution test checks that the compile-only target builds both packages with
+`--no-run` and the caller's feature selection.
 
 #### Compile-only consequences
 
 A baseline test that compiles but fails is no longer reported by the
 pull-request baseline step. The scheduled mutation run still executes the
 baseline before it tests a mutant.
+
+`coverage-check` then moved to a GitHub-hosted runner, where it compiles
+without a compiler cache, and the trunk writer `coverage-warmup` was removed.
+The paragraph above on the trunk writer no longer applies.

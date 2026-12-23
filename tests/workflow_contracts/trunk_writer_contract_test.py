@@ -26,6 +26,7 @@ from trunk_writer import (
     writer_violations,
 )
 from ubicloud_workflow_support import (
+    HOSTED_RUNNER_JOBS,
     SUITE_JOBS,
     UBICLOUD_JOBS,
     load_job,
@@ -52,7 +53,8 @@ def _pull_request_lanes_on_gha() -> set[str]:
     return {
         job_name
         for job_name, workflow_name in UBICLOUD_JOBS.items()
-        if _is_pull_request_lane_on_gha(
+        if job_name not in HOSTED_RUNNER_JOBS
+        and _is_pull_request_lane_on_gha(
             load_job(job_name), load_workflow(workflow_name)
         )
     }

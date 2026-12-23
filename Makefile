@@ -450,14 +450,10 @@ mutation-baseline: ## Run the mutation workflow's default-feature baselines
 	$(CARGO) test $(CARGO_LOCKED) -p whitaker
 	$(CARGO) test $(CARGO_LOCKED) -p whitaker_lint_core
 
-# The trunk writer (`coverage-warmup`, in `coverage-main.yml`) compiles the
-# pull-request lanes' shapes on every push to `main` and saves the compiler
-# cache they read, so a pull request's first push does not start cold. This is
-# the compile-only twin of `mutation-baseline`, with the same packages and
-# feature selection and therefore the same test binaries; running these tests
-# there would spend the trunk's time repeating a verdict and could fail the
-# job before it saved anything. `EQUIVALENT_WRITER_COMMANDS` in
-# `tests/workflow_contracts/trunk_writer.py` records the pairing.
+# The compile-only twin of `mutation-baseline`, with the same packages and
+# feature selection and therefore the same test binaries. `coverage-check` runs
+# it, so that a baseline which stops linking fails the pull request without
+# repeating the tests other lanes execute.
 mutation-baseline-build: ## Compile the mutation baselines' tests without running them
 	$(CARGO) test $(CARGO_LOCKED) -p whitaker --no-run
 	$(CARGO) test $(CARGO_LOCKED) -p whitaker_lint_core --no-run

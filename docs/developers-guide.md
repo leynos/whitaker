@@ -1065,18 +1065,19 @@ one constant by value, and rejects a workflow that calls `setup-rust` without
 appearing in its list, so a new caller cannot end up pinned by nobody's rule.
 
 Every cached path has exactly one owner inside its job, and every key family
-has exactly one job permitted to write it.
+has at most one job permitted to write it. The coverage families have none:
+their readers run on GitHub-hosted runners, restore them, and miss.
 
 Table: Cache ownership for the Ubicloud Linux lanes.
 
-| Key family                    | Cached paths                                                                    | Writer            | Restore-only lanes             |
-| ----------------------------- | ------------------------------------------------------------------------------- | ----------------- | ------------------------------ |
-| `cargo-registry-coverage-v1-` | `~/.cargo/registry`, `~/.cargo/git`                                             | `coverage-upload` | `coverage-check`               |
-| `cargo-registry-lint-v1-`     | `~/.cargo/registry`, `~/.cargo/git`                                             | `linux-full`      | `linux-full`                   |
-| `tools-coverage-v1-`          | `~/.rustup`, `~/.cargo/bin`, `~/.local/bin`, `~/.cache/uv`, `~/.local/share/uv` | `coverage-upload` | `coverage-check`               |
-| `tools-lint-v1-`              | the same paths plus `~/.cache/merman`                                           | `linux-full`      | `linux-full`                   |
-| `dylint-tools-v1-`            | `~/.cache/whitaker-dylint-tools`                                                | `linux-full`      | `linux-full`                   |
-| `clippy-snapshot-v1-`         | `~/.cache/whitaker-clippy-snapshot`                                             | `coverage-upload` | `linux-full`, `coverage-check` |
+| Key family                    | Cached paths                                                                    | Writer       | Restore-only lanes             |
+| ----------------------------- | ------------------------------------------------------------------------------- | ------------ | ------------------------------ |
+| `cargo-registry-coverage-v1-` | `~/.cargo/registry`, `~/.cargo/git`                                             | none         | `coverage-check`               |
+| `cargo-registry-lint-v1-`     | `~/.cargo/registry`, `~/.cargo/git`                                             | `linux-full` | `linux-full`                   |
+| `tools-coverage-v1-`          | `~/.rustup`, `~/.cargo/bin`, `~/.local/bin`, `~/.cache/uv`, `~/.local/share/uv` | none         | `coverage-check`               |
+| `tools-lint-v1-`              | the same paths plus `~/.cache/merman`                                           | `linux-full` | `linux-full`                   |
+| `dylint-tools-v1-`            | `~/.cache/whitaker-dylint-tools`                                                | `linux-full` | `linux-full`                   |
+| `clippy-snapshot-v1-`         | `~/.cache/whitaker-clippy-snapshot`                                             | `linux-full` | `linux-full`, `coverage-check` |
 
 No Ubicloud leg archives a compiler cache, and no `sccache-*` family may appear
 in the table. Every Ubicloud job's sccache reads and writes Ubicloud's cache
@@ -1099,8 +1100,10 @@ and the compiled-tool keys add the Ubuntu release because a binary built on
 Ubuntu 24.04 must never be restored onto 22.04.
 
 The Clippy snapshot key omits those discriminators on purpose. Its content is
-platform-independent Git history, its one writer (`coverage-warmup`) and its
-readers all run on Ubicloud Linux, and the Windows lane never restores it.
+platform-independent Git history, and `linux-full` saves and restores it in
+Ubicloud's cache. `coverage-check` also asks for it, but a GitHub-hosted runner
+cannot read that store, so it builds the snapshot itself. The Windows lane
+never restores it.
 
 Restores run on every event. Saves are guarded by
 `github.ref == 'refs/heads/main'` and by a missed restore. A pull request
@@ -1114,32 +1117,22 @@ compiler cache" below explains what that means for a pull request's first push.
 `rolling-release.yml`'s Linux legs reach the same proxy through `setup-rust`;
 only its registry families are archives, and those follow the rule above.
 
-`coverage-main.yml` runs as two jobs on a push to `main`. `coverage-upload`
+`coverage-main.yml` runs as one job on a push to `main`. `coverage-upload`
 measures coverage and uploads it to CodeScene on a GitHub-hosted `ubuntu-24.04`
-runner, which is free on a public repository; a hosted runner writes GitHub's
-cache store, which the Ubicloud lanes never read, so it saves no cache.
-`coverage-warmup`, on Ubicloud, runs `make coverage-build`, `make test-doc`, and
-`make mutation-baseline-build`, and is the writer for the coverage-lane keys
-and for the shared Clippy snapshot. `make coverage-build` compiles the
-instrumented tests `make coverage` builds. Its delegation to `make test` still
-runs that recipe's two nested-build guards, but not the suite's verdict:
-`cargo llvm-cov nextest --no-run` would only report, so
-`scripts/cargo-coverage-build.sh` runs `cargo nextest run --no-run` under
-`cargo llvm-cov show-env`, in the same target directory and under the same
-RUSTFLAGS. `make mutation-baseline-build` compiles the root package's
-default-feature test binaries, which `coverage-build` excludes, without running
-them. `ci.yml`'s `linux-full` runs on push to `main` as well as on pull
-requests, and on that push it publishes the lint-lane keys. A merge that
-`GITHUB_TOKEN` performs, as the Dependabot automerge does, starts no push-event
-workflow, so after one, or after changing a lint-lane tool pin, the pinned
-toolchain, or a cache generation, dispatch both writers against `main`:
+runner, which is free on a public repository; it saves no cache.
+`make coverage-build` compiles the instrumented tests `make coverage` builds
+without judging them. No workflow runs it now that `coverage-check` is hosted.
+`ci.yml`'s `linux-full` runs on push to `main` as well as on pull requests, and
+on that push it publishes the lint-lane keys. A merge that `GITHUB_TOKEN`
+performs, as the Dependabot automerge does, starts no push-event workflow, so
+after one, or after changing a lint-lane tool pin, the pinned toolchain, or a
+cache generation, dispatch the writer against `main`:
 
 ```sh
 gh workflow run ci.yml --repo leynos/whitaker --ref main
-gh workflow run coverage-main.yml --repo leynos/whitaker --ref main
 ```
 
-Until they run, each lane restores the previous generation through its
+Until it runs, a lane restores the previous generation through its
 `restore-keys` prefix and reports the miss in the job summary.
 
 An archive-based cache needs no empty-directory guard. A restore whose key
@@ -1186,9 +1179,10 @@ make clippy-snapshot \
 In CI, the three Linux suite lanes restore `~/.cache/whitaker-clippy-snapshot`
 before `Setup Rust`. After it, "Provision the Clippy snapshot" runs
 `make clippy-snapshot-bundle` only on a cache miss, installs with
-`make clippy-snapshot`, and appends `make dylint-env` to `GITHUB_ENV`.
-`coverage-warmup` is the snapshot cache's only writer. The Windows lane cannot
-restore a Linux archive, so it bundles and verifies on every run.
+`make clippy-snapshot`, and appends `make dylint-env` to `GITHUB_ENV`. No job
+saves the snapshot cache, so a lane bundles it afresh when it misses. The
+Windows lane cannot restore a Linux archive, so it bundles and verifies on
+every run.
 
 As its last validation step, `linux-full` runs `make dylint-tools`, whose
 pinned archives download from GitHub, and only afterwards denies `github.com` in
@@ -1223,9 +1217,7 @@ its `bin` directory to `PATH` before invoking the script. `linux-full` owns
 that directory as a cache, so a warm generation skips the download entirely.
 The coverage lanes restore no such cache. `coverage-check` and `coverage-main`'s
 `coverage-upload` run `make dylint-tools` and then append the root's `bin` to
-`GITHUB_PATH`; `coverage-warmup` runs the install alone, because the
-trunk-writer rule makes it run every compiling command its reader runs and it
-runs no tests. The two test lanes need the binary because `tests/parity.rs` runs
+`GITHUB_PATH`. The two test lanes need the binary because `tests/parity.rs` runs
 `cargo dylint` against a generated fixture, and Cargo discovers a subcommand
 only through `PATH`, so installing without exporting leaves the test reporting
 `no such command: dylint`. The step downloads the same digest-verified archive,
@@ -1398,10 +1390,10 @@ wiring and the pin. `windows-compat` carries the pair too; its record says
 `unsupported-os` and has no CPU figures. A job added to `ci.yml` without the
 pair reads as a missing record to the collector.
 
-On the three lanes that use the `gha` backend, `coverage-check`, `linux-full`
-and `coverage-warmup` (the hosted `coverage-upload` runs with sccache off,
-since GitHub's cache service throttled its writes), the statistics are uploaded
-as a `sccache-stats-<job>` artefact under `if: always()`, and then
+On the one gate lane that uses the `gha` backend, `linux-full` (the hosted
+`coverage-check` and `coverage-upload` run with sccache off, since GitHub's
+cache service throttles writes), the statistics are uploaded as a
+`sccache-stats-<job>` artefact under `if: always()`, and then
 `scripts/check_sccache_health.py --expect-location ghac` reads the JSON and
 fails the job on a broken integration: a cache location other than `ghac`, zero
 compile requests, every store failing, or every read failing. Those last two
@@ -1423,8 +1415,7 @@ Isolated errors below it produce warnings instead. A proxy hiccup costs one
 compile, and failing the lane on it would make a pull request depend on an
 external service's good day, which is what moving CodeScene off the
 pull-request lane removed. The upload comes before the check so the evidence
-survives the failure, and `coverage-warmup` runs the check last so a failure
-cannot cost it its cache saves.
+survives the failure.
 `tests/workflow_contracts/sccache_health_contract_test.py` holds that order in
 every gha lane, and `make test-sccache-health` tests the checker, including its
 doctests; `linux-full` runs it.
@@ -1540,8 +1531,7 @@ The measurements that showed it are these:
   `linux-full` read 0 of 1,077 compilations from the cache and took 29m07s,
   against 11 to 14 minutes warm. Nothing in `main`'s scope had compiled its
   shapes: `ci.yml` then ran only on `pull_request` and `workflow_dispatch`, and
-  `coverage-upload`, the only trunk job, built the instrumented shape (it is now
-  `coverage-warmup`, on Ubicloud).
+  `coverage-upload`, the only trunk job, built the instrumented shape.
 - Run [35825656071][whitaker-run-35825656071], the first trunk run on the
   proxy, which was cold as well. It spent 35m54s in `Generate coverage` and was
   cancelled at the 40-minute limit before it reached its saves.
@@ -1552,18 +1542,17 @@ The rule is therefore that every pull-request lane on the Actions backend has
 exactly one trunk writer: a job that runs on a push to `main` and nothing
 broader, runs unconditionally there, declares the same compile environment, and
 runs every `make` or `cargo` command the lane runs, so the two compile the same
-shapes. `coverage-warmup` writes for `coverage-check`. `linux-full` writes for
-itself, because `ci.yml` runs it on the push. That makes its shapes the lane's
-by construction, where a separate job would be a copy that could drift, and the
-lane's non-compiling steps add under a minute to a warm run. No other job may
-run on that push, since each would be a second writer to `main`'s scope.
-`windows-compat` is the exception that proves it: it runs there to write
-GitHub's own store, which the Ubicloud lanes never read, so a pull request's
-first Windows push starts from a warm compiler cache and a restored Dylint
-driver instead of a cold one (#457). `coverage-check` already runs on pull
-requests alone. A pull request cannot write `main`'s scope at all. Its writes
-land in its own ref's scope, so the pull-request lanes only ever read the
-trunk's store.
+shapes. `linux-full` writes for itself, because `ci.yml` runs it on the push.
+That makes its shapes the lane's by construction, where a separate job would be
+a copy that could drift, and the lane's non-compiling steps add under a minute
+to a warm run. No other job may run on that push, since each would be a second
+writer to `main`'s scope. `windows-compat` is the exception that proves it: it
+runs there to write GitHub's own store, which the Ubicloud lanes never read, so
+a pull request's first Windows push starts from a warm compiler cache and a
+restored Dylint driver instead of a cold one (#457). `coverage-check` is hosted
+and compiles without a compiler cache, so it has no writer. A pull request
+cannot write `main`'s scope at all. Its writes land in its own ref's scope, so
+the pull-request lanes only ever read the trunk's store.
 
 `tests/workflow_contracts/trunk_writer_contract_test.py` holds that shape, with
 the recipe-level pairing in `trunk_writer_recipe_contract_test.py`. It requires
@@ -1611,12 +1600,11 @@ per pull request on Linux, and no other Linux job executes tests at all.
 
 Table: Jobs that execute the Rust test suite.
 
-| Job               | Platform         | Command                                                                | Role                                                      |
-| ----------------- | ---------------- | ---------------------------------------------------------------------- | --------------------------------------------------------- |
-| `coverage-check`  | Ubicloud Linux   | `make coverage`, `make test-doc`, `make mutation-baseline-build`       | the single Linux pull-request execution                   |
-| `coverage-upload` | `ubuntu-24.04`   | `make coverage`, `make test-doc`                                       | the trunk baseline, on `main` pushes only                 |
-| `coverage-warmup` | Ubicloud Linux   | `make coverage-build`, `make test-doc`, `make mutation-baseline-build` | warms the lane's builds for its cache; repeats no verdict |
-| `windows-compat`  | `windows-latest` | `make test NEXTEST_PROFILE=ci`                                         | a different platform                                      |
+| Job               | Platform         | Command                                                          | Role                                      |
+| ----------------- | ---------------- | ---------------------------------------------------------------- | ----------------------------------------- |
+| `coverage-check`  | `ubuntu-24.04`   | `make coverage`, `make test-doc`, `make mutation-baseline-build` | the single Linux pull-request execution   |
+| `coverage-upload` | `ubuntu-24.04`   | `make coverage`, `make test-doc`                                 | the trunk baseline, on `main` pushes only |
+| `windows-compat`  | `windows-latest` | `make test NEXTEST_PROFILE=ci`                                   | a different platform                      |
 
 `make coverage` delegates to the `make test` recipe and swaps the driver to
 `cargo llvm-cov nextest`, so the instrumented run keeps one package set, one
@@ -1740,9 +1728,8 @@ Table: Runner placement for repository-owned jobs.
 
 | Job                                               | Workflow                   | Runner                                                                      | Why                                     |
 | ------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------- | --------------------------------------- |
-| `coverage-check`                                  | `ci.yml`                   | `ubicloud-standard-2-ubuntu-2404`                                           | Blocking Linux gate                     |
+| `coverage-check`                                  | `ci.yml`                   | `ubuntu-24.04`                                                              | Not required; GitHub-hosted             |
 | `linux-full`                                      | `ci.yml`                   | `ubicloud-standard-2-ubuntu-2404`                                           | Blocking Linux gate; trunk cache writer |
-| `coverage-warmup`                                 | `coverage-main.yml`        | `ubicloud-standard-2-ubuntu-2404`                                           | Trunk cache writer for `coverage-check` |
 | `coverage-upload`                                 | `coverage-main.yml`        | `ubuntu-24.04`                                                              | Blocks no one; GitHub-hosted            |
 | `windows-compat`                                  | `ci.yml`                   | `windows-latest`                                                            | Ubicloud has no Windows image           |
 | `mutation`                                        | `mutation-testing.yml`     | Reusable workflow's own choice                                              | Nightly, not blocking                   |
@@ -1801,7 +1788,8 @@ cache, not only a warm one. A cold cache is not rare: every change to the
 pinned toolchain or to a compiler flag invalidates all of it, and so did the
 move to Ubicloud's cache proxy.
 
-Table: Measured coverage-lane durations on `ubicloud-standard-2-ubuntu-2404`.
+Table: Coverage-lane durations measured on `ubicloud-standard-2-ubuntu-2404`,
+before the pull-request lane moved to a GitHub-hosted runner.
 
 | Run                                     | Lane              | Cache | `Generate coverage` | Doctests           | Job                              |
 | --------------------------------------- | ----------------- | ----- | ------------------- | ------------------ | -------------------------------- |
@@ -2675,11 +2663,8 @@ the root library, and the core package's ordinary pass uses Nextest with
 `--no-default-features`. The workflow contract tests check the two packages,
 and that each recipe command's feature tokens match the caller's `extra-args`.
 
-The trunk writer runs the compile-only twin. `coverage-warmup` executes
-`make mutation-baseline-build`, which compiles the same test binaries with
-`--no-run` and nothing else, so a pull request's baseline finds the shape warm
-in the compiler cache while the trunk job never repeats the lane's verdict.
-`trunk_writer_recipe_contract_test.py` holds the pairing.
+`coverage-check` is hosted and has no compiler cache, so no trunk job compiles
+these shapes for it.
 
 [ADR 0004](adrs/adr-0004-pin-only-mutation-testing-contract.md) records this
 decision, its 2026-11-11 amendment, its alternatives, and the accepted

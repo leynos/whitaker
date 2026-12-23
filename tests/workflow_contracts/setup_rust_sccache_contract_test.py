@@ -197,9 +197,7 @@ def test_the_rule_reaches_every_ubicloud_job() -> None:
     quietly lost them would pass over the very lanes it exists for.
     """
     for job_name in (
-        "coverage-check",
         "linux-full",
-        "coverage-warmup",
         "build-lints",
         "build-dependency-binaries",
     ):

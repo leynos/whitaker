@@ -31,7 +31,6 @@ RECLAIMING_JOBS = frozenset(
         ("ci.yml", "coverage-check"),
         ("ci.yml", "linux-full"),
         ("coverage-main.yml", "coverage-upload"),
-        ("coverage-main.yml", "coverage-warmup"),
         ("nextest-split-benchmark.yml", "measure"),
     }
 )

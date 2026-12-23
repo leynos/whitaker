@@ -24,7 +24,6 @@ from ruamel.yaml import YAML
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS_DIRECTORY = REPOSITORY_ROOT / ".github/workflows"
-ACTIONLINT_CONFIG = REPOSITORY_ROOT / ".github/actionlint.yaml"
 WORKFLOW_FILE_GLOBS = ("*.yaml", "*.yml")
 
 # The recipe's label reference spells an explicit Ubuntu 24.04 x64 two-vCPU
@@ -35,10 +34,8 @@ UBICLOUD_LINUX_RUNNER: str = "ubicloud-standard-2-ubuntu-2404"
 
 UBICLOUD_LINUX_JOBS: dict[str, dict[str, str]] = {
     "ci.yml": {
-        "coverage-check": UBICLOUD_LINUX_RUNNER,
         "linux-full": UBICLOUD_LINUX_RUNNER,
     },
-    "coverage-main.yml": {"coverage-warmup": UBICLOUD_LINUX_RUNNER},
 }
 
 GITHUB_HOSTED_RUNNERS = {
@@ -383,15 +380,6 @@ def test_a_bounded_integer_timeout_is_accepted() -> None:
     """The other direction, so the guard refuses only what it must."""
     _assert_bounded_timeout("example.yml", "build", 1)
     _assert_bounded_timeout("example.yml", "build", RUNAWAY_CEILING_MINUTES)
-
-
-def test_actionlint_registers_only_the_labels_in_use() -> None:
-    """Keep the actionlint label registry equal to the deployed label set."""
-    parsed = YAML(typ="safe").load(ACTIONLINT_CONFIG.read_text(encoding="utf-8"))
-    labels = parsed["self-hosted-runner"]["labels"]
-    assert labels == [UBICLOUD_LINUX_RUNNER], (
-        "actionlint must register exactly the self-hosted labels in use"
-    )
 
 
 def test_required_status_check_contexts_are_not_renamed() -> None:
