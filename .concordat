@@ -1,5 +1,8 @@
 enrolled: true
 language:
+  primary: rust
+  others:
+    - python
   rust:
     build_defaults:
       exceptions:
