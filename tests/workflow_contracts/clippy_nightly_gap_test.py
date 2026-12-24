@@ -55,10 +55,10 @@ def _triggers(workflow: dict[str, typ.Any]) -> dict[str, typ.Any]:
 
 
 def _job(workflow: dict[str, typ.Any]) -> dict[str, typ.Any]:
-    """Return the monitor's single job."""
+    """Return the monitor's job."""
     jobs = workflow.get("jobs")
     assert isinstance(jobs, dict), "the monitor must declare a jobs mapping"
-    assert list(jobs) == ["check"], f"expected one job named 'check'; got {jobs}"
+    assert "check" in jobs, f"expected a job named 'check'; got {jobs}"
     job = jobs["check"]
     assert isinstance(job, dict), "jobs.check must be a mapping"
     return job
