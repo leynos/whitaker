@@ -112,9 +112,8 @@ fn assert_matches(case: Case<'_>, observed: &Observation) {
     assert_eq!(
         whitaker, observed.clippy,
         concat!(
-            "whitaker check {:?} in fixture {} ({}) must compile the same units as cargo clippy \
-             with ",
-            "the same flags",
+            "whitaker check {:?} in fixture {} ({}) must compile the same units ",
+            "as cargo clippy with the same flags",
         ),
         case.flags, case.fixture, case.cwd
     );

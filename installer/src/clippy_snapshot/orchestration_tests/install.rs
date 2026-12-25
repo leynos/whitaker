@@ -225,9 +225,8 @@ fn an_existing_generation_with_wrong_metadata_is_rejected_not_repaired() {
             && !ports.metadata.has_call_starting_with("write ")
             && ports.repo.calls().is_empty(),
         concat!(
-            "a rejected generation is not published, rewritten, or re-observed: store {:?}, \
-             metadata ",
-            "{:?}, repository {:?}",
+            "a rejected generation is not published, rewritten, or re-observed: ",
+            "store {:?}, metadata {:?}, repository {:?}",
         ),
         ports.store.calls(),
         ports.metadata.calls(),
