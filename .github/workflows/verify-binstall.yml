@@ -216,7 +216,7 @@ jobs:
           ref: ${{ inputs.scripts-ref || github.sha }}
 
       - name: Set up uv for the release scripts
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
 
       - name: Ask whether this version carries a CLI archive
         id: floor
@@ -264,7 +264,7 @@ jobs:
         uses: leynos/shared-actions/.github/actions/install-binstall@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
 
       - name: Set up uv for the release scripts
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
 
       # The root package inherits its version from [workspace.package] (D-3a),
       # so `release_assets.py manifest-version` reads it with tomllib after
@@ -343,7 +343,7 @@ jobs:
         uses: leynos/shared-actions/.github/actions/setup-rust@a84a9e93fef3e4698bc736833c0900e52a9fc3a1
 
       - name: Set up uv for the release scripts
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
 
       - name: Install cargo-binstall
         uses: leynos/shared-actions/.github/actions/install-binstall@b2cfa219798335cf6a19cf622e0bb24b21fe7e9d
