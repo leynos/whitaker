@@ -81,7 +81,7 @@ jobs:
       # rust-prover-tools (digest-checked), caching the verified archives. The
       # run scripts install nothing.
       - name: Install Kani and Verus
-        uses: leynos/shared-actions/.github/actions/install-prover-tools@203eedc136c14c28041e92c06a929383807b3a3f
+        uses: leynos/shared-actions/.github/actions/install-prover-tools@124e252701c3fe8be910f79924f465a2e4cf401b
         with:
           tools: kani verus
           runner-image: ubuntu2404
@@ -113,7 +113,7 @@ jobs:
       group: report-failure-proofs
       cancel-in-progress: false
     steps:
-      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@705e71b7d83d14971184cd0184cc3e3eccf904b6
+      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@124e252701c3fe8be910f79924f465a2e4cf401b
         with:
           lane: proofs
           needs: ${{ toJSON(needs) }}
