@@ -1,16 +1,25 @@
-//! Detects crate-wide shadowing of the compiler built-in macro names.
+//! Surveys how a crate binds the compiler built-in macro names.
 //!
 //! The lint names built-in macros without a module qualifier: the format
 //! family whose invocation position proves a literal sits in expression
 //! position, and `concat!` in the replacement it suggests. A bare name is only
 //! sound to report when the crate cannot substitute its own macro for it, and
-//! a post-expansion early pass has no name resolution to consult. Detection is
-//! therefore syntactic, crate-wide, and deliberately blunt: any matching
-//! `macro_rules!`/`macro` definition, any `use` that binds a matching name, any
-//! glob import, or any `#[macro_use] extern crate` silences the lint for the
-//! whole crate.
+//! a post-expansion early pass has no name resolution to consult. The survey
+//! is therefore syntactic, crate-wide, and deliberately blunt, and it keeps two
+//! facts apart:
 //!
-//! Detection does not model textual or module scope. A definition that could
+//! - *definite shadowing*: a matching `macro_rules!`/`macro` definition, a `use` that binds a
+//!   matching name, or a `#[macro_use] extern crate` silences the lint for the whole crate;
+//! - *a glob import*, which may bind `concat` but cannot quietly replace a format macro that the
+//!   standard prelude also supplies (rustc reports E0659). It only changes how the suggested call
+//!   is spelled.
+//!
+//! The exception is a crate, or module, that the standard prelude does not
+//! reach (`#![no_std]`, `#![no_core]`, `#[no_implicit_prelude]`). There a
+//! glob-bound format macro wins its name silently, so a glob also withholds
+//! format strings.
+//!
+//! The survey does not model textual or module scope. A definition that could
 //! not shadow a given call site still silences the crate. The bias is
 //! deliberate: a false negative is invisible, while a false positive rewrites
 //! working code into a call to something else.
@@ -19,7 +28,8 @@ use rustc_ast::{
     ast::{self, ItemKind, UseTreeKind},
     visit::{self, Visitor},
 };
-use rustc_span::{Symbol, sym};
+use rustc_span::{Symbol, edition::Edition, sym};
+use whitaker_string_literals::rewrite::ConcatPath;
 
 /// Format macros whose invocation position proves a literal is in expression
 /// position.
@@ -52,11 +62,56 @@ pub(crate) const FORMAT_MACRO_NAMES: [&str; 18] = [
 /// Reports whether `name` is one of the RFC's format-macro names.
 pub(crate) fn is_format_macro_name(name: &str) -> bool { FORMAT_MACRO_NAMES.contains(&name) }
 
-/// Reports whether `krate` can substitute a macro named in the built-in set.
-pub(crate) fn shadows_builtin_macros(krate: &ast::Crate) -> bool {
-    let mut detector = ShadowDetector { is_shadowed: false };
-    detector.visit_crate(krate);
-    detector.is_shadowed
+/// Surveys `krate` for every binding fact the lint depends on.
+pub(crate) fn survey_macro_bindings(krate: &ast::Crate) -> MacroBindings {
+    let mut survey = BindingSurvey::default();
+    survey.record_prelude_attributes(&krate.attrs);
+    survey.visit_crate(krate);
+    survey.bindings
+}
+
+/// What a crate's syntax says about the macro names the lint spells bare.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct MacroBindings {
+    is_shadowed: bool,
+    has_glob: bool,
+    prelude: PreludeGaps,
+}
+
+/// The places the standard prelude fails to reach.
+#[derive(Clone, Copy, Default)]
+struct PreludeGaps {
+    /// The crate has no `std`, so no `std` prelude and no `::std` path.
+    is_no_std: bool,
+    /// The crate or one of its modules opts out of the implicit prelude.
+    is_suppressed: bool,
+}
+
+impl MacroBindings {
+    /// Reports whether the crate certainly substitutes a built-in name.
+    pub(crate) const fn shadows_builtins(self) -> bool { self.is_shadowed }
+
+    /// Chooses a spelling of `concat!` that the crate's globs cannot contest.
+    ///
+    /// `::core` is not a path in edition 2015 unless the crate is `no_std`, so
+    /// that edition reaches the macro through `::std` instead.
+    pub(crate) fn concat_path(self, edition: Edition) -> ConcatPath {
+        if !self.has_glob {
+            ConcatPath::Bare
+        } else if edition == Edition::Edition2015 && !self.prelude.is_no_std {
+            ConcatPath::Std
+        } else {
+            ConcatPath::Core
+        }
+    }
+
+    /// Reports whether a format macro's name can still be trusted.
+    ///
+    /// A glob beside a prelude binding is an E0659 error, so a crate that
+    /// compiles uses the built-in. Without that second binding the glob wins.
+    pub(crate) const fn admits_format_strings(self) -> bool {
+        !(self.has_glob && (self.prelude.is_no_std || self.prelude.is_suppressed))
+    }
 }
 
 /// Reports whether `name` is one the lint spells without a module qualifier.
@@ -68,14 +123,24 @@ pub(crate) fn is_builtin_macro_name(name: &str) -> bool {
     name == "concat" || is_format_macro_name(name)
 }
 
-struct ShadowDetector {
-    is_shadowed: bool,
+#[derive(Default)]
+struct BindingSurvey {
+    bindings: MacroBindings,
 }
 
-impl ShadowDetector {
+impl BindingSurvey {
     /// Records a name the crate binds, if it is one the lint spells bare.
     fn record_name(&mut self, name: Symbol) {
-        self.is_shadowed |= is_builtin_macro_name(name.as_str());
+        self.bindings.is_shadowed |= is_builtin_macro_name(name.as_str());
+    }
+
+    /// Records the attributes that take the standard prelude out of reach.
+    fn record_prelude_attributes(&mut self, attributes: &[ast::Attribute]) {
+        for attribute in attributes {
+            self.bindings.prelude.is_no_std |=
+                attribute.has_name(sym::no_std) || attribute.has_name(sym::no_core);
+            self.bindings.prelude.is_suppressed |= attribute.has_name(sym::no_implicit_prelude);
+        }
     }
 
     /// Records an `extern crate` as shadowing when it carries `#[macro_use]`.
@@ -83,22 +148,21 @@ impl ShadowDetector {
     /// Only `#[macro_use]` imports that crate's macro namespace into the
     /// crate root; a plain `extern crate` binds the crate name alone.
     fn record_extern_crate(&mut self, item: &ast::Item) {
-        self.is_shadowed |= item
+        self.bindings.is_shadowed |= item
             .attrs
             .iter()
             .any(|attribute| attribute.has_name(sym::macro_use));
     }
 
-    /// Records a glob import as shadowing, unless the compiler injected it.
+    /// Records a source glob, ignoring the one the compiler injected.
     ///
     /// Every crate is handed `use std::prelude::rust_20xx::*;` before the
-    /// user's items, and that injection is built on `DUMMY_SP`. Counting it
-    /// would silence the lint in every crate, which is not a conservative
-    /// reading of the ambiguity risk — it is the detector switching itself off
-    /// everywhere. A glob that appears in source, whether written directly or
-    /// produced by a macro, has a real location, and only such a glob can carry
-    /// a `concat` binding the suggested call would collide with.
-    fn record_glob(&mut self, tree: &ast::UseTree) { self.is_shadowed |= !tree.span().is_dummy(); }
+    /// user's items, and that injection is built on `DUMMY_SP`. A glob that
+    /// appears in source, whether written directly or produced by a macro, has
+    /// a real location.
+    fn record_glob(&mut self, tree: &ast::UseTree) {
+        self.bindings.has_glob |= !tree.span().is_dummy();
+    }
 
     /// Records the name a `use` tree actually binds, recursing into nesting.
     fn record_use_tree(&mut self, tree: &ast::UseTree) {
@@ -115,24 +179,18 @@ impl ShadowDetector {
                     self.record_use_tree(nested);
                 }
             }
-            // `use module::*` has no segment to inspect, and it can bind
-            // `concat`. A glob-imported `concat` does not shadow it outright,
-            // as a definition would; it makes the name *ambiguous*, so the
-            // suggested bare `concat!(...)` fails with E0659 at the call site
-            // the lint just rewrote. That is the false positive this detector
-            // exists to prevent, caused by a construct the detector cannot
-            // resolve without name resolution. Treating a source-written glob
-            // as shadowing is therefore the sound reading of the bias stated
-            // in the module comment: silence is a cost the user can see and
-            // attribute, while a broken rewrite is not.
+            // `use module::*` has no segment to inspect and can bind
+            // `concat`. That makes the bare name ambiguous rather than
+            // replaced, so it is recorded apart from definite shadowing.
             UseTreeKind::Glob(_) => self.record_glob(tree),
         }
     }
 }
 
-impl<'ast> Visitor<'ast> for ShadowDetector {
+impl<'ast> Visitor<'ast> for BindingSurvey {
     /// Records macro definitions and `#[macro_use] extern crate` items.
     fn visit_item(&mut self, item: &'ast ast::Item) {
+        self.record_prelude_attributes(&item.attrs);
         match &item.kind {
             ItemKind::MacroDef(ident, _) => self.record_name(ident.name),
             ItemKind::ExternCrate(..) => self.record_extern_crate(item),

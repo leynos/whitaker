@@ -281,8 +281,11 @@ fn per_literal_check_rejects_a_suppression_and_a_double_with_the_same_total() {
 
     assert!(
         result.is_err(),
-        "a double at line 10 and a suppression at line 20 must be rejected even though the total \
-         is two"
+        concat!(
+            "a double at line 10 and a suppression at line 20 must be rejected even though the \
+             total ",
+            "is two",
+        )
     );
 }
 

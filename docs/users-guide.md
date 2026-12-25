@@ -2132,29 +2132,35 @@ crate.
 - Files outside the workspace root and generated files beneath the target
   directory, which the user cannot annotate
 
-**Crate-wide opt-out:** if a crate defines its own `println!`, `format!` or
+**Crate-wide opt-out:** if a crate defines its own `println!`, `concat!` or
 other name in the lint's known-macro set — by `macro_rules!`, `macro`, a `use`
-that binds such a name, a glob import, or `#[macro_use] extern crate` — the
-lint switches itself off for that crate. A bare name check is only sound when
-the name cannot be shadowed. The alternative is diagnosing literals passed to a
-user macro whose matcher the rewrite could break.
+that binds such a name, or `#[macro_use] extern crate` — the lint switches
+itself off for that crate. A bare name check is only sound when the name cannot
+be shadowed. The alternative is diagnosing literals passed to a user macro
+whose matcher the rewrite could break.
 
 A `use` counts by the name it *binds*, not by the path it names:
 `use helpers::println as shout` binds `shout` and leaves `println!` untouched.
 
-Glob imports count because they are checked without name resolution: the lint
-cannot tell whether `use some_crate::*` brings in a `concat`. If it does, the
-suggested `concat!(...)` is ambiguous between the imported macro and the
-built-in one, and rustc rejects the rewrite with `E0659` rather than applying
-it. Treating a glob import as disqualifying is the conservative reading — it
-can silence the lint for a crate that merely re-exports a prelude, and since
-that silence is visible here, it is preferable to emitting a suggestion that
-breaks the build.
+**Glob imports:** a glob written in the crate, including the `use super::*` that
+`#[rstest]` cases expand to, does not switch the lint off. It does change the
+suggestion, because `use some_crate::*` might bring in a `concat`, and a bare
+`concat!(...)` would then be rejected as ambiguous (`E0659`):
+
+```rust
+let message = ::core::concat!("first fragment ", "second fragment");
+```
+
+In edition 2015, a crate that has `std` is offered `::std::concat!(...)`.
+
+In a crate with `#![no_std]`, `#![no_core]` or `#[no_implicit_prelude]`, a glob
+can supply `println!` or another format macro with no ambiguity error. Such a
+crate, if it also has a glob, has its plain literals diagnosed but not its
+format strings.
 
 Only a glob written in the crate counts. The compiler prepends
-`use std::prelude::rust_20xx::*;` to every crate, and counting that one would
-switch the lint off everywhere; it is recognized by its missing source
-location, not by its path.
+`use std::prelude::rust_20xx::*;` to every crate, and that one is recognized by
+its missing source location, not by its path.
 
 Diagnostics are localized like the rest of the suite. To trace why a literal
 was or was not diagnosed, run with:

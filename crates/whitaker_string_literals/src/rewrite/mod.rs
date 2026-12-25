@@ -175,17 +175,43 @@ impl<'a> ConcatRewrite<'a> {
     /// ```
     #[must_use]
     pub fn render(&self, indent: usize, newline: Newline) -> String {
-        let one_line = self.render_single_line();
+        self.render_as(ConcatPath::Bare, indent, newline)
+    }
+
+    /// Renders the replacement, naming `concat!` through `path`.
+    ///
+    /// The layout follows [`Self::render`]; the longer head counts towards the
+    /// single-line width.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use whitaker_string_literals::{
+    ///     facts::LiteralBody,
+    ///     rewrite::{ConcatPath, ConcatRewrite, Newline},
+    /// };
+    ///
+    /// let body = LiteralBody::new("left\\\nright");
+    /// let joins = body.scan();
+    /// let rewrite = ConcatRewrite::build(body, &joins).expect("safe join");
+    /// assert_eq!(
+    ///     rewrite.render_as(ConcatPath::Core, 0, Newline::Lf),
+    ///     "::core::concat!(\"left\", \"right\")"
+    /// );
+    /// ```
+    #[must_use]
+    pub fn render_as(&self, path: ConcatPath, indent: usize, newline: Newline) -> String {
+        let one_line = self.render_single_line(path);
         if indent.saturating_add(one_line.len()) <= FORMATTER_WIDTH {
             return one_line;
         }
 
-        self.render_multi_line(indent, newline)
+        self.render_multi_line(path, indent, newline)
     }
 
     /// Renders the whole rewrite as one `concat!(...)` line.
-    fn render_single_line(&self) -> String {
-        let mut replacement = String::from("concat!(");
+    fn render_single_line(&self, path: ConcatPath) -> String {
+        let mut replacement = String::from(path.head());
         for (index, fragment) in self.fragments.iter().enumerate() {
             if index > 0 {
                 replacement.push_str(", ");
@@ -197,10 +223,10 @@ impl<'a> ConcatRewrite<'a> {
     }
 
     /// Renders one fragment per line at the original indentation plus four.
-    fn render_multi_line(&self, indent: usize, newline: Newline) -> String {
+    fn render_multi_line(&self, path: ConcatPath, indent: usize, newline: Newline) -> String {
         let line_ending = newline.as_str();
         let inner_indent = indent.saturating_add(CONTINUATION_INDENT);
-        let mut replacement = String::from("concat!(");
+        let mut replacement = String::from(path.head());
         replacement.push_str(line_ending);
 
         for fragment in &self.fragments {
@@ -213,6 +239,40 @@ impl<'a> ConcatRewrite<'a> {
         push_spaces(&mut replacement, indent);
         replacement.push(')');
         replacement
+    }
+}
+
+/// How a replacement names the `concat!` macro.
+///
+/// A glob import can make the bare name ambiguous, and only the caller knows
+/// whether one is in play.
+///
+/// # Examples
+///
+/// ```
+/// use whitaker_string_literals::rewrite::ConcatPath;
+///
+/// assert_eq!(ConcatPath::default(), ConcatPath::Bare);
+/// ```
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ConcatPath {
+    /// `concat!`, resolved by the caller's scope.
+    #[default]
+    Bare,
+    /// `::core::concat!`, which no import can contest.
+    Core,
+    /// `::std::concat!`, for edition 2015 crates that cannot name `::core`.
+    Std,
+}
+
+impl ConcatPath {
+    /// Returns the invocation up to and including its opening parenthesis.
+    const fn head(self) -> &'static str {
+        match self {
+            Self::Bare => "concat!(",
+            Self::Core => "::core::concat!(",
+            Self::Std => "::std::concat!(",
+        }
     }
 }
 

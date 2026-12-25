@@ -111,8 +111,11 @@ fn assert_matches(case: Case<'_>, observed: &Observation) {
     let whitaker: Vec<String> = observed.run.artefacts.keys().iter().cloned().collect();
     assert_eq!(
         whitaker, observed.clippy,
-        "whitaker check {:?} in fixture {} ({}) must compile the same units as cargo clippy with \
-         the same flags",
+        concat!(
+            "whitaker check {:?} in fixture {} ({}) must compile the same units as cargo clippy \
+             with ",
+            "the same flags",
+        ),
         case.flags, case.fixture, case.cwd
     );
 

@@ -4950,6 +4950,20 @@ into a plain `LiteralFacts` value and hands everything else to
 `whitaker_string_literals`, which is rustc-free; that split is what makes the
 policy verifiable without a compiler.
 
+### Definite shadowing and glob imports are separate facts
+
+`crates/string_continuation_style/src/driver/shadow.rs` surveys the expanded
+crate once and returns `MacroBindings`. Ask it the question rather than reading
+a flag: `shadows_builtins` silences the crate, `concat_path` chooses how the
+suggestion spells `concat!`, and `admits_format_strings` says whether a format
+macro's name can still be trusted. A new source of ambiguity belongs in the
+survey, behind one of those three queries. ADR 0019's amendment records the
+compiler behaviour they rest on; re-check it on a toolchain bump.
+
+The spelling is a `ConcatPath` passed to `ConcatRewrite::render_as` in
+`whitaker_string_literals`. That crate renders the path it is given and does
+not decide which one is sound.
+
 ### `is_source_literal` is the only trustworthy provenance test for format strings
 
 `FormatArgs::is_source_literal` is true only when the format string was written

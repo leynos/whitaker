@@ -260,8 +260,10 @@ fn nested_cargo_harnesses_are_governed_by_the_whole_package_override(
 
     let Some((index, governing)) = governing_override(&overrides, "slow-timeout", HARNESS) else {
         panic!(
-            "profile.{}: no override with a slow-timeout selects {} {}, so its nested-Cargo \
-             harnesses fall to the base bound",
+            concat!(
+                "profile.{}: no override with a slow-timeout selects {} {}, so its nested-Cargo ",
+                "harnesses fall to the base bound",
+            ),
             profile.0, HARNESS.binary.0, HARNESS.name.0
         );
     };

@@ -1,0 +1,31 @@
+// run-rustfix
+// compile-flags: --edition=2021
+#![warn(string_continuation_style)]
+
+//! A glob produced by a macro, as `#[rstest]` cases produce one.
+//!
+//! `#[rstest]` expands each `#[case]` into a module opening with
+//! `use super::*;`. The stand-in macro below does the same, so the only glob in
+//! this crate is one the user did not type. The literal is still reported.
+
+#[path = "support.rs.inc"]
+mod support;
+
+macro_rules! cases {
+    ($($name:ident),*) => {
+        $(mod $name {
+            use super::*;
+
+            pub fn run() -> usize { VALUE.len() }
+        })*
+    };
+}
+
+const VALUE: &str = ::core::concat!("alpha ", "beta");
+const _: () = assert!(support::same_bytes(VALUE.as_bytes(), b"alpha beta"));
+
+cases!(case_1, case_2);
+
+fn main() {
+    let _ = (case_1::run(), case_2::run());
+}

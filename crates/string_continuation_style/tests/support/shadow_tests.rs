@@ -1,4 +1,4 @@
-//! Fixtures for the crate-wide built-in macro shadow detector.
+//! Fixtures for the crate-wide built-in macro binding survey.
 //!
 //! Every case builds the smallest syntax tree that reaches one detector arm, so
 //! a regression names the arm it broke rather than a whole-crate silence. The
@@ -44,11 +44,16 @@ use rustc_span::{
     sym,
 };
 
-use super::shadows_builtin_macros;
+use super::survey_macro_bindings;
 
-/// Reports whether the fixture built by `build` trips the detector.
+#[path = "glob_binding_tests.rs"]
+mod glob_binding;
+
+/// Reports whether the fixture built by `build` definitely shadows a name.
 fn detects_shadowing(build: impl FnOnce() -> Vec<ast::Item>) -> bool {
-    create_default_session_globals_then(|| shadows_builtin_macros(&krate(build())))
+    create_default_session_globals_then(|| {
+        survey_macro_bindings(&krate(build())).shadows_builtins()
+    })
 }
 
 fn empty_attrs() -> AttrVec { AttrVec::new() }
@@ -128,7 +133,10 @@ fn source_glob(module: Name) -> UseTree {
 /// Returns a span with a real location, distinct from `DUMMY_SP`.
 fn source_span() -> Span { Span::with_root_ctxt(BytePos(1), BytePos(2)) }
 
-fn macro_def(name: Name) -> ItemKind {
+fn macro_def(name: Name) -> ItemKind { macro_item(name, true) }
+
+/// Builds a `macro_rules!` item, or a `macro` item when `is_macro_rules` is off.
+fn macro_item(name: Name, is_macro_rules: bool) -> ItemKind {
     ItemKind::MacroDef(
         name.ident(),
         MacroDef {
@@ -137,7 +145,7 @@ fn macro_def(name: Name) -> ItemKind {
                 delim: Delimiter::Brace,
                 tokens: TokenStream::new(Vec::new()),
             }),
-            macro_rules: true,
+            macro_rules: is_macro_rules,
             eii_declaration: None,
         },
     )
@@ -173,16 +181,21 @@ fn nested(trees: Vec<UseTree>) -> UseTreeKind {
 fn extern_crate(name: Name, has_macro_use: bool) -> ast::Item {
     let mut crate_item = item(ItemKind::ExternCrate(None, name.ident()));
     if has_macro_use {
-        let generator = AttrIdGenerator::new();
-        crate_item.attrs.push(attr::mk_attr_word(
-            &generator,
-            AttrStyle::Outer,
-            Safety::Default,
-            sym::macro_use,
-            DUMMY_SP,
-        ));
+        crate_item.attrs.push(word_attribute(sym::macro_use));
     }
     crate_item
+}
+
+/// Builds the bare word attribute `#[name]`.
+fn word_attribute(name: Symbol) -> ast::Attribute {
+    let generator = AttrIdGenerator::new();
+    attr::mk_attr_word(
+        &generator,
+        AttrStyle::Outer,
+        Safety::Default,
+        name,
+        DUMMY_SP,
+    )
 }
 
 fn inline_module(name: Name, inner: ast::Item) -> ast::Item {
@@ -217,6 +230,14 @@ fn a_macro_rules_definition_of_a_builtin_name_shadows() {
 #[test]
 fn a_definition_reaching_concat_shadows() {
     assert!(detects_shadowing(|| vec![item(macro_def("concat".into()))]));
+}
+
+#[test]
+fn a_macro_item_of_a_builtin_name_shadows() {
+    assert!(detects_shadowing(|| vec![item(macro_item(
+        "concat".into(),
+        false
+    ))]));
 }
 
 #[test]
@@ -260,38 +281,6 @@ fn a_nested_use_tree_is_searched() {
         vec![item(use_tree("helpers".into(), branches))]
     });
     assert!(is_shadowed);
-}
-
-#[test]
-fn a_source_glob_shadows_because_it_can_make_concat_ambiguous() {
-    let is_shadowed =
-        detects_shadowing(|| vec![item(ItemKind::Use(source_glob("helpers".into())))]);
-    assert!(is_shadowed);
-}
-
-#[test]
-fn a_source_glob_nested_inside_a_use_tree_shadows() {
-    let is_shadowed = detects_shadowing(|| {
-        vec![item(use_tree(
-            "helpers".into(),
-            nested(vec![source_glob("inner".into())]),
-        ))]
-    });
-    assert!(is_shadowed);
-}
-
-#[test]
-fn the_injected_prelude_glob_does_not_shadow() {
-    // The compiler prepends `use std::prelude::rust_20xx::*;` to every crate
-    // with a no-location span. Counting it would silence the lint everywhere,
-    // which is why the detector tests the span rather than the glob kind.
-    let is_shadowed = detects_shadowing(|| {
-        vec![item(use_tree(
-            "std::prelude::rust_2024".into(),
-            UseTreeKind::Glob(DUMMY_SP),
-        ))]
-    });
-    assert!(!is_shadowed);
 }
 
 #[test]

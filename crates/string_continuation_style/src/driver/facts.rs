@@ -14,7 +14,7 @@ use rustc_span::{NormalizedPos, Pos, Span};
 use whitaker_string_literals::{
     classification::{ContinuationDisposition, classify},
     facts::{CaptureStatus, LiteralContext, LiteralFacts},
-    rewrite::{Newline, cooked_literal_body, gate::preserves_value},
+    rewrite::{ConcatPath, Newline, cooked_literal_body, gate::preserves_value},
 };
 
 use super::{
@@ -40,6 +40,8 @@ pub(crate) struct SourceContext<'cx, 'tcx> {
     pub(crate) cx: &'cx EarlyContext<'tcx>,
     /// Workspace policy deciding whether a literal's file may be rewritten.
     pub(crate) edit_policy: &'cx SourceEditPolicy,
+    /// Spelling of `concat!` that this crate's imports cannot contest.
+    pub(crate) concat_path: ConcatPath,
 }
 
 /// A validated replacement and the continuation spans it will label.
@@ -189,7 +191,7 @@ fn source_literal_rewrite(
     Some(LiteralRewrite {
         literal_span,
         join_spans,
-        replacement: rewrite.render(indent, newline),
+        replacement: rewrite.render_as(context.concat_path, indent, newline),
     })
 }
 
