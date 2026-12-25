@@ -1,6 +1,7 @@
 //! Unit tests for rewrite construction and applicability checks.
 
 use super::{
+    ConcatPath,
     ConcatRewrite,
     Newline,
     cooked_literal_body,
@@ -144,6 +145,35 @@ fn renders_a_multiline_replacement_at_the_original_indentation() {
     assert!(rendered.ends_with(",\r\n    )"));
 }
 
+/// Spells the chosen path and counts its length towards the line width.
+///
+/// The body fits one line with a bare head and overflows with a qualified one.
+#[rstest::rstest]
+#[case::bare(ConcatPath::Bare, "concat!(\"", false)]
+#[case::core(ConcatPath::Core, "::core::concat!(", true)]
+#[case::std(ConcatPath::Std, "::std::concat!(", true)]
+fn renders_the_head_the_path_names(
+    #[case] path: ConcatPath,
+    #[case] head: &str,
+    #[case] is_wrapped: bool,
+) {
+    let body_source = format!("{}\\\n{}", "a".repeat(40), "b".repeat(40));
+    let body = LiteralBody::new(&body_source);
+    let joins = joins_only(body.scan());
+    let rewrite = ConcatRewrite::build(body, &joins).expect("safe join");
+    let rendered = rewrite.render_as(path, 0, Newline::Lf);
+
+    assert!(
+        rendered.starts_with(head),
+        "expected head {head}: {rendered}"
+    );
+    assert_eq!(
+        rendered.contains('\n'),
+        is_wrapped,
+        "unexpected layout for {path:?}: {rendered}"
+    );
+}
+
 #[rstest::rstest]
 #[case::cooked("\"alpha\\\nbeta\"", Some("alpha\\\nbeta"))]
 #[case::empty_cooked("\"\"", Some(""))]
@@ -179,8 +209,10 @@ fn validates_the_generated_macro_expression(#[case] source: &str, #[case] expect
 /// a single end-to-end golden cannot enforce.
 #[test]
 fn snapshots_the_rfc_header_rewrite() {
-    let body_source = "HTTP/1.1 {status_line}\\r\\nContent-Length: {}\\r\\n\\\n         \
-                       Content-Type: application/octet-stream\\r\\nConnection: close\\r\\n\\r\\n";
+    let body_source = concat!(
+        "HTTP/1.1 {status_line}\\r\\nContent-Length: {}\\r\\n\\\n         ",
+        "Content-Type: application/octet-stream\\r\\nConnection: close\\r\\n\\r\\n",
+    );
     let body = LiteralBody::new(body_source);
     let joins = joins_only(body.scan());
     let rewrite = ConcatRewrite::build(body, &joins).expect("the header join is safe");

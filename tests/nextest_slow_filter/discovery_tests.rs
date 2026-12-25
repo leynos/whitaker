@@ -54,8 +54,10 @@ fn an_undeclared_directory_target_main_rs_is_discovered_and_reported() {
     assert_eq!(
         names,
         vec!["extra_part", "slow_extra"],
-        "discovery must report the directory target by its directory name and ignore a module \
-         directory with no main.rs"
+        concat!(
+            "discovery must report the directory target by its directory name and ignore a module ",
+            "directory with no main.rs",
+        )
     );
 
     let violations = convention_violations(&targets, REQUIRED_DEFAULT_FILTER);

@@ -70,12 +70,14 @@ pub(crate) fn config() -> TokenPassConfig {
 ///
 /// The bytes are printable ASCII so byte offsets, character boundaries and
 /// SARIF columns all agree, which keeps region assertions readable.
-pub(crate) const FIXTURE_SOURCE: &str = "fn alpha() {\n    let value = compute(1, 2);\n    value \
-                                         + other(value)\n}\nfn beta() {\n    let value = \
-                                         compute(3, 4);\n    value + other(value)\n}\nfn gamma() \
-                                         {\n    let value = compute(5, 6);\n    value - \
-                                         other(value)\n}\nfn delta() {\n    let value = \
-                                         compute(7, 8);\n    value * other(value)\n}\n";
+pub(crate) const FIXTURE_SOURCE: &str = concat!(
+    "fn alpha() {\n    let value = compute(1, 2);\n    value ",
+    "+ other(value)\n}\nfn beta() {\n    let value = ",
+    "compute(3, 4);\n    value + other(value)\n}\nfn gamma() ",
+    "{\n    let value = compute(5, 6);\n    value - ",
+    "other(value)\n}\nfn delta() {\n    let value = ",
+    "compute(7, 8);\n    value * other(value)\n}\n",
+);
 
 /// Build a validated fixture span.
 ///

@@ -28,7 +28,7 @@ use self::{
     depth::{SafeSpans, safe_literal_spans},
     edit_policy::SourceEditPolicy,
     facts::{SourceContext, format_args_rewrite, plain_literal_rewrite},
-    shadow::shadows_builtin_macros,
+    shadow::{MacroBindings, survey_macro_bindings},
 };
 
 mod declaration {
@@ -63,6 +63,7 @@ pub struct StringContinuationStyle {
     safe_spans: SafeSpans,
     edit_policy: Option<SourceEditPolicy>,
     is_disabled_crate: bool,
+    bindings: MacroBindings,
 }
 
 impl Default for StringContinuationStyle {
@@ -77,6 +78,7 @@ impl Default for StringContinuationStyle {
             safe_spans: SafeSpans::default(),
             edit_policy: None,
             is_disabled_crate: false,
+            bindings: MacroBindings::default(),
         }
     }
 }
@@ -87,11 +89,12 @@ impl EarlyLintPass for StringContinuationStyle {
         self.configuration = load_configuration();
         self.localizer = load_localizer();
         let crate_name = crate_name(cx);
+        self.bindings = survey_macro_bindings(krate);
         // A crate that can substitute its own macro for one of the built-in
         // names makes every bare-name report unsound, so it is disabled
         // wholesale before the walk begins and no span is ever recorded.
         self.is_disabled_crate =
-            self.configuration.is_excluded_crate(&crate_name) || shadows_builtin_macros(krate);
+            self.configuration.is_excluded_crate(&crate_name) || self.bindings.shadows_builtins();
         self.safe_spans = if self.is_disabled_crate {
             SafeSpans::default()
         } else {
@@ -112,17 +115,23 @@ impl EarlyLintPass for StringContinuationStyle {
         let Some(edit_policy) = self.edit_policy.as_ref() else {
             return;
         };
-        let context = SourceContext { cx, edit_policy };
+        let context = SourceContext {
+            cx,
+            edit_policy,
+            concat_path: self.bindings.concat_path(cx.sess().edition()),
+        };
         let candidate = match &expression.kind {
             ast::ExprKind::Lit(_) => {
                 plain_literal_rewrite(&context, expression, &self.safe_spans.plain_literals)
             }
-            ast::ExprKind::FormatArgs(arguments) => format_args_rewrite(
-                &context,
-                expression,
-                arguments,
-                &self.safe_spans.format_strings,
-            ),
+            ast::ExprKind::FormatArgs(arguments) if self.bindings.admits_format_strings() => {
+                format_args_rewrite(
+                    &context,
+                    expression,
+                    arguments,
+                    &self.safe_spans.format_strings,
+                )
+            }
             _ => None,
         };
         let Some(rewrite) = candidate else {

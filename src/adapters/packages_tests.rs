@@ -71,8 +71,10 @@ fn assert_member_facts(member: &PackageFacts) {
             ("client".to_owned(), vec!["extra".to_owned()]),
             ("rootpkg".to_owned(), vec!["default".to_owned()]),
         ])),
-        "an activated dependency must be keyed by its manifest name: the rename replaces the \
-         library name a resolve node reports"
+        concat!(
+            "an activated dependency must be keyed by its manifest name: the rename replaces the ",
+            "library name a resolve node reports",
+        )
     );
 }
 
