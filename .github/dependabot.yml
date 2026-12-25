@@ -25,6 +25,14 @@ updates:
   # Enable version updates for Cargo
   - package-ecosystem: "cargo"
     directory: "/"
+    ignore:
+      # The published `whitaker` crate stays on an older `cargo_metadata`,
+      # because later versions need a newer Rust than it declares. Only the
+      # "Fresh consumer" check shows that, and it is not required, so an
+      # automatic merge would not wait for it. This also holds back the lint
+      # crates' newer version. See the comment beside the dependency in
+      # Cargo.toml, and raise it by hand once that check passes.
+      - dependency-name: "cargo_metadata"
     groups:
       # The rstest-bdd crates release in lockstep and one bumped alone does not
       # build. Cargo counts a 0.x minor as a major, which the catch-all leaves

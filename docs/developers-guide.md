@@ -88,6 +88,51 @@ supplied `HOME` and `XDG_CACHE_HOME`, and refuses any other directory. Two
 concurrent runs of one of these targets in the same checkout would still share
 a tree, so do not run them in parallel.
 
+### Fresh consumer check
+
+The installer check above, like every other gate, builds with this repository's
+lockfile. A user does not inherit it: `cargo install` without `--locked`, and a
+project that depends on one of the crates, get the newest dependencies Cargo
+picks. The `Fresh consumer` workflow builds what they would get. It uses the
+shared
+[`fresh-consumer`](https://github.com/leynos/shared-actions/tree/main/.github/actions/fresh-consumer)
+action, which packages the crates and builds each one in a new resolver-2
+workspace, with no lockfile or resolver setting, on exactly the Rust version it
+declares. The only substitution is that the three crates resolve to each
+other's packaged archives. A resolver-3 build of the same consumer is reported
+for comparison and never changes the verdict.
+
+Table: What the fresh consumer check builds
+
+| Crate                | `rust-version` | Canary                         | Features                   |
+| -------------------- | -------------- | ------------------------------ | -------------------------- |
+| `whitaker-common`    | 1.88           | `common/consumer/canary.rs`    | default                    |
+| `whitaker-installer` | 1.88           | `installer/consumer/canary.rs` | default, `test-support`    |
+| `whitaker`           | 1.91           | `src/main.rs`                  | default (it has no others) |
+
+Each crate declares its own row in `[package.metadata.df12.consumer]` in its
+`Cargo.toml`. The canary for `whitaker` is the shipped entry point, because its
+users install the program; it is built and not run. A feature that enables an
+optional dependency, or names `dependency/feature`, must be added to a feature
+set or to `internal-features` with a reason, or the check fails.
+
+The workflow runs on pull requests that change a `Cargo.toml` or a canary, on
+pushes to `main` that change a published crate, and weekly, because a
+dependency's release can break a user with no change here. A weekly failure
+opens an issue. The check is not required. If it is made required, replace the
+`paths` filter with a job-level condition, because a required check that never
+starts blocks the pull request.
+
+When it fails, the job summary names the dependency, the Rust version it needs
+and the path that brings it in. Report that, and choose between them: require a
+dependency version that supports the declared minimum, drop the dependency, or
+raise `rust-version`. Raising a declared minimum is a compatibility decision
+for the maintainer. Do not make the check pass by pinning `Cargo.lock` or by
+changing the resolver, because neither reaches a user. The root crate's
+`cargo_metadata` requirement is an example of the first choice: it stays on
+0.19, because later versions need a `cargo-platform` whose patch releases keep
+raising their minimum Rust version.
+
 ### Linux release compatibility
 
 Published x86_64 GNU/Linux installer, dependency, and lint artefacts target the
@@ -1729,6 +1774,7 @@ Table: Runner placement for repository-owned jobs.
 | Job                                               | Workflow                   | Runner                                                                      | Why                                     |
 | ------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------- | --------------------------------------- |
 | `coverage-check`                                  | `ci.yml`                   | `ubuntu-24.04`                                                              | Not required; GitHub-hosted             |
+| `fresh-consumer`                                  | `fresh-consumer.yml`       | `ubuntu-latest`                                                             | Not required; GitHub-hosted             |
 | `linux-full`                                      | `ci.yml`                   | `ubicloud-standard-2-ubuntu-2404`                                           | Blocking Linux gate; trunk cache writer |
 | `coverage-upload`                                 | `coverage-main.yml`        | `ubuntu-24.04`                                                              | Blocks no one; GitHub-hosted            |
 | `windows-compat`                                  | `ci.yml`                   | `windows-latest`                                                            | Ubicloud has no Windows image           |
@@ -3548,10 +3594,12 @@ the vendored `clippy_utils`, which track `rustc_private` APIs of one specific
 nightly. A bare date bump breaks both, so the pin moves only through the
 runbooks below, never through an automated bump or to satisfy the freshness
 window. The same coupling means no stable toolchain builds the Dylint lint
-crates and the root `whitaker` crate, so there is no stable MSRV for RT-025 to
-ask for of them. The exception does not cover the published installer:
-`installer/Cargo.toml` declares `rust-version = "1.88"` and the installer
-compatibility checks above keep validating it on that release.
+crates, so there is no stable MSRV for RT-025 to ask for of them. The exception
+does not cover the three published crates, which build on stable Rust and
+declare their minimum: `whitaker-common` and `whitaker-installer` 1.88, and
+`whitaker` 1.91. The [fresh consumer check](#fresh-consumer-check) validates
+all three, and the [installer check](#installer-compatibility) also validates
+the installer with the committed lockfile.
 
 This section names the pinned channel on purpose. The rule treats an exception
 as current only while it names the channel in `rust-toolchain.toml`, so every

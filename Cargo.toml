@@ -92,6 +92,7 @@ rustc_span = { path = "crates/rustc_span", version = "0.4.0" }
 name = "whitaker"
 version.workspace = true
 edition = "2024"
+rust-version = "1.91"
 description = "Whitaker command-line interface"
 include = ["/README.md", "/LICENSE", "/src/**"]
 license.workspace = true
@@ -106,7 +107,15 @@ path = "src/main.rs"
 
 [dependencies]
 camino.workspace = true
-cargo_metadata.workspace = true
+# Do not raise this without the "Fresh consumer" check passing. It is older than
+# the workspace's version on purpose. From 0.22, `cargo_metadata` needs
+# `cargo-platform` 0.3, whose patch releases keep raising their minimum Rust
+# version (0.3.5 needs 1.97), so `cargo install whitaker` would fail on the
+# `rust-version` declared above. 0.20 and 0.21 add the `url` and ICU crates. It
+# can move up once `rust-version` is at least what the newest `cargo-platform`
+# needs. The lint crates are unpublished and share `dylint_testing`'s version;
+# no `cargo_metadata` type leaves `src/adapters/packages.rs`.
+cargo_metadata = "0.19.2"
 clap = { workspace = true, features = ["derive"] }
 metrics.workspace = true
 ortho_config.workspace = true
@@ -133,6 +142,18 @@ trybuild.workspace = true
 whitaker-common.workspace = true
 whitaker-installer = { workspace = true, features = ["test-support"] }
 whitaker_test_macros.workspace = true
+
+# What the fresh-consumer check builds at `rust-version`, with no lockfile. Users
+# run `cargo install whitaker`, so the canary is the shipped entry point itself.
+# It is built and not run, because running it would lint or install.
+[package.metadata.df12.consumer]
+canary = "src/main.rs"
+run = false
+# The package has no features, so there are no default ones to switch off.
+no-default-features = false
+# Keep this equal to `workspace.dependencies.ortho_config`; the canary fails to
+# compile if they differ in a breaking version.
+dependencies = { ortho_config = "0.12.0" }
 
 [package.metadata.binstall]
 pkg-url = "https://github.com/leynos/whitaker/releases/download/v{version}/{name}-{target}-v{version}.tgz"

@@ -1990,6 +1990,12 @@ the authoritative compatibility check for installer changes. The installer
 keeps the `zip` dependency on the 7.2-compatible line because `zip` 8 requires
 Rust 1.88; only its Deflate feature is enabled.
 
+`whitaker-common` declares Rust 1.88 and the root `whitaker` crate Rust 1.91,
+the oldest releases on which each builds with the newest dependencies Cargo
+picks. The [fresh consumer check](developers-guide.md#fresh-consumer-check)
+builds all three published crates that way, because a locked build does not
+show what a user without this repository's lockfile gets.
+
 ### Installer release artefacts (cargo-binstall)
 
 **Decision:** Support `cargo binstall whitaker-installer` by publishing GitHub
