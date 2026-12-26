@@ -288,7 +288,7 @@ fn package_facts(
     dependency_features: Option<&BTreeMap<String, Vec<String>>>,
 ) -> PackageFacts {
     PackageFacts {
-        name: package.name.to_string(),
+        name: package.name.clone(),
         version: package.version.to_string(),
         manifest_path: package.manifest_path.clone(),
         targets: package
