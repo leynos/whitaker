@@ -95,7 +95,7 @@ impl<'s> PreparedIntent<'s> {
 ///    5. the bytes at its range hash to its snippet digest.
 ///
 /// Nothing slices or hashes a range until step 2.4 has passed, which is what
-/// makes [`crate::error::RangeFault`] reachable instead of a panic.
+/// makes [`crate::range::RangeFault`] reachable instead of a panic.
 ///
 /// # Errors
 ///

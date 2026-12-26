@@ -130,6 +130,7 @@ mod tests {
                 "fixture = \"own001\"\n",
                 "compiler_identity = \"57d06900f\"\n",
                 "line_endings = \"{line_endings}\"\n",
+                "\ncaptures = []\n",
                 "\n[recipe]\n",
                 "kind = \"ownership.clone_only_used_by_borrow\"\n",
                 "version = 1\n",

@@ -10,6 +10,10 @@
 //! process boundaries rather than several runs of one process.
 
 #![expect(
+    unused_braces,
+    reason = "the rstest `#[fixture]` expansion wraps its body in a block"
+)]
+#![expect(
     clippy::expect_used,
     reason = "test-binary fixtures construct literal paths and compile-time constants"
 )]
@@ -29,10 +33,18 @@ fn fixture_root() -> camino::Utf8PathBuf {
         .join("fixtures")
 }
 
+/// The test-only fixture directory, which holds rejection fixtures.
+fn tests_data_root() -> camino::Utf8PathBuf {
+    camino::Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data")
+}
+
 /// The `rewrite-spike` binary Cargo built for these tests.
 fn executable() -> camino::Utf8PathBuf {
     camino::Utf8PathBuf::from(env!("CARGO_BIN_EXE_rewrite-spike"))
 }
+
+#[fixture]
+fn world() -> ConformanceWorld { ConformanceWorld::default() }
 
 /// The state one conformance scenario accumulates.
 #[derive(Default)]
@@ -44,8 +56,16 @@ struct ConformanceWorld {
 
 impl ConformanceWorld {
     /// Run the pipeline for the scenario's backend.
+    ///
+    /// A rejection fixture lives in `tests/data/` so it never joins the shared
+    /// corpus the compiler gate reads; every other scenario uses the primary
+    /// fixtures.
     fn run(&self) {
-        let root = fixture_root();
+        let root = match &self.fixture {
+            Some(name) if name.ends_with("-stale-snippet") => tests_data_root(),
+            _ => fixture_root(),
+        };
+
         let report =
             run_pipeline(&self.backend, &root, 3, &executable()).expect("the pipeline must run");
         *self.report.borrow_mut() = Some(report);
@@ -80,13 +100,10 @@ impl ConformanceWorld {
     }
 }
 
-#[fixture]
-fn world() -> ConformanceWorld { ConformanceWorld::default() }
-
 #[given("the {backend} backend")]
 fn given_backend(world: &mut ConformanceWorld, backend: String) { world.backend = backend; }
 
-#[given("the rejection fixture {fixture}")]
+#[given("the rejection fixture \"{fixture}\"")]
 fn given_rejection_fixture(world: &mut ConformanceWorld, fixture: String) {
     world.fixture = Some(fixture);
 }
@@ -97,7 +114,7 @@ fn when_pipeline_every(world: &mut ConformanceWorld) { world.run(); }
 #[when("the pipeline runs that fixture")]
 fn when_pipeline_that(world: &mut ConformanceWorld) { world.run(); }
 
-#[when("the pipeline runs fixture {fixture}")]
+#[when("the pipeline runs fixture \"{fixture}\"")]
 fn when_pipeline_named(world: &mut ConformanceWorld, fixture: String) {
     world.fixture = Some(fixture);
     world.run();
@@ -121,14 +138,16 @@ fn then_every_fixture_passes(world: &ConformanceWorld) {
     );
 }
 
-#[then("the report records confidence {confidence} for {fixture}")]
+#[then("the report records confidence \"{confidence}\" for \"{fixture}\"")]
 fn then_confidence(world: &ConformanceWorld, confidence: String, fixture: String) {
     let report = world.report();
     let found = report
         .fixtures
         .iter()
         .find(|fixture_report| fixture_report.fixture == fixture)
-        .map(|fixture_report| format!("{:?}", fixture_report.confidence).to_lowercase());
+        .map(|fixture_report| format!("{:?}", fixture_report.confidence).to_lowercase())
+        .map(|name| name.replace("reviewrequired", "review_required"))
+        .map(|name| name.replace("locallyreasoned", "locally_reasoned"));
     assert_eq!(
         found.as_deref(),
         Some(confidence.as_str()),
@@ -136,7 +155,7 @@ fn then_confidence(world: &ConformanceWorld, confidence: String, fixture: String
     );
 }
 
-#[then("the fixture passes with diagnostic key {key} for capture {capture}")]
+#[then("the fixture passes with diagnostic key \"{key}\" for capture \"{capture}\"")]
 fn then_rejection_passes(world: &ConformanceWorld, key: String, capture: String) {
     let fixture = world.fixture_report();
     let gates: Vec<String> = fixture
@@ -202,8 +221,8 @@ fn then_shared_start(world: &ConformanceWorld) {
     assert!(
         failure
             .as_deref()
-            .is_some_and(|detail| detail.contains("span") || detail.contains("overlap")),
-        "the fixture must fail on an overlapping plan, got {failure:?}"
+            .is_some_and(|detail| detail.contains("share start offset")),
+        "the fixture must fail on a shared-start plan, got {failure:?}"
     );
 }
 

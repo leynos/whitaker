@@ -75,19 +75,32 @@ fn enumerated_replacement(start: usize, end: usize, replacement: &str) -> String
 
 /// Indices for every list of up to `max_len` edits, allowing repeats.
 fn lists_of(max_len: usize, count: usize) -> Vec<Vec<usize>> {
-    let mut lists = vec![vec![]];
+    // Extend only the previous layer each round, so the total is exactly
+    // `1 + n + n^2 + ... + n^max_len` rather than over-counting repeated
+    // extensions of the same prefix.
+    let mut all = vec![vec![]];
+    let mut layer = vec![vec![]];
     for _ in 0..max_len {
         let mut next = Vec::new();
-        for list in &lists {
+        for list in &layer {
             for index in 0..count {
                 let mut extended = list.clone();
                 extended.push(index);
                 next.push(extended);
             }
         }
-        lists.extend(next);
+        all.extend(next.iter().cloned());
+        layer = next;
     }
-    lists
+    all
+}
+
+/// Build a plan from an edit list, honouring `D4`'s no-empty-file-entry rule.
+fn plan_of(edits: &[TextEdit]) -> TextEditPlan {
+    if edits.is_empty() {
+        return TextEditPlan::new(vec![]);
+    }
+    TextEditPlan::new(vec![FileEdits::new(path(), edits.to_vec())])
 }
 
 /// The independent validity oracle, restated rather than reused.
@@ -127,7 +140,7 @@ fn every_plan_of_up_to_three_edits_agrees_with_the_oracle() {
             .iter()
             .filter_map(|index| edits.get(*index).cloned())
             .collect();
-        let plan = TextEditPlan::new(vec![FileEdits::new(path(), chosen.clone())]);
+        let plan = plan_of(&chosen);
         let outcome = canonicalize_plan(&plan, &declared(), &sources());
         let expected = is_well_formed(&chosen);
         assert_eq!(
@@ -166,7 +179,7 @@ fn every_accepted_plan_applies_and_preserves_untouched_bytes() {
     let edits = every_edit();
     let mut checked = 0usize;
     for chosen in &edits {
-        let plan = TextEditPlan::new(vec![FileEdits::new(path(), vec![chosen.clone()])]);
+        let plan = plan_of(std::slice::from_ref(chosen));
         let Ok(canonical) = canonicalize_plan(&plan, &declared(), &sources()) else {
             continue;
         };

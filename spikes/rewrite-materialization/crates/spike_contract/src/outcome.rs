@@ -13,8 +13,8 @@
 //! [`MaterializeOutcome`] serializes through [`MaterializeOutcomeWire`], a
 //! flat struct, because a fieldless enum variant tag is easy to get wrong and
 //! a flat record is easy to read in a diff. `error` is the rendered
-//! [`SpikeError`]; `diagnostic_key` is repeated beside it so a reader can
-//! group rejections without re-deriving the key from a message.
+//! [`crate::error::SpikeError`]; `diagnostic_key` is repeated beside it so a
+//! reader can group rejections without re-deriving the key from a message.
 
 use serde::{Deserialize, Serialize};
 

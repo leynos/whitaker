@@ -75,9 +75,9 @@ fn an_accepted_report_is_accepted() {
 }
 
 #[test]
-fn a_report_without_an_artefact_is_inconclusive() {
-    // Cargo reports success when there is nothing to do, so an artefact
-    // message is the evidence that this crate was actually built.
+fn a_successful_finish_is_enough_under_cargo_check() {
+    // `cargo check` emits no `compiler-artifact`; the finish message plus a
+    // zero exit status is the whole witness that the crate type-checked.
     let report = CompileReport {
         messages: vec![CargoMessage::BuildFinished { success: true }],
         exit_code: Some(0),
@@ -85,9 +85,24 @@ fn a_report_without_an_artefact_is_inconclusive() {
     assert!(
         matches!(
             classify(CONTROL_PACKAGE, &report),
+            CompileOutcome::Accepted { .. }
+        ),
+        "a successful finish must be accepted under cargo check"
+    );
+}
+
+#[test]
+fn a_zero_exit_without_a_successful_finish_is_inconclusive() {
+    let report = CompileReport {
+        messages: vec![CargoMessage::BuildFinished { success: false }],
+        exit_code: Some(0),
+    };
+    assert!(
+        matches!(
+            classify(CONTROL_PACKAGE, &report),
             CompileOutcome::Inconclusive { .. }
         ),
-        "a run with no artefact must be inconclusive"
+        "a run with no successful finish must be inconclusive"
     );
 }
 

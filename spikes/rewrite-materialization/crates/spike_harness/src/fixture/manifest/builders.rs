@@ -147,6 +147,10 @@ fn build_capture(
         .get(&path)
         .copied()
         .unwrap_or_else(|| Sha256Digest::of_bytes(b""));
+    let snippet_sha256 = match spec.stale_snippet_sha256.as_deref() {
+        Some(declared) => digest_of(fixture, &spec.name, declared)?,
+        None => Sha256Digest::of_bytes(spec.text.as_bytes()),
+    };
     Ok(SemanticCapture {
         name,
         path,
@@ -155,7 +159,7 @@ fn build_capture(
         expansion: spec.expansion.into(),
         base_file_sha256,
         range: ByteRange::new(spec.range[0], spec.range[1]),
-        snippet_sha256: Sha256Digest::of_bytes(spec.text.as_bytes()),
+        snippet_sha256,
         expected_syntax: spec.expected_syntax.into(),
     })
 }

@@ -305,6 +305,17 @@ edited, or partially changed.
 - the source span and enclosing item fingerprint; and
 - any Cargo arguments forwarded by the user.
 
+> **Forward note (14.1.1).** The rewrite-substrate spike in
+> [ADR 0007](../adrs/adr-0007-rust-rewrite-materialization-substrate.md)
+> §Shared spike interface, "Contract refinements (14.1.1)", records three
+> deliberate deviations from this section, which 14.2.1 must reconcile when it
+> defines the production `whitaker_rewrite_model`: unsorted edit input is
+> normalized rather than rejected, because the harness owns sorting; edits that
+> share a start offset and no-op edits (a replacement equal to the bytes it
+> replaces) are rejected; and the plan's `FileEdits` carries no base digest,
+> because the intent's `FileIntent` already does. It also fixes the
+> `ExpectedSyntax` extents and the stable diagnostic-key table for the spike.
+
 ### 6.3. Validation request and result model
 
 ```rust,no_run

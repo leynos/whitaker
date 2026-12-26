@@ -227,11 +227,11 @@ pub fn polonius_flags() -> Vec<String> { vec![String::from("-Zpolonius=next")] }
 
 /// Classify a compile report into an outcome.
 ///
-/// Acceptance requires both a successful exit and a `compiler-artifact` for
-/// `package`. Cargo can report success without building anything, and a
-/// build that produced no library is not evidence that the crate compiled.
-/// A run whose exit code is absent could not be performed and is
-/// [`CompileOutcome::Inconclusive`], never a rejection.
+/// Acceptance requires a successful exit and a successful `build-finished`.
+/// `cargo check` emits no `compiler-artifact`, so the finish message is the
+/// witness that the crate was type-checked. A run whose exit code is absent
+/// could not be performed and is [`CompileOutcome::Inconclusive`], never a
+/// rejection.
 #[must_use]
 pub fn classify(package: &str, report: &CompileReport) -> CompileOutcome {
     let Some(exit_code) = report.exit_code else {
@@ -241,19 +241,26 @@ pub fn classify(package: &str, report: &CompileReport) -> CompileOutcome {
     };
     let warning_codes = codes_at(report, "warning");
     let error_codes = codes_at(report, "error");
-    let built = report.messages.iter().any(
-        |message| matches!(message, CargoMessage::Artefact { package: name } if name == package),
-    );
+    // `cargo check` emits no `compiler-artifact` message at all: it only
+    // type-checks, so no crate is built. The witness that the crate was
+    // actually compiled is therefore the exit status together with a
+    // successful `build-finished`; the package name is kept for the report.
     let finished_successfully = report
         .messages
         .iter()
         .any(|message| matches!(message, CargoMessage::BuildFinished { success: true }));
-    if exit_code == 0 && built && finished_successfully {
+    let mentions_package = report.messages.iter().any(
+        |message| matches!(message, CargoMessage::Artefact { package: name } if name == package),
+    );
+    if exit_code == 0 && finished_successfully {
+        let _ = (package, mentions_package);
         return CompileOutcome::Accepted { warning_codes };
     }
     if exit_code == 0 {
         return CompileOutcome::Inconclusive {
-            cause: format!("the compiler exited zero but built no artefact for `{package}`"),
+            cause: format!(
+                "the compiler exited zero without a successful build-finished for `{package}`"
+            ),
         };
     }
     if error_codes.is_empty() {

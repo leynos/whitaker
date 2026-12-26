@@ -37,6 +37,13 @@ pub struct CaptureSpec {
     pub range: [usize; 2],
     /// The literal text at the range, with escapes.
     pub text: String,
+    /// A deliberately wrong snippet digest, for a rejection fixture.
+    ///
+    /// A success fixture leaves this absent and the loader hashes `text`. A
+    /// rejection fixture sets it so the backend sees a stale capture even
+    /// though the manifest records the true text.
+    #[serde(default)]
+    pub stale_snippet_sha256: Option<String>,
     /// The expected syntactic unit.
     pub expected_syntax: ExpectedSpec,
 }

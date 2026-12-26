@@ -25,17 +25,28 @@ use std::{
 use toml::Value;
 
 /// The spike's package directory.
-fn crates_root() -> PathBuf { ancestor(2).join("crates") }
+fn crates_root() -> PathBuf { spike_root().join("crates") }
 
-/// The spike's workspace root.
-fn spike_root() -> PathBuf { ancestor(2) }
-
-/// Return the `levels`-th ancestor of this package's manifest directory.
-fn ancestor(levels: usize) -> PathBuf {
+/// The spike's workspace root, found by walking up to the directory that holds
+/// `fixtures/`. A fixed ancestor count would depend on where Cargo puts
+/// `CARGO_MANIFEST_DIR` for an integration test.
+fn spike_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
-        .nth(levels)
-        .unwrap_or_else(|| panic!("the package must have {levels} ancestor directories"))
+        .find(|candidate| candidate.join("fixtures").is_dir())
+        .unwrap_or_else(|| panic!("no ancestor of the package holds a `fixtures/` directory"))
+        .to_path_buf()
+}
+
+/// The repository root, found by walking up to the directory that holds both
+/// a `Cargo.toml` and a `spikes/` directory.
+fn repository_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .find(|candidate| {
+            candidate.join("Cargo.toml").is_file() && candidate.join("spikes").is_dir()
+        })
+        .unwrap_or_else(|| panic!("no ancestor of the package is the repository root"))
         .to_path_buf()
 }
 
@@ -254,7 +265,7 @@ fn the_workspace_members_are_the_crate_glob() {
 fn the_root_workspace_does_not_list_the_spike() {
     // REQ-ISOLATION's other half. A root `members` entry would pull the spike
     // into Whitaker's own build and dependency graph.
-    let root = ancestor(3).join("Cargo.toml");
+    let root = repository_root().join("Cargo.toml");
     let text = std::fs::read_to_string(&root)
         .unwrap_or_else(|error| panic!("cannot read `{}`: {error}", root.display()));
     let manifest: Value = toml::from_str(&text).expect("the root manifest must parse");

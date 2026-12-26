@@ -7,7 +7,7 @@ kind = "borrow.remove_then_reinsert"
 version = 1
 confidence = "review_required"
 checker_requirement = "nll"
-may_change = ["allocation", "map_order"]
+may_change = ["map_order", "allocation"]
 signature_change = "none"
 
 [files]

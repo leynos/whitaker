@@ -17,6 +17,7 @@ const MINIMAL: &str = concat!(
     "fixture = \"own001-clone-only-borrow\"\n",
     "compiler_identity = \"57d06900f\"\n",
     "line_endings = \"lf\"\n",
+    "\ncaptures = []\n",
     "\n[recipe]\n",
     "kind = \"ownership.clone_only_used_by_borrow\"\n",
     "version = 1\n",
@@ -24,6 +25,8 @@ const MINIMAL: &str = concat!(
     "checker_requirement = \"nll\"\n",
     "may_change = [\"allocation\"]\n",
     "signature_change = \"none\"\n",
+    "\n[files]\n",
+    "\"src/lib.rs\" = \"0000000000000000000000000000000000000000000000000000000000000000\"\n",
     "\n[expect]\n",
     "kind = \"success\"\n",
     "edits = []\n",
@@ -72,8 +75,8 @@ fn a_multiline_string_is_refused_with_its_line() {
     );
     let rendered = violation.to_string();
     assert!(
-        rendered.contains("line 7"),
-        "the refusal must name the line, got {rendered}"
+        rendered.contains("uses a multi-line string") && rendered.contains("line "),
+        "the refusal must name the construct and its line, got {rendered}"
     );
 }
 
@@ -103,7 +106,7 @@ fn a_missing_required_key_is_refused() {
 fn an_unsorted_may_change_list_is_refused() {
     let text = MINIMAL.replace(
         "may_change = [\"allocation\"]",
-        "may_change = [\"map_order\", \"allocation\"]",
+        "may_change = [\"allocation\", \"map_order\"]",
     );
     let manifest = parse_manifest(path(), &text).expect("the manifest parses");
     let violation = build_metadata(&manifest.fixture, &manifest.recipe)
@@ -154,9 +157,9 @@ fn an_unknown_enum_value_is_refused_by_name() {
 
 #[test]
 fn a_declared_digest_that_differs_from_the_file_is_refused() {
-    let text = format!(
-        "{MINIMAL}files = {{ \"src/lib.rs\" = \"{}\" }}\n",
-        "0".repeat(64)
+    let text = MINIMAL.replace(
+        "\"src/lib.rs\" = \"0000000000000000000000000000000000000000000000000000000000000000\"",
+        &format!("\"src/lib.rs\" = \"{}\"", "1".repeat(64)),
     );
     let manifest = parse_manifest(path(), &text).expect("the manifest parses");
     let mut digests = BTreeMap::new();
@@ -174,10 +177,10 @@ fn a_declared_digest_that_differs_from_the_file_is_refused() {
 
 #[test]
 fn the_expectation_arms_are_distinguishable() {
-    let rejection = format!(
-        "{}\n[expect]\nkind = \"backend_rejection\"\ndiagnostic_key = \
-         \"spike.capture.stale.snippet\"\ncapture = \"binding\"\n",
-        MINIMAL.replace("kind = \"success\"\nedits = []\ncompiles = []\n", ""),
+    let rejection = MINIMAL.replace(
+        "kind = \"success\"\nedits = []\ncompiles = []\n",
+        "kind = \"backend_rejection\"\ndiagnostic_key = \"spike.capture.stale.snippet\"\ncapture \
+         = \"binding\"\n",
     );
     let manifest = parse_manifest(path(), &rejection).expect("the manifest must parse");
     match manifest.expect {

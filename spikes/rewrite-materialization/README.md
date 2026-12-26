@@ -1,12 +1,11 @@
 # Rewrite-materialization spike
 
-This workspace is the shared half of the comparative spike
-[ADR 0007][adr-0007] authorizes. Two candidate syntax backends — `ast-grep` and
-`ra_ap_syntax` — must be compared against one backend-neutral contract, one
-shared capture validator, one edit-plan kernel, and one validation harness. This
-workspace is that shared half. It is a standalone Cargo workspace: the root
-Whitaker workspace does not list it as a member, and no shipped crate depends on
-it.
+This workspace is the shared half of the comparative spike [ADR 0007][adr-0007]
+authorizes. Two candidate syntax backends — `ast-grep` and `ra_ap_syntax` —
+must be compared against one backend-neutral contract, one shared capture
+validator, one edit-plan kernel, and one validation harness. This workspace is
+that shared half. It is a standalone Cargo workspace: the root Whitaker
+workspace does not list it as a member, and no shipped crate depends on it.
 
 The first milestone — 14.1.1 — delivers this workspace, the contract, the
 kernel with its Verus proof, the four primary fixtures, and test-double
@@ -70,8 +69,8 @@ pub trait SpikeBackend {
 ```
 
 A backend sees an immutable source map and an intent, and returns a raw plan or
-a typed error. It gets no filesystem handle, no fixture services, and no harness
-state.
+a typed error. It gets no filesystem handle, no fixture services, and no
+harness state.
 
 `SpikeIntent` carries a `RecipeId`, the declared files with their digests, and
 the `SemanticCapture` list. A capture carries a `CompilerIdentity`, a
@@ -84,20 +83,20 @@ Every `SpikeError` variant maps to exactly one stable key through a single
 `match` in `SpikeError::diagnostic_key`. The table is append-only so a report
 written today stays comparable with one written later.
 
-| Variant                        | Key                                       |
-| ------------------------------ | ----------------------------------------- |
-| `MalformedIntent`              | one `spike.intent.*` key per `IntentFault` |
-| `UnsupportedRecipe`            | `spike.recipe.unsupported`                |
-| `MacroExpansionOnly`           | `spike.capture.macro.expansion_only`      |
-| `MacroCallSiteNotAllowed`      | `spike.capture.macro.call_site_not_allowed` |
-| `MissingSource`                | `spike.capture.source.missing`            |
-| `StaleCapture { File }`        | `spike.capture.stale.file`                |
-| `StaleCapture { Snippet }`     | `spike.capture.stale.snippet`             |
-| `InvalidCaptureRange`          | `spike.capture.range.invalid`             |
-| `UnexpectedSyntax`             | `spike.capture.syntax.unexpected`         |
-| `AmbiguousSyntax`              | `spike.capture.syntax.ambiguous`          |
-| `ConflictingCaptures`          | `spike.capture.conflicting`               |
-| `UnsupportedRecipeVariant`     | `spike.recipe.variant.unsupported`        |
+| Variant                    | Key                                         |
+| -------------------------- | ------------------------------------------- |
+| `MalformedIntent`          | one `spike.intent.*` key per `IntentFault`  |
+| `UnsupportedRecipe`        | `spike.recipe.unsupported`                  |
+| `MacroExpansionOnly`       | `spike.capture.macro.expansion_only`        |
+| `MacroCallSiteNotAllowed`  | `spike.capture.macro.call_site_not_allowed` |
+| `MissingSource`            | `spike.capture.source.missing`              |
+| `StaleCapture { File }`    | `spike.capture.stale.file`                  |
+| `StaleCapture { Snippet }` | `spike.capture.stale.snippet`               |
+| `InvalidCaptureRange`      | `spike.capture.range.invalid`               |
+| `UnexpectedSyntax`         | `spike.capture.syntax.unexpected`           |
+| `AmbiguousSyntax`          | `spike.capture.syntax.ambiguous`            |
+| `ConflictingCaptures`      | `spike.capture.conflicting`                 |
+| `UnsupportedRecipeVariant` | `spike.recipe.variant.unsupported`          |
 
 Harness failures use `spike.harness.*` keys and are never scored against a
 backend: they are inconclusive, not rejections.
@@ -202,10 +201,11 @@ then a canary — a minimal conditional reborrow — that NLL must reject with
 exactly `E0499` and Polonius must accept. The control stops a canary rejected
 for an unrelated reason from selecting the wrong flag.
 
-A compile is accepted only when Cargo reports both a `compiler-artifact` for the
-fixture's library and a successful finish. A deadline hit, a spawn failure, or a
-missing artefact is `Inconclusive`, which fails the run but is never reported as
-a rejection.
+A compile is accepted only when the compiler exits zero and Cargo reports a
+successful `build-finished`; `cargo check` emits no `compiler-artifact`, so the
+finish message is the witness that the crate was type-checked. A deadline hit,
+a spawn failure, or a missing finish is `Inconclusive`, which fails the run but
+is never reported as a rejection.
 
 ## Adding a backend (14.1.2)
 
@@ -226,8 +226,8 @@ Nothing in `spike_harness` changes.
   fixture is measuring a different compiler.
 - `bor002-remove-reinsert` changes map iteration order and allocation, and no
   longer evaluates the reinsertion's `key.to_owned()`. Those are recorded in
-  `may_change` and are not claimed equivalent: ADR 0007 lists
-  "Prove behavioural equivalence of remove/reinsert" as a non-goal.
+  `may_change` and are not claimed equivalent: ADR 0007 lists "Prove
+  behavioural equivalence of remove/reinsert" as a non-goal.
 
 ## Reuse policy
 

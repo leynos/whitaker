@@ -15,18 +15,30 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 use toml::Value;
 
-/// Return the repository root, three levels above this package.
-fn repository_root() -> PathBuf { ancestor(3) }
-
-/// Return the spike's workspace root, two levels above this package.
-fn spike_root() -> PathBuf { ancestor(2) }
-
-/// Return the `levels`-th ancestor of this package's manifest directory.
-fn ancestor(levels: usize) -> PathBuf {
+/// Return the spike workspace root, found by walking up to the directory that
+/// holds `fixtures/`.
+///
+/// A fixed ancestor count is fragile: it depends on where Cargo puts
+/// `CARGO_MANIFEST_DIR` for an integration test, which is the package
+/// directory, not the workspace. Walking to a marker is stable and says what
+/// it means.
+fn spike_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
-        .nth(levels)
-        .unwrap_or_else(|| panic!("the package must have {levels} ancestor directories"))
+        .find(|candidate| candidate.join("fixtures").is_dir())
+        .unwrap_or_else(|| panic!("no ancestor of the package holds a `fixtures/` directory"))
+        .to_path_buf()
+}
+
+/// Return the repository root, found by walking up to the directory that holds
+/// a `Cargo.toml` beside `spikes/`.
+fn repository_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .find(|candidate| {
+            candidate.join("Cargo.toml").is_file() && candidate.join("spikes").is_dir()
+        })
+        .unwrap_or_else(|| panic!("no ancestor of the package is the repository root"))
         .to_path_buf()
 }
 

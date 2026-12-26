@@ -19,10 +19,13 @@ fn snapshot_source() -> String {
         .unwrap_or_else(|error| panic!("cannot read `{}`: {error}", path.display()))
 }
 
-/// Return the source with `//` and `//!` comment lines removed.
-fn code_only(source: &str) -> String {
-    source
-        .lines()
+/// Return the production source: comments and the test module removed.
+///
+/// The test module legitimately builds manifest fixtures that name
+/// `captures`, so only code above `#[cfg(test)]` is scanned.
+fn production_code(source: &str) -> String {
+    let head = source.split("#[cfg(test)]").next().unwrap_or_default();
+    head.lines()
         .filter(|line| !line.trim_start().starts_with("//"))
         .collect::<Vec<&str>>()
         .join("\n")
@@ -30,7 +33,7 @@ fn code_only(source: &str) -> String {
 
 #[test]
 fn the_snapshot_stage_never_names_a_capture() {
-    let code = code_only(&snapshot_source());
+    let code = production_code(&snapshot_source());
     for forbidden in [
         "captures",
         "snippet_sha256",
@@ -48,7 +51,7 @@ fn the_snapshot_stage_never_names_a_capture() {
 fn the_snapshot_stage_reads_only_files_and_digests() {
     // The positive half: the stage must actually do its job, so this is not a
     // test that passes because the file is empty.
-    let code = code_only(&snapshot_source());
+    let code = production_code(&snapshot_source());
     for required in ["manifest.files", "Digest", "line_endings"] {
         assert!(
             code.contains(required),
@@ -69,8 +72,8 @@ fn a_stale_capture_passes_this_stage() {
 
     let raw_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
-        .nth(3)
-        .unwrap_or_else(|| panic!("the harness package must have three ancestor directories"))
+        .find(|candidate| candidate.join("fixtures").is_dir())
+        .unwrap_or_else(|| panic!("no ancestor of the package holds a `fixtures/` directory"))
         .join("fixtures");
     let root = camino::Utf8PathBuf::from_path_buf(raw_root)
         .unwrap_or_else(|path| panic!("the fixture root `{}` must be UTF-8", path.display()));

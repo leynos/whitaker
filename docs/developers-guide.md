@@ -2725,6 +2725,12 @@ Whitaker now ships repository-managed proof tooling for the formal verification
 work introduced around decomposition advice and the clone-detector pipeline.
 Run these commands from the workspace root.
 
+The rewrite-materialization spike (ADR 0007, roadmap item 14.1.1) is a
+standalone workspace under `spikes/rewrite-materialization/`, gated by
+`make spike-rewrite-check`, `make spike-rewrite-test`,
+`make spike-rewrite-fixtures`, and `make verus-rewrite-edit-plan`; its
+`README.md` is its component architecture document.
+
 ### Clone-detector index structure
 
 The clone-detector index code is grouped under

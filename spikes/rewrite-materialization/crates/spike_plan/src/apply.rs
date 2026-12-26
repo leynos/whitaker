@@ -123,7 +123,6 @@ mod tests {
     }
 
     #[rstest]
-    #[case::no_edits("abcdef", vec![], "abcdef")]
     #[case::single_replacement(
         "abcdef",
         vec![TextEdit::new(ByteRange::new(1, 3), "X")],
@@ -179,6 +178,20 @@ mod tests {
             apply(edits, source),
             Ok(String::from(expected)),
             "the forward cursor must produce the expected text"
+        );
+    }
+
+    #[test]
+    fn an_empty_plan_leaves_the_source_unchanged() {
+        let plan = TextEditPlan::new(vec![]);
+        let declared: BTreeSet<WorkspaceRelativePath> = [path("src/lib.rs")].into_iter().collect();
+        let canonical =
+            canonicalize_plan(&plan, &declared, &source_map("abcdef")).expect("an empty plan");
+        let applied = apply_canonical_plan(&canonical, &source_map("abcdef")).expect("application");
+        assert_eq!(
+            applied.get(&path("src/lib.rs")).map(String::as_str),
+            Some("abcdef"),
+            "an empty plan must leave the source byte-identical"
         );
     }
 

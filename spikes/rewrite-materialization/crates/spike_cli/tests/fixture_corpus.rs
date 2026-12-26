@@ -11,6 +11,10 @@
 //! would have to report a failed assertion as an error rather than a failure.
 
 #![expect(
+    unused_braces,
+    reason = "the rstest `#[fixture]` expansion wraps its body in a block"
+)]
+#![expect(
     clippy::expect_used,
     reason = "test-binary fixtures construct literal paths and compile-time constants"
 )]
@@ -38,6 +42,9 @@ use spike_harness::{
     },
 };
 
+#[fixture]
+fn world() -> CorpusWorld { CorpusWorld::default() }
+
 /// The spike's fixture directory.
 fn fixture_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -45,6 +52,17 @@ fn fixture_root() -> PathBuf {
         .nth(2)
         .expect("the CLI package sits two levels below the spike root")
         .join("fixtures")
+}
+
+/// The scratch directory for the corrupted copy, under the build target.
+///
+/// Writing beside the checked-in corpus would leave an untracked
+/// `spikes/rewrite-materialization/corrupted/` directory behind after the
+/// test finishes. The build target is already ignored and cleaned as a unit.
+fn corrupted_root() -> PathBuf {
+    std::env::var("CARGO_TARGET_DIR")
+        .map_or_else(|_| PathBuf::from("target"), PathBuf::from)
+        .join("corrupted")
 }
 
 /// The state one scenario accumulates.
@@ -127,9 +145,6 @@ impl CorpusWorld {
     }
 }
 
-#[fixture]
-fn world() -> CorpusWorld { CorpusWorld::default() }
-
 #[given("the primary fixture corpus")]
 fn given_corpus(world: &CorpusWorld) {
     // Recording the root explicitly keeps the world independent of the
@@ -137,9 +152,9 @@ fn given_corpus(world: &CorpusWorld) {
     let _ = world;
 }
 
-#[given("a copy of fixture {fixture} whose expected output has one changed byte")]
+#[given("a copy of fixture \"{fixture}\" whose expected output has one changed byte")]
 fn given_corrupted_copy(world: &CorpusWorld, fixture: String) {
-    let target = world.root().join("..").join("corrupted").join(&fixture);
+    let target = corrupted_root().join(&fixture);
     std::fs::create_dir_all(&target).expect("the copy directory must be creatable");
     copy_tree(&world.root().join(&fixture), &target);
     let rewritten = target.join("after/src/lib.rs");
@@ -154,7 +169,7 @@ fn given_corrupted_copy(world: &CorpusWorld, fixture: String) {
 #[given("the pinned toolchain")]
 fn given_pinned_toolchain(world: &CorpusWorld) { let _ = world; }
 
-#[given("fixture {fixture}")]
+#[given("fixture \"{fixture}\"")]
 fn given_fixture(world: &CorpusWorld, fixture: String) {
     // Loading it here makes a missing fixture fail at the step that names it,
     // rather than inside a later step's opaque error.
@@ -166,7 +181,7 @@ fn when_corpus_check(world: &CorpusWorld) { world.run_corpus_check(); }
 
 #[when("the corpus check runs on the copy")]
 fn when_corpus_check_on_copy(world: &CorpusWorld) {
-    let copy_root = world.root().join("..").join("corrupted");
+    let copy_root = corrupted_root();
     let utf8 = camino::Utf8Path::from_path(&copy_root).expect("the copy root must be UTF-8");
     let corpus = load_corpus(utf8).expect("the copy corpus must load");
     let mut failures = world.failures.borrow_mut();
@@ -219,7 +234,7 @@ fn then_captures_agree(world: &CorpusWorld) {
     );
 }
 
-#[then("the check fails naming file {path} and the differing offset")]
+#[then("the check fails naming file \"{path}\" and the differing offset")]
 fn then_check_fails_naming(world: &CorpusWorld, path: String) {
     let failures = world.failures.borrow();
     assert!(
@@ -247,7 +262,7 @@ fn then_control_accepted(world: &CorpusWorld) {
     );
 }
 
-#[then("the nll profile rejects the canary with exactly {code}")]
+#[then("the nll profile rejects the canary with exactly \"{code}\"")]
 fn then_nll_rejects_canary(world: &CorpusWorld, code: String) {
     // The probe only reports `Available` when this held, so the assertion is
     // that the reported availability is consistent with the claim.
@@ -279,7 +294,7 @@ fn then_polonius_accepts_canary(world: &CorpusWorld) {
     }
 }
 
-#[then("nll rejects it with error code {code}")]
+#[then("nll rejects it with error code \"{code}\"")]
 fn then_nll_rejects_with(world: &CorpusWorld, code: String) {
     let outcomes = world.outcomes.borrow();
     let outcome = outcomes

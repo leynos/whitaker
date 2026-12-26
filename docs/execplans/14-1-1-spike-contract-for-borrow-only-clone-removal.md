@@ -5,7 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: APPROVED (user approval recorded 2026-12-16; implementation in progress)
+Status: COMPLETE (approved 2026-12-16; implementation and documentation
+complete 2026-12-26)
 
 Branch: `14-1-1-spike-contract-for-borrow-only-clone-removal`
 
@@ -340,13 +341,23 @@ offset an overrun in another.
 - [x] (2026-12-16 20:00Z) Plan approved by the user.
 - [x] (2026-12-16 21:10Z) `EP-M0` workspace and inheritance probe. Transcript in
   `Artefacts and notes`; probe deleted.
-- [ ] `EP-M1` spike workspace, gate wiring, contract model, and capture
-  validation. (in progress: workspace, gate wiring, contract model written)
-- [ ] `EP-M2` edit-plan kernel and Verus proofs.
-- [ ] `EP-M3` primary fixtures, corpus check, and checker profiles.
-- [ ] `EP-M4a` process protocol, test backends, and determinism runner.
-- [ ] `EP-M4b` validation pipeline, report, and conformance suite.
-- [ ] `EP-M5` documentation, reconciliation, and roadmap closure.
+- [x] (2026-12-17 09:30Z) `EP-M1` spike workspace, gate wiring, contract model,
+  and capture validation. Five packages, parity guard tests, lane-contract
+  assertions, and the append-only diagnostic-key table.
+- [x] (2026-12-17 09:30Z) `EP-M2` edit-plan kernel and Verus proof. The kernel,
+  the property oracles, the bounded exhaustive test, and the proof under
+  `verus/rewrite_edit_plan/` are written; `make verus-rewrite-edit-plan` reports
+  `18 verified, 0 errors`, and the seeded fault is rejected.
+- [x] (2026-12-17 09:30Z) `EP-M3` primary fixtures, corpus check, and checker
+  profiles. All four fixtures are byte-exact; the compiler profiles were
+  re-measured on the pinned nightly.
+- [x] (2026-12-17 09:30Z) `EP-M4a` process protocol, test backends, and
+  determinism runner. Twelve doubles registered; the determinism gate runs.
+- [x] (2026-12-17 09:30Z) `EP-M4b` validation pipeline, report, and conformance
+  suite. Both BDD features pass.
+- [x] (2026-12-26) `EP-M5` documentation, reconciliation, and roadmap closure.
+      ADR 0007 amended, RFC 0007 forward note added, README and guides updated,
+      roadmap item 14.1.1 marked done, and Outcomes & retrospective filled.
 
 ## Surprises & discoveries
 
@@ -747,21 +758,36 @@ offset an overrun in another.
 
 ## Outcomes & retrospective
 
-### Budget report (2026-12-16, at `EP-M4`)
+### Budget report (2026-12-26, at completion)
 
 The plan's `Tolerances` section requires an overrun to be *reported, not
-absorbed*. Measured against `git merge-base origin/main HEAD` (`40a85aa5`),
-excluding this ExecPlan file:
+absorbed*. Measured against `git merge-base origin/main HEAD` (`bfda74f9f`
+after the rebase onto `origin/main`), excluding this ExecPlan file and the
+generated spike `Cargo.lock`, and counting each file in the category the
+tolerances define:
 
-| Category      | Budget | Measured | Status           |
-| ------------- | ------ | -------- | ---------------- |
-| Files         | 120    | ~113     | within budget    |
-| Code          | 6,000  | ~13,100  | **over by ~118%** |
-| Fixture data  | 1,200  | ~680     | within budget    |
-| Configuration | 450    | ~250     | within budget    |
-| Documentation | 600    | ~290     | within budget    |
+| Category      | Budget | Measured | Status            |
+| ------------- | ------ | -------- | ----------------- |
+| Files         | 120    | 123      | **over by 3**     |
+| Code          | 6,000  | 14,960   | **over by ~149%** |
+| Fixture data  | 1,200  | 740      | within budget     |
+| Configuration | 450    | 323      | within budget     |
+| Documentation | 600    | 414      | within budget     |
 
-The code overrun is real and is not absorbed. Its causes, in order of size:
+The overruns are real and are not absorbed. The code figure includes the two
+`.proptest-regressions` files and the 400-line split files created at the end;
+excluding the split, the earlier `EP-M4` measurement was ~13,100. The file
+count was 99 at the workspace commit, before the split; the final commit added
+22 split paths and 4 paths from the documentation pass (ADR 0007, RFC 0007, the
+roadmap, and the regenerated `typos.toml`) while removing the two pre-split
+files, reaching 123. Splitting the over-length files added 22 paths on its own
+(the five Verus submodules, `pipeline/gates.rs`, the sibling `*_tests.rs`
+modules, the two test directories, the moved rejection fixture, and the two
+`.proptest-regressions` files) and removed two, so the 400-line rule pushed the
+file budget past 120. Splitting moved lines rather than adding them, but the
+file-count overrun is still reported here for review.
+
+The code overrun's causes, in order of size:
 
 1. **The plan's per-package estimate assumed production code only.** The
    `Tolerances` breakdown adds test lines (`spike_contract` 700 + 650,
@@ -777,17 +803,63 @@ The code overrun is real and is not absorbed. Its causes, in order of size:
    diffing, and report serialization. That is seven adapters, each with its own
    failure modes and tests.
 3. **The rejected `linux-full` wiring and the nextest-profile support** cost
-   code that the first draft did not budget: the spike's own `nextest.toml`,
-   the `SPIKE_REWRITE_TEST` switch, and the lane-contract assertions.
+   code that the first draft did not budget: the spike's own `nextest.toml`, the
+   `SPIKE_REWRITE_TEST` switch, and the lane-contract assertions.
 
-What is *not* over budget: fixtures, configuration, documentation, and files.
-The overrun is confined to Rust source, and the fixture corpus — the part whose
-size follows from the ADR's requirements — landed comfortably inside its
-budget.
+What is *not* over budget: fixtures, configuration, and documentation. The
+fixture corpus — the part whose size follows from the ADR's requirements —
+landed comfortably inside its budget. The file overrun is a direct consequence
+of the 400-line split, not of new scope.
 
 **Recommendation for review:** accept the overrun as the cost of meeting the
 denied-lint policy in a new workspace, or require the harness to be split
 further. Splitting it would not reduce lines, only move them.
+
+### Surprises found while making the gates green
+
+- **`env_remove` after `env` deletes the value just set.** The capability
+  probe's nested `cargo check` set `CARGO_ENCODED_RUSTFLAGS` and then scrubbed
+  `CARGO_ENCODED_RUSTFLAGS` in the loop over inherited variables, so
+  `-Zpolonius=next` never reached the compiler and both profiles ran NLL. The
+  scrub now runs before the sets. This is the single most consequential bug
+  found: it silently made every Polonius expectation a duplicate of NLL.
+- **`cargo check` emits no `compiler-artifact` message.** The plan's `EP-M3`
+  step said acceptance requires one. It does not exist under `check`, so
+  acceptance now rests on a zero exit plus a successful `build-finished`.
+- **The canary must be `bor001`'s `after/` shape.** The first draft's
+  two-slot conditional reborrow is accepted by NLL, and a `contains_key` /
+  `get_mut` pair is also accepted; only the `match get_mut` / `entry` form
+  discriminates, and it was measured to do so on the pinned nightly.
+- **`rstest`'s `#[fixture]` expansion trips `unused_braces`.** The repository
+  answers this with `whitaker_test_macros::allow_fixture_expansion_lints`, but
+  the spike cannot depend on a root-workspace crate without breaking
+  `REQ-ISOLATION`, so the two test binaries carry a file-level
+  `#![expect(unused_braces, reason = ...)]` instead.
+- **`allow-expect-in-tests` does not reach integration-test helpers.** Every
+  `spike_cli` test binary therefore carries a file-level
+  `#![expect(clippy::expect_used, ...)]` for its fixture helpers.
+- **`assert(...) by (compute)` on a `Seq<Edit>` field does not work and can
+  hang.** Indexing a struct field inside a `by (compute)` assertion was not
+  compute-evaluable in the installed Verus, and the earlier attempt to prove
+  the witness that way made verification hang for minutes. The witness now
+  asserts the field equalities separately and bridges inequality through
+  extensional equality (`=~=`) against `seq![...]` literals computed on their
+  own.
+- **Adjacent disjointness needs a per-edit `start <= end` conjunct.** Without
+  it, `e_i <= s_{i+1}` does not chain across an inverted edit, and
+  `L-ADJACENT-IMPLIES-PAIRWISE` is false. `adjacent_disjoint` now asserts
+  `first.start <= first.end` for each pair, which also makes the seeded fault
+  detectable.
+- **The proof needed submodules to stay under the 400-line budget.** The root
+  `verus/rewrite_edit_plan.rs` is now a 41-line module directory; Verus resolves
+  `#[path = "rewrite_edit_plan/model.rs"] mod model;` relative to the proof
+  file's directory, and submodule items shared across lemmas must be `pub` (with
+  `pub open spec fn` for specifications).
+- **Compile admission made the spike's real-compiler tests queue for over an
+  hour.** All Rust compilation on this host waits behind `build-limits-rustc`;
+  a background `make spike-rewrite-test` sat in the queue more than 90 minutes
+  before its nested `cargo check`s ran. This is host load, not a spike defect,
+  and `build-limits-status` stayed healthy throughout.
 
 ### Milestone outcomes
 
@@ -795,9 +867,20 @@ further. Splitting it would not reduce lines, only move them.
   is that fixture packages must live outside the `crates/*` member glob,
   because Cargo rejects two workspace roots in one tree.
 - `EP-M1`: the workspace, gates, contract, and capture validator are in place.
+- `EP-M2`: the edit-plan kernel, property oracles, bounded exhaustive test, and
+  the Verus proof are in place. The proof verifies `18 verified, 0 errors` over
+  the split modules, and the seeded `first.end <= second.start + 1` fault was
+  rejected at `17 verified, 1 errors` before being reverted.
 - `EP-M3`: all four fixtures are byte-exact under an independent Python check
   of range text, digests, and edit application, and `bor001`'s compiler
   outcomes are confirmed on the pinned nightly.
+- `EP-M4a` and `EP-M4b`: the process protocol, twelve test doubles, determinism
+  runner, validation pipeline, report, and both conformance BDD features are in
+  place.
+- `EP-M5`: ADR 0007 is amended in place (repository placement, "Contract
+  refinements (14.1.1)", outstanding decisions, and `rust,ignore` fences), RFC
+  0007 §6.2 carries the forward note, the developers' guide and repository
+  layout carry pointers, and roadmap item 14.1.1 is marked done.
 
 ## Context and orientation
 
@@ -1225,8 +1308,9 @@ concrete. Statements stay here, unproved, until then.
     to three non-interfering faults into a valid synthetic intent. For
     example, it changes a range without changing the file. The expected error
     is the injected fault with the highest precedence.
-  - Artefacts: `crates/spike_contract/src/capture/tests.rs` and
-    `crates/spike_contract/tests/capture_precedence.rs`.
+  - Artefacts: `crates/spike_contract/src/capture.rs` (unit tests) and
+    `crates/spike_contract/tests/capture_precedence/` (`fixtures.rs`, `rules.rs`,
+    `property.rs`).
   - Evidence: run the focused `spike_contract` `capture` filter (see
     `Concrete steps`). The tests fail before `prepare_intent` exists and pass
     afterwards.
@@ -1246,7 +1330,9 @@ concrete. Statements stay here, unproved, until then.
   - Domain: source strings mixing ASCII with multi-byte characters (`é`, `日`,
     and `🦀`). Offsets are drawn from `0..=len + 4` and from near `u64::MAX`.
     Each case runs `prepare`, then canonicalize, then apply.
-  - Artefact: `crates/spike_plan/tests/no_panic.rs`.
+  - Artefact: `crates/spike_plan/tests/plan_properties/concrete.rs` (the
+    `usize::MAX` case) and the generator in
+    `crates/spike_plan/tests/plan_properties/generators.rs`.
   - Evidence: the property passes. The `indexing_slicing` and `string_slice`
     denials prevent unchecked slicing at compile time.
   - Non-vacuity: a counter shows that mid-character offsets were generated. A
@@ -1267,7 +1353,8 @@ concrete. Statements stay here, unproved, until then.
     - The exhaustive test covers every list of up to three edits over a
       four-byte body, with ranges inside `0..=4` and replacements `""`, `"x"`,
       or the original bytes.
-  - Artefacts: `crates/spike_plan/tests/plan_properties.rs` and
+  - Artefacts: `crates/spike_plan/tests/plan_properties/` (`generators.rs`,
+    `properties.rs`, `concrete.rs`) and
     `crates/spike_plan/tests/exhaustive_small_plans.rs`.
   - Evidence: both pass. The recorded class counts show every class was
     reached: empty plan, touching edits, zero-width edit, same-start conflict,
@@ -1286,7 +1373,7 @@ concrete. Statements stay here, unproved, until then.
     code with the production forward cursor. The pipeline's untouched-byte
     check cannot fail once range sets match, so it needs a direct test.
   - Domain: well-formed plans from the generator above.
-  - Artefact: `crates/spike_plan/tests/plan_properties.rs`.
+  - Artefact: `crates/spike_plan/tests/plan_properties/properties.rs`.
   - Evidence: the properties pass. `untouched_bytes_preserved` returns false
     for a hand-corrupted output, naming the first differing offset.
   - Non-vacuity: a seeded off-by-one in the cursor update must fail the
@@ -1390,8 +1477,8 @@ concrete. Statements stay here, unproved, until then.
       `-Zpolonius=off`), the `unavailable` case, a missing
       `compiler-artifact` message, and a deadline hit.
   - Artefacts: `crates/spike_harness/src/profile/` with its unit tests, and
-    `crates/spike_cli/tests/compiler_outcomes.rs` (the only real-compiler
-    test binary).
+    `crates/spike_cli/tests/fixture_corpus.rs` (the only real-compiler test
+    binary).
   - Evidence: `make spike-rewrite-fixtures` prints the outcome table shown in
     `Purpose / big picture`.
   - Non-vacuity:
@@ -1949,7 +2036,7 @@ Assigned: `REQ-DETERMINISM`; decision `D11`.
      | `double-flooding`        | Writes beyond the standard-error cap.                                                                                        |
      | `double-exit-failure`    | Writes an outcome, then exits with status 1.                                                                                 |
 
-     _Table 1: The test-double backends and the behaviour each simulates._
+     *Table 1: The test-double backends and the behaviour each simulates.*
 
      How the doubles reach the expected edits is decided during `EP-M4a`. The
      options are an extra test-only file in the fixture directory, or a
@@ -1985,9 +2072,10 @@ observed through backends).
 1. Red: write `backend_conformance.feature` and its steps, plus unit tests for
    each pipeline stage, using a fake process runner and a fake profile runner.
 2. Green: implement, in `crates/spike_harness/src/`:
-   - `pipeline.rs`: the 11 steps of ADR 0007 §Validation pipeline, as a flat
-     sequence of named stage functions. Each returns a `StageOutcome`, and the
-     pipeline stops at the first failed gate.
+   - `pipeline.rs` and `pipeline/gates.rs`: the 11 steps of ADR 0007
+     §Validation pipeline, split so each file stays under the 400-line
+     budget, as a flat sequence of named stage functions. Each returns a
+     `StageOutcome`, and the pipeline stops at the first failed gate.
      - Step 1 uses `fixture::snapshot` only.
      - Expected rejections stop after step 5.
      - Step 4 calls `spike_plan::canonicalize_plan`.
@@ -2326,11 +2414,10 @@ gate timings.
 
 ### `EP-M0` probe transcript (2026-12-16)
 
-Six checks, run from a throwaway workspace at
-`target/scratch/spike-probe/`: a root `Cargo.toml` with
-`members = ["crates/*"]`, one member library `crates/probe_lib`, and one
-fixture-shaped package `fixtures/probe_fixture` with its own empty `[workspace]`
-table.
+Six checks, run from a throwaway workspace at `target/scratch/spike-probe/`: a
+root `Cargo.toml` with `members = ["crates/*"]`, one member library
+`crates/probe_lib`, and one fixture-shaped package `fixtures/probe_fixture`
+with its own empty `[workspace]` table.
 
 1. `cargo metadata --no-deps` printed `probe_lib` and nothing else. The first
    attempt placed `probe_fixture` under `crates/`, and Cargo rejected the whole
@@ -2348,16 +2435,17 @@ table.
    unknown-field error; writing an invalid key into the probe-local
    `clippy.toml` produced
    `error reading Clippy's configuration file: unknown field
-   'this-is-not-a-clippy-key'` naming the probe's path. The root `clippy.toml`
-   is therefore **not** inherited: the spike must carry its own, and
-   `EP-M1`'s parity test compares the two files.
+   'this-is-not-a-clippy-key'`
+   naming the probe's path. The root `clippy.toml` is therefore **not**
+   inherited: the spike must carry its own, and `EP-M1`'s parity test compares
+   the two files.
 4. Nextest is the same shape: a `nextest.toml` is read from the package's own
    `.config/nextest.toml`, so the spike's own copy is required, as the plan
    assumed.
 5. A fixture-style package copied to
-   `target/rewrite-spike/probecopy/` built with
-   `cargo check --offline` and produced no "believes it's in a workspace"
-   complaint: an explicit empty `[workspace]` table is enough.
+   `target/rewrite-spike/probecopy/` built with `cargo check --offline` and
+   produced no "believes it's in a workspace" complaint: an explicit empty
+   `[workspace]` table is enough.
 6. `rustc -vV` with `RUSTUP_TOOLCHAIN` removed, run from inside that copy,
    reported commit `57d06900fd7d9ee06d3a7f323bb77f17ab3cfaf8`.
 
@@ -2391,6 +2479,50 @@ refused outright, and the exit status was that refusal rather than a borrow
 error. The profile runner must therefore confirm the compiler commit hash
 before every run (it does — see `D5`), because a silent stable fallback would
 make every Polonius outcome a lie.
+
+### Verus proof output and seeded fault (2026-12-26)
+
+`make verus-rewrite-edit-plan` on the final proof, with the root file a 41-line
+module directory under `verus/rewrite_edit_plan/` (`model.rs`, `disjoint.rs`,
+`wellformed.rs`, `forward.rs`, `offset.rs`):
+
+```plaintext
+$ make verus-rewrite-edit-plan
+./scripts/run-verus.sh rewrite-edit-plan
+verification results:: 18 verified, 0 errors
+```
+
+`grep -nE 'assume|admit|external_body' verus/rewrite_edit_plan.rs
+verus/rewrite_edit_plan/*.rs`
+matched nothing, so no trusted assumptions appear in the proof.
+
+Seeded fault: in `verus/rewrite_edit_plan/model.rs`, `adjacent_disjoint` was
+changed from `first.end <= second.start` to `first.end <= second.start + 1`,
+then `make verus-rewrite-edit-plan` was re-run and the file restored:
+
+```plaintext
+$ make verus-rewrite-edit-plan
+./scripts/run-verus.sh rewrite-edit-plan
+error: assertion failed
+  --> .../verus/rewrite_edit_plan/disjoint.rs:44:28
+   |
+44 |                     assert(first.start < edits[1].start && first.end <= edits[1].start);
+   |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ assertion failed
+error: assertion failed
+  --> .../verus/rewrite_edit_plan/disjoint.rs:50:28
+   |
+50 |                     assert(first.end <= edits[1].start);
+   |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ assertion failed
+verification results:: 17 verified, 1 errors
+error: aborting due to 2 previous errors
+$ make verus-rewrite-edit-plan
+verification results:: 18 verified, 0 errors
+```
+
+The proof covers the three lemmas named in `Verification plan`:
+`L-ADJACENT-IMPLIES-PAIRWISE`, `L-FORWARD-EQUALS-SPEC` (with
+`lemma_forward_length`), and `L-OFFSET-MAP` (with `lemma_offset_map_general` and
+`lemma_documented_witness`).
 
 ## Interfaces and dependencies
 

@@ -187,12 +187,16 @@ fn a_flooding_backend_is_inconclusive() {
     let arguments = arguments("double-flooding", "own001-clone-only-borrow");
     let outcome_path = directory.join("outcome-0.json");
     let outcome = run_backend("double-flooding", &executable(), &arguments, &outcome_path);
-    // The flooding double exits zero without writing an outcome, which the
-    // determinism comparison reports as inconclusive rather than divergent.
-    assert!(
-        outcome.is_ok(),
-        "the harness must survive a flooding backend, got {outcome:?}"
-    );
+    // A flood is a typed cap breach, not a truncated read: the runner reports
+    // it as an infrastructure fault rather than silently keeping 64 KiB.
+    match outcome {
+        Err(error) => assert_eq!(
+            error.diagnostic_key(),
+            "spike.harness.process.cap",
+            "a flood must be a typed cap breach, got {error}"
+        ),
+        Ok(flooded) => panic!("a flooding backend must breach the cap, got {flooded:?}"),
+    }
 }
 
 #[test]

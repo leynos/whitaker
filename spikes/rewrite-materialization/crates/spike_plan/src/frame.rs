@@ -211,14 +211,16 @@ mod tests {
     #[test]
     fn a_corrupted_output_is_reported_with_the_first_offset() {
         let file = canonical("abcdef", vec![TextEdit::new(ByteRange::new(1, 3), "X")]);
-        // The output is `aXdef`; changing the `d` corrupts original offset 3.
+        // The replacement is one byte shorter than its two-byte range, so
+        // original byte 4 (`e`) maps to output byte 3. In `aXdzf` that
+        // position holds `z`.
         let violation = untouched_bytes_preserved("abcdef", "aXdzf", &file)
             .expect_err("a corrupted output must be refused");
         assert_eq!(
             violation,
             FrameViolation::ByteMoved {
-                offset: 3,
-                expected: 2,
+                offset: 4,
+                expected: 3,
                 found: Some(String::from("0x7a")),
             },
             "the first differing byte must be named with its offsets"
@@ -228,6 +230,7 @@ mod tests {
     #[test]
     fn a_truncated_output_is_reported() {
         let file = canonical("abcdef", vec![TextEdit::new(ByteRange::new(1, 3), "X")]);
+        // `aXdef` is the full output; `aXd` ends before original byte 4.
         let violation = untouched_bytes_preserved("abcdef", "aXd", &file)
             .expect_err("a truncated output must be refused");
         assert_eq!(

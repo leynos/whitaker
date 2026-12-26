@@ -1,0 +1,136 @@
+//! Unit tests for the `loader` module.
+//!
+//! Split out of the module file to keep both within the repository's file-size
+//! budget; the tests exercise the same `super::` items as before.
+
+use std::fs;
+
+use super::*;
+
+/// Build a temporary corpus holding one fixture with `before/` and
+/// `after/` trees.
+fn corpus() -> tempfile::TempDir {
+    let root = tempfile::tempdir().expect("a temporary directory must be creatable");
+    let fixture = root.path().join("own001-clone-only-borrow");
+    fs::create_dir_all(fixture.join("before/src")).expect("the tree must be creatable");
+    fs::create_dir_all(fixture.join("after/src")).expect("the tree must be creatable");
+    let source = "fn main() {}\n";
+    fs::write(fixture.join("before/src/lib.rs"), source).expect("the file must be writable");
+    fs::write(fixture.join("after/src/lib.rs"), source).expect("the file must be writable");
+    fs::write(
+        fixture.join("before/Cargo.toml"),
+        "[package]\nname = \"own001\"\n",
+    )
+    .expect("the manifest must be writable");
+    fs::write(
+        fixture.join("after/Cargo.toml"),
+        "[package]\nname = \"own001\"\n",
+    )
+    .expect("the manifest must be writable");
+    let digest = Sha256Digest::of_bytes(source.as_bytes());
+    fs::write(
+        fixture.join("manifest.toml"),
+        format!(
+            concat!(
+                "fixture = \"own001-clone-only-borrow\"\n",
+                "compiler_identity = \"57d06900f\"\n",
+                "line_endings = \"lf\"\n",
+                "\ncaptures = []\n",
+                "\n[recipe]\n",
+                "kind = \"ownership.clone_only_used_by_borrow\"\n",
+                "version = 1\n",
+                "confidence = \"review_required\"\n",
+                "checker_requirement = \"nll\"\n",
+                "may_change = [\"allocation\"]\n",
+                "signature_change = \"none\"\n",
+                "\n[files]\n",
+                "\"src/lib.rs\" = \"{digest}\"\n",
+                "\n[expect]\n",
+                "kind = \"success\"\n",
+                "edits = []\n",
+                "compiles = []\n",
+            ),
+            digest = digest
+        ),
+    )
+    .expect("the manifest must be writable");
+    root
+}
+
+fn root_of(directory: &tempfile::TempDir) -> Utf8PathBuf {
+    Utf8PathBuf::from_path_buf(directory.path().to_path_buf())
+        .expect("the temporary path must be UTF-8")
+}
+
+#[test]
+fn a_fixture_tree_is_read_into_a_source_map() {
+    let directory = corpus();
+    let root = root_of(&directory);
+    let loaded = load_fixture(&root, "own001-clone-only-borrow").expect("the fixture must load");
+    assert_eq!(
+        loaded.before.len(),
+        2,
+        "both the source and the manifest must be read"
+    );
+    assert!(
+        loaded
+            .before
+            .contains_key(&WorkspaceRelativePath::new("src/lib.rs").expect("valid")),
+        "the source must be keyed by its workspace-relative path"
+    );
+    assert!(loaded.after.is_some(), "the after tree must be read");
+}
+
+#[test]
+fn a_manifest_declaring_a_missing_file_is_refused() {
+    let directory = corpus();
+    let root = root_of(&directory);
+    let manifest_path = root.join("own001-clone-only-borrow/manifest.toml");
+    let text = fs::read_to_string(&manifest_path).expect("the manifest must be readable");
+    fs::write(
+        &manifest_path,
+        text.replace("\"src/lib.rs\"", "\"src/missing.rs\""),
+    )
+    .expect("the manifest must be writable");
+    let violation = load_fixture(&root, "own001-clone-only-borrow")
+        .expect_err("a declared missing file must be refused");
+    assert!(
+        violation.to_string().contains("src/missing.rs"),
+        "the refusal must name the path, got {violation}"
+    );
+}
+
+#[test]
+fn a_fixture_without_an_after_tree_still_loads() {
+    let directory = corpus();
+    let root = root_of(&directory);
+    fs::remove_dir_all(root.join("own001-clone-only-borrow/after"))
+        .expect("the after tree must be removable");
+    let loaded = load_fixture(&root, "own001-clone-only-borrow")
+        .expect("a rejection fixture need not have an after tree");
+    assert!(loaded.after.is_none(), "the after tree must be absent");
+}
+
+#[test]
+fn the_corpus_lists_only_directories_with_a_manifest() {
+    let directory = corpus();
+    let root = root_of(&directory);
+    fs::create_dir_all(root.join("shared")).expect("a support directory must be creatable");
+    let corpus = load_corpus(&root).expect("the corpus must load");
+    assert_eq!(
+        corpus.fixtures.len(),
+        1,
+        "a directory without a manifest is not a fixture"
+    );
+    assert_eq!(
+        corpus.success_fixtures(),
+        ["own001-clone-only-borrow"],
+        "the success fixture must be listed"
+    );
+}
+
+#[test]
+fn the_sides_name_their_directories() {
+    assert_eq!(Side::Before.directory(), "before", "before");
+    assert_eq!(Side::After.directory(), "after", "after");
+}

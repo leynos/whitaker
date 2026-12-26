@@ -168,11 +168,12 @@ mod tests {
 
     #[test]
     fn rejects_offsets_inside_a_multi_byte_character() {
-        // "é" is two bytes, so offset 1 is inside it and offset 2 is after it.
+        // `é` is two bytes at offsets 1 and 2, so 1 is its start and 2 is
+        // inside it. Offset 3 is past it, which makes 1..3 a valid range.
         let text = "aé";
         assert_eq!(
-            ByteRange::new(1, 3).validate_in(text),
-            Err(RangeFault::StartNotCharBoundary { offset: 1 }),
+            ByteRange::new(2, 3).validate_in(text),
+            Err(RangeFault::StartNotCharBoundary { offset: 2 }),
             "a start inside a character must name the start"
         );
         assert_eq!(
@@ -181,9 +182,14 @@ mod tests {
             "an end inside a character must name the end"
         );
         assert_eq!(
-            ByteRange::new(1, 3).slice(text),
-            Err(RangeFault::StartNotCharBoundary { offset: 1 }),
+            ByteRange::new(2, 3).slice(text),
+            Err(RangeFault::StartNotCharBoundary { offset: 2 }),
             "slicing must propagate the same fault"
+        );
+        assert_eq!(
+            ByteRange::new(1, 3).slice(text),
+            Ok("é"),
+            "the whole two-byte character must slice"
         );
     }
 
