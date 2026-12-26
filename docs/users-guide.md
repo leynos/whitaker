@@ -372,10 +372,21 @@ terminal. When no bootstrap has been recorded — a fresh checkout, or a manuall
 configured `DYLINT_LIBRARY_PATH` — forwarding starts `cargo dylint` directly,
 which is the behaviour the legacy wrapper had before installation.
 
-The root `whitaker` CLI also remembers each successful install's staging path
-by Rust toolchain. This lets `whitaker --all` find libraries installed with a
-custom `--target-dir`, including when run from another project. An explicitly
-set `DYLINT_LIBRARY_PATH` continues to override the recorded paths.
+A forwarded run uses the lint suite from the latest installation, in every
+project, including one that pins a different nightly. This is the suite
+`whitaker check` uses, and it is found even when it was installed with a custom
+`--target-dir`. An explicitly set `DYLINT_LIBRARY_PATH` overrides it.
+
+Versions up to 0.4.0 passed Dylint every installed suite instead. With more
+than one installed, `whitaker --lib whitaker_suite` failed with "Found multiple
+libraries" and `whitaker --all` ran once for each toolchain. A project that
+pinned an older nightly may have run an older suite that is still on disk; it
+now gets the latest installed one.
+
+If the latest installation is missing, Whitaker falls back to the suites
+recorded by earlier installations. When these are for several toolchains, it
+prints a warning that names their directories. Run `whitaker install` to
+restore a single current suite.
 
 `-q` and `-v` control tracing diagnostics for every command, including
 forwarded invocations. `-q` shows only error-level tracing events, while direct

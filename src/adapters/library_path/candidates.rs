@@ -3,6 +3,10 @@
 //! Each candidate directory is classified without discarding why it failed, so
 //! a stale record is dropped quietly while a broken data directory is
 //! reported.
+//!
+//! Dylint does not choose between the directories it is given: it loads every
+//! library in all of them, and `--lib` fails when the name matches two. The
+//! list therefore holds at most one directory for each toolchain.
 
 use std::path::PathBuf;
 
@@ -13,6 +17,15 @@ use super::{
     listing::{EntryKind, classify_entry},
 };
 use crate::ports::CliError;
+
+/// A directory that may hold the lint libraries built for one toolchain.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Candidate {
+    /// The toolchain the libraries were built for.
+    pub(super) toolchain: String,
+    /// The directory that may hold them.
+    pub(super) directory: Utf8PathBuf,
+}
 
 /// How one candidate directory fared during resolution.
 enum CandidateFate {
@@ -51,7 +64,35 @@ fn classify_candidate(candidate: &Utf8Path) -> CandidateFate {
     }
 }
 
-/// Join every usable candidate directory so Dylint can select by toolchain.
+/// Return `directory` if it is one Dylint can be given.
+///
+/// A directory that has gone, or that cannot be used, yields `None`. The second
+/// case is logged, so the fallback the caller takes can be explained.
+pub(super) fn usable_directory(directory: &Utf8Path) -> Option<PathBuf> {
+    match classify_candidate(directory) {
+        CandidateFate::Usable => Some(directory.as_std_path().to_owned()),
+        CandidateFate::Absent => None,
+        CandidateFate::Unusable(reason) => {
+            warn_unusable(directory, &reason);
+            None
+        }
+    }
+}
+
+/// Report a directory that exists but cannot be used.
+fn warn_unusable(directory: &Utf8Path, reason: &str) {
+    tracing::warn!(
+        path = %directory,
+        %reason,
+        "dropping an unusable Dylint library path candidate"
+    );
+}
+
+/// Join the first usable candidate directory of each toolchain.
+///
+/// Candidates come in precedence order, so a later directory for a toolchain
+/// that already has a usable one is a second copy of the same suite and is
+/// left out.
 ///
 /// A candidate that is missing, is not a directory, or cannot be represented
 /// in a platform path list is dropped rather than failing the whole
@@ -69,7 +110,7 @@ fn classify_candidate(candidate: &Utf8Path) -> CandidateFate {
 /// representable, so the latter is a defensive report rather than an expected
 /// outcome.
 pub(super) fn join_existing_directories(
-    candidates: Vec<Utf8PathBuf>,
+    candidates: Vec<Candidate>,
 ) -> Result<LibraryPath, CliError> {
     let mut set = CandidateSet::default();
     for candidate in candidates {
@@ -81,28 +122,55 @@ pub(super) fn join_existing_directories(
 /// The candidates a resolution kept, and why it dropped the rest.
 #[derive(Default)]
 struct CandidateSet {
-    usable: Vec<PathBuf>,
+    usable: Vec<Candidate>,
     absent: usize,
     unusable: Vec<String>,
 }
 
 impl CandidateSet {
     /// Classify one candidate and file it under the fate it received.
-    fn add(&mut self, candidate: Utf8PathBuf) {
-        match classify_candidate(&candidate) {
-            CandidateFate::Usable => self.usable.push(candidate.into_std_path_buf()),
-            CandidateFate::Absent => self.absent += 1,
-            CandidateFate::Unusable(reason) => self.record_unusable(&candidate, &reason),
+    ///
+    /// A candidate whose toolchain already has a usable directory is skipped.
+    fn add(&mut self, candidate: Candidate) {
+        if self.covers(&candidate.toolchain) {
+            return;
         }
+        match classify_candidate(&candidate.directory) {
+            CandidateFate::Usable => self.usable.push(candidate),
+            CandidateFate::Absent => self.absent += 1,
+            CandidateFate::Unusable(reason) => {
+                self.record_unusable(&candidate.directory, &reason);
+            }
+        }
+    }
+
+    /// Report whether `toolchain` already has a usable directory.
+    fn covers(&self, toolchain: &str) -> bool {
+        self.usable.iter().any(|kept| kept.toolchain == toolchain)
+    }
+
+    /// Warn that several toolchains are installed and none is known to be current.
+    ///
+    /// Dylint's own message for this names library files but not the remedy.
+    fn warn_if_ambiguous(&self) {
+        if self.usable.len() < 2 {
+            return;
+        }
+        let directories: Vec<&str> = self
+            .usable
+            .iter()
+            .map(|kept| kept.directory.as_str())
+            .collect();
+        tracing::warn!(
+            directories = %directories.join(", "),
+            "lint libraries for several toolchains are installed and none can be \
+             identified as current; run `whitaker install` to reinstall"
+        );
     }
 
     /// Report and record a candidate that exists but cannot be used.
     fn record_unusable(&mut self, candidate: &Utf8Path, reason: &str) {
-        tracing::warn!(
-            path = %candidate,
-            %reason,
-            "dropping an unusable Dylint library path candidate"
-        );
+        warn_unusable(candidate, reason);
         self.unusable.push(format!("{candidate}: {reason}"));
     }
 
@@ -118,8 +186,9 @@ impl CandidateSet {
         if self.usable.is_empty() {
             return self.no_survivor();
         }
+        self.warn_if_ambiguous();
         let candidate_count = self.usable.len();
-        std::env::join_paths(self.usable)
+        std::env::join_paths(self.usable.iter().map(|kept| kept.directory.as_std_path()))
             .map(|path| LibraryPath::Resolved {
                 path,
                 candidates: candidate_count,

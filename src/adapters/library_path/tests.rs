@@ -15,11 +15,12 @@ use whitaker_installer::{
 };
 
 use super::{
+    Candidate,
     LibraryPath,
     LibraryPathKind,
     active_library_path,
     prebuilt_library_path,
-    recorded_library_paths,
+    recorded_candidates,
     resolve_library_path,
 };
 use crate::ports::CliError;
@@ -30,6 +31,14 @@ pub(super) fn utf8_path(path: &std::path::Path) -> Utf8PathBuf {
         .expect("temporary test paths should be valid UTF-8")
 }
 
+/// Name `directory` as the libraries built for `toolchain`.
+pub(super) fn candidate(toolchain: &str, directory: Utf8PathBuf) -> Candidate {
+    Candidate {
+        toolchain: toolchain.to_owned(),
+        directory,
+    }
+}
+
 /// Open `path`, a temporary directory the test owns, as a filesystem capability.
 fn open_root(path: &Utf8Path) -> Dir {
     Dir::open_ambient_dir(path, ambient_authority())
@@ -37,7 +46,7 @@ fn open_root(path: &Utf8Path) -> Dir {
 }
 
 /// Create `name` inside `temporary` and return its UTF-8 path.
-fn create_test_directory(temporary: &TempDir, name: &str) -> Utf8PathBuf {
+pub(super) fn create_test_directory(temporary: &TempDir, name: &str) -> Utf8PathBuf {
     let root = open_root(
         Utf8Path::from_path(temporary.path()).expect("temporary path should be valid UTF-8"),
     );
@@ -134,7 +143,7 @@ fn malformed_installation_record_is_reported() {
     let dirs = TempBaseDirs::new(&temporary);
 
     let error =
-        recorded_library_paths(Some(&dirs)).expect_err("a malformed record must not be ignored");
+        recorded_candidates(Some(&dirs)).expect_err("a malformed record must not be ignored");
     assert!(
         matches!(
             error,
@@ -159,7 +168,7 @@ fn unreadable_installation_record_is_reported() {
     let dirs = TempBaseDirs::new(&temporary);
 
     let error =
-        recorded_library_paths(Some(&dirs)).expect_err("an unreadable record must not be ignored");
+        recorded_candidates(Some(&dirs)).expect_err("an unreadable record must not be ignored");
     assert!(
         matches!(
             error,
@@ -173,9 +182,9 @@ fn unreadable_installation_record_is_reported() {
 
 #[test]
 fn absent_directory_provider_yields_no_recorded_paths() {
-    let recorded = recorded_library_paths(None).expect("no provider is not a failure");
+    let recorded = recorded_candidates(None).expect("no provider is not a failure");
 
-    assert_eq!(recorded, Vec::<Utf8PathBuf>::new());
+    assert_eq!(recorded, Vec::<Candidate>::new());
 }
 
 #[test]
@@ -183,8 +192,8 @@ fn absent_installation_record_yields_no_recorded_paths() {
     let temporary = TempDir::new().expect("temporary directories should be created");
     let dirs = TempBaseDirs::new(&temporary);
 
-    let recorded = recorded_library_paths(Some(&dirs)).expect("a missing record is not a failure");
-    assert_eq!(recorded, Vec::<Utf8PathBuf>::new());
+    let recorded = recorded_candidates(Some(&dirs)).expect("a missing record is not a failure");
+    assert_eq!(recorded, Vec::<Candidate>::new());
 }
 
 #[test]
@@ -200,10 +209,10 @@ fn a_recorded_path_that_cannot_be_inspected_is_reported_not_dropped() {
     write_record(&data_home, record.to_string().as_bytes());
     let dirs = TempBaseDirs::new(&temporary);
 
-    let recorded = recorded_library_paths(Some(&dirs)).expect("the record itself should load");
-    assert_eq!(recorded, vec![uninspectable]);
+    let recorded = recorded_candidates(Some(&dirs)).expect("the record itself should load");
+    assert_eq!(recorded, vec![candidate("nightly", uninspectable)]);
 
-    let error = resolve_library_path(recorded, None, None)
+    let error = resolve_library_path(recorded, Vec::new())
         .expect_err("a path that exists but cannot be inspected must be reported");
     assert!(
         matches!(error, CliError::LibraryPathUnusable { .. }),
@@ -212,81 +221,15 @@ fn a_recorded_path_that_cannot_be_inspected_is_reported_not_dropped() {
 }
 
 #[test]
-fn build_directory_precedes_prebuilt_directory_in_candidate_list() {
-    let temporary = TempDir::new().expect("temporary directories should be created");
-    let build_path = create_test_directory(&temporary, "build");
-    let prebuilt_path = create_test_directory(&temporary, "prebuilt");
-    let expected = std::env::join_paths([
-        build_path.as_std_path().to_path_buf(),
-        prebuilt_path.as_std_path().to_path_buf(),
-    ])
-    .expect("temporary paths should form an environment path list");
-
-    let actual = resolve_library_path(Vec::new(), Some(build_path), Some(prebuilt_path))
-        .expect("existing directories should join");
-
-    assert_eq!(
-        actual,
-        LibraryPath::Resolved {
-            path: expected,
-            candidates: 2,
-        }
-    );
-    assert_eq!(actual.kind(), LibraryPathKind::Resolved);
-    assert_eq!(actual.candidate_count(), 2);
-}
-
-#[test]
-fn prebuilt_directory_is_used_when_build_directory_is_absent() {
-    let temporary = TempDir::new().expect("temporary directories should be created");
-    let missing_build_path = utf8_path(&temporary.path().join("build"));
-    let prebuilt_path = create_test_directory(&temporary, "prebuilt");
-    let expected = prebuilt_path.clone().into_os_string();
-
-    let actual = resolve_library_path(Vec::new(), Some(missing_build_path), Some(prebuilt_path))
-        .expect("an existing directory should join");
-
-    assert_eq!(
-        actual,
-        LibraryPath::Resolved {
-            path: expected,
-            candidates: 1,
-        }
-    );
-}
-
-#[test]
-fn recorded_and_default_directories_cover_each_toolchain() {
-    let temporary = TempDir::new().expect("temporary directories should be created");
-    let stable = create_test_directory(&temporary, "stable-custom-target");
-    let nightly = create_test_directory(&temporary, "nightly-custom-target");
-    let active_build = create_test_directory(&temporary, "active-default-target");
-    let expected = std::env::join_paths([
-        stable.as_std_path().to_path_buf(),
-        nightly.as_std_path().to_path_buf(),
-        active_build.as_std_path().to_path_buf(),
-    ])
-    .expect("temporary paths should form an environment path list");
-
-    let actual = resolve_library_path(vec![stable, nightly], Some(active_build), None)
-        .expect("existing directories should join");
-
-    assert_eq!(
-        actual,
-        LibraryPath::Resolved {
-            path: expected,
-            candidates: 3,
-        }
-    );
-}
-
-#[test]
 fn no_existing_directory_is_a_normal_no_candidate_result() {
     let temporary = TempDir::new().expect("temporary directories should be created");
     let missing = utf8_path(&temporary.path().join("missing"));
 
-    let actual = resolve_library_path(vec![missing.clone()], Some(missing), None)
-        .expect("a missing directory is not a failure");
+    let actual = resolve_library_path(
+        vec![candidate("nightly", missing.clone())],
+        vec![candidate("nightly", missing)],
+    )
+    .expect("a missing directory is not a failure");
 
     assert_eq!(actual, LibraryPath::NoCandidate);
     assert_eq!(actual.kind(), LibraryPathKind::NoCandidate);
@@ -301,8 +244,11 @@ fn an_unrepresentable_recorded_directory_does_not_hide_valid_paths() {
     let invalid = create_test_directory(&temporary, "invalid:directory");
     let expected = valid.clone().into_os_string();
 
-    let actual = resolve_library_path(vec![invalid, valid], None, None)
-        .expect("the surviving directory should join");
+    let actual = resolve_library_path(
+        vec![candidate("nightly", invalid), candidate("stable", valid)],
+        Vec::new(),
+    )
+    .expect("the surviving directory should join");
 
     assert_eq!(
         actual,
@@ -319,7 +265,7 @@ fn an_unusable_candidate_with_no_survivors_is_reported() {
     let temporary = TempDir::new().expect("temporary directories should be created");
     let invalid = create_test_directory(&temporary, "invalid:directory");
 
-    let error = resolve_library_path(vec![invalid], None, None)
+    let error = resolve_library_path(vec![candidate("nightly", invalid)], Vec::new())
         .expect_err("an unusable candidate must not look like nothing installed");
 
     assert!(
@@ -336,7 +282,7 @@ fn a_candidate_that_is_no_longer_a_directory_is_stale_not_broken() {
         .write("recorded-file", b"not a directory")
         .expect("the file should be written");
 
-    let actual = resolve_library_path(vec![file], None, None)
+    let actual = resolve_library_path(vec![candidate("nightly", file)], Vec::new())
         .expect("a path that is no longer a directory is a stale record");
 
     assert_eq!(actual, LibraryPath::NoCandidate);

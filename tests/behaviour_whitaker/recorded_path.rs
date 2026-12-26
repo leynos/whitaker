@@ -4,13 +4,15 @@ use std::path::PathBuf;
 
 use super::support::BootstrapFixture;
 
-/// Every recorded staging directory reaches Dylint, so a project outside a
-/// Whitaker checkout can still select lints by the toolchain it declares.
+/// The current installation is the only one Dylint is given.
+///
+/// Dylint loads every library in every directory on the path, so forwarding an
+/// older recorded toolchain as well would make `--lib whitaker_suite` fail and
+/// `--all` run the suite twice.
 #[test]
-fn forwarding_uses_all_recorded_custom_paths_outside_a_checkout() {
+fn forwarding_uses_only_the_current_installation_outside_a_checkout() {
     let fixture = BootstrapFixture::new().expect("fixture should be installed");
-    let (stable, nightly) =
-        record_two_toolchains(&fixture).expect("two toolchains should be recorded");
+    record_two_toolchains(&fixture).expect("two toolchains should be recorded");
     let external_cwd = fixture.root().join("external-project");
     fixture
         .dir()
@@ -30,19 +32,49 @@ fn forwarding_uses_all_recorded_custom_paths_outside_a_checkout() {
         Some(23),
         "the child status must survive"
     );
-    let path_list = fixture
-        .library_path()
-        .expect("the stub cargo should receive a library path");
-    let forwarded: Vec<PathBuf> = std::env::split_paths(&path_list).collect();
-    assert!(
-        forwarded.contains(&stable),
-        "stable path missing: {path_list}"
+    assert_eq!(
+        fixture.library_path(),
+        Some(
+            fixture
+                .data_home
+                .join("whitaker/lints/lib")
+                .display()
+                .to_string()
+        ),
+        "only the installation the bootstrap records should be forwarded"
     );
-    assert!(
-        forwarded.contains(&nightly),
-        "nightly path missing: {path_list}"
-    );
-    assert!(!external_cwd.join("rust-toolchain.toml").exists());
+}
+
+/// With no usable current installation, the user is told what was found and
+/// how to repair it.
+#[test]
+fn several_recorded_toolchains_without_a_current_one_are_reported() {
+    let fixture = BootstrapFixture::new().expect("fixture should be installed");
+    let (stable, nightly) =
+        record_two_toolchains(&fixture).expect("two toolchains should be recorded");
+    fixture
+        .dir()
+        .rename("xdg-data/whitaker/lints", fixture.dir(), "removed-lints")
+        .expect("the current installation should be moved away");
+
+    let output = fixture
+        .command()
+        .expect("fixture command should be built")
+        .arg("--all")
+        .output()
+        .expect("root CLI should start");
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    for expected in [
+        stable.display().to_string(),
+        nightly.display().to_string(),
+        "whitaker install".to_owned(),
+    ] {
+        assert!(
+            stderr.contains(&expected),
+            "the warning should name `{expected}`, got: {stderr}"
+        );
+    }
 }
 
 /// An explicit `DYLINT_LIBRARY_PATH` stays authoritative: the forwarded command

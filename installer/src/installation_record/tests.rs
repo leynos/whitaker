@@ -196,10 +196,13 @@ fn absolute_paths_are_kept_without_an_existence_check() {
 
     // The missing directory is still reported, so resolution can classify it
     // as stale; the relative entry is dropped because it names no fixed place.
+    let gone_path = Utf8PathBuf::from_path_buf(gone).expect("path should be UTF-8");
     assert_eq!(
-        read.into_absolute_paths(),
-        vec![Utf8PathBuf::from_path_buf(gone).expect("path should be UTF-8")]
+        read.clone().into_absolute_entries(),
+        vec![("nightly".to_owned(), gone_path.clone())],
+        "each surviving path should keep the toolchain it was recorded for"
     );
+    assert_eq!(read.into_absolute_paths(), vec![gone_path]);
 }
 
 #[test]

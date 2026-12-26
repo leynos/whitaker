@@ -85,9 +85,9 @@ impl LintRunner for SystemServices {
     /// Running it here rather than as a bare `cargo dylint` is what makes a
     /// cold run work: the bootstrap exports the verified Clippy snapshot and
     /// the managed driver slot, and serializes the first driver build. The
-    /// library path is the one this crate resolved, so Dylint can still pick
-    /// the toolchain a project declares, and an explicit
-    /// `DYLINT_LIBRARY_PATH` stays authoritative.
+    /// library path is the one this crate resolved: the directory the
+    /// bootstrap records, unless an explicit `DYLINT_LIBRARY_PATH` replaces
+    /// it.
     ///
     /// A machine with no recorded bootstrap falls back to starting
     /// `cargo dylint` directly. That keeps the legacy forwarding contract for

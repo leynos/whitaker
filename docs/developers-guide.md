@@ -6515,8 +6515,8 @@ Both outcomes increment `whitaker.installation_record.total` with
 `is_installed` reports only whether a bootstrap record exists; an unreadable
 record still counts, so `run` can report the specific defect instead of
 silently falling back. `RunOptions::library_path` replaces the recorded
-`DYLINT_LIBRARY_PATH` for callers that resolved their own per-toolchain list.
-`run` is the options-free entry point and delegates to `run_with_options` with
+`DYLINT_LIBRARY_PATH` for callers that resolved their own library path. `run`
+is the options-free entry point and delegates to `run_with_options` with
 `RunOptions::default()`.
 
 The preflight-then-run pair splits an ordinary run in two. `preflight` checks
@@ -6562,13 +6562,23 @@ forwarded as `DYLINT_LIBRARY_PATH` from these candidates, in order:
 
 - an explicit, non-empty `DYLINT_LIBRARY_PATH`, which wins outright and skips
   the rest;
+- the library directory the bootstrap record names, which is used alone;
 - the per-toolchain staging directories recorded by the installer;
 - the active toolchain's build directory;
 - the prebuilt library directory for the host target and toolchain.
 
-Recorded paths come first, and the build and prebuilt candidates are appended
-only when they are not already present, so a duplicate candidate is collapsed
-once. The joined value retains only absolute directories that exist.
+Dylint does not select among the directories it is given. It loads every
+library in all of them, so with two suites `--lib whitaker_suite` exits `1` and
+`--all` runs the suite once for each toolchain. The bootstrap directory comes
+from the latest installation, is the one `whitaker check` uses, and matches the
+Clippy snapshot and driver the bootstrap exports. The project's own toolchain
+does not change that choice.
+
+The last three sources apply only when there is no bootstrap record, or it
+cannot be read, or its directory cannot be used. `CandidateSet` then keeps the
+first usable directory for each toolchain, and only absolute directories that
+exist. When several toolchains remain, it logs a warning that names the
+directories and `whitaker install`, because `--lib` will fail.
 
 The result is a `LibraryPath` rather than an `Option`, so the caller can tell
 the three outcomes apart: `Explicit` (the user's setting, passed through

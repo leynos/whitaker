@@ -1,11 +1,14 @@
 //! Resolution of the Dylint library path used when forwarding a command.
 //!
-//! A forwarded invocation needs `DYLINT_LIBRARY_PATH` to name every directory
-//! that may hold lint libraries, because Dylint selects among them by the
-//! toolchain a project declares. The directories come from three sources in
-//! precedence order: an explicit `DYLINT_LIBRARY_PATH`, the directories an
-//! earlier installation recorded, and the directories this build or a prebuilt
-//! release would have produced.
+//! A forwarded invocation needs `DYLINT_LIBRARY_PATH` to name the installed
+//! lint suite once. Dylint does not select among the directories it is given:
+//! `--all` runs the suite of every toolchain it finds, and `--lib` fails when
+//! two libraries share the name. An explicit `DYLINT_LIBRARY_PATH` is used as
+//! it stands. Otherwise the directory the bootstrap record names is used alone,
+//! because the Clippy snapshot and driver exported beside it belong to that
+//! installation. A host without that directory falls back to one directory for
+//! each toolchain: the one an earlier installation recorded, then the one this
+//! build or a prebuilt release would have produced.
 //!
 //! The result is an explicit [`LibraryPath`] rather than an `Option`, so the
 //! caller can tell an authoritative user setting from a resolved list and from
@@ -20,15 +23,16 @@ use std::ffi::{OsStr, OsString};
 
 use camino::Utf8PathBuf;
 use whitaker_installer::{
+    bootstrap::{BootstrapLayout, BootstrapMetadata},
     dependency_binaries::host_target,
     dirs::BaseDirs,
-    installation_record::{InstallationRecord, read_installation_record},
+    installation_record::read_installation_record,
     list::try_detect_active_toolchain,
     prebuilt_path::prebuilt_library_dir,
     stager::default_target_dir,
 };
 
-use self::candidates::join_existing_directories;
+use self::candidates::{Candidate, join_existing_directories, usable_directory};
 use super::telemetry::RecordReadOutcome;
 use crate::ports::CliError;
 
@@ -201,16 +205,57 @@ fn active_library_path_with(
     if let Some(path) = explicit_library_path(explicit) {
         return Ok(LibraryPath::Explicit(path));
     }
-    let recorded = recorded_library_paths(dirs)?;
+    if let Some(current) = dirs.and_then(bootstrapped_library_path) {
+        return Ok(current);
+    }
+    let recorded = recorded_candidates(dirs)?;
     let toolchain =
         try_detect_active_toolchain().map_err(|source| CliError::ToolchainDetection { source })?;
-    let build = toolchain.as_deref().and_then(build_library_path);
-    let prebuilt = toolchain
+    let defaults = toolchain
         .as_deref()
-        .map(|active| prebuilt_library_path(dirs, active))
+        .map(|active| default_candidates(dirs, active))
         .transpose()?
-        .flatten();
-    resolve_library_path(recorded, build, prebuilt)
+        .unwrap_or_default();
+    resolve_library_path(recorded, defaults)
+}
+
+/// The library directory of the installation the bootstrap record names.
+///
+/// This is the most recent installation, and the one `whitaker check` runs. A
+/// record that cannot be read yields `None` here and is reported by the
+/// bootstrap, which reads it again before it starts Dylint. A directory that
+/// has gone also yields `None`, so an earlier installation can still be used.
+fn bootstrapped_library_path(dirs: &dyn BaseDirs) -> Option<LibraryPath> {
+    let layout = BootstrapLayout::from_dirs(dirs).ok()?;
+    let metadata = BootstrapMetadata::read(&layout.metadata_path()).ok()?;
+    let directory = metadata.library_dir.resolve(layout.data_root());
+    usable_directory(&directory).map(|path| LibraryPath::Resolved {
+        path: path.into_os_string(),
+        candidates: 1,
+    })
+}
+
+/// The directories an installation for `toolchain` uses by default.
+///
+/// The source-build directory comes before the prebuilt one.
+///
+/// # Errors
+///
+/// As for [`prebuilt_library_path`].
+fn default_candidates(
+    dirs: Option<&dyn BaseDirs>,
+    toolchain: &str,
+) -> Result<Vec<Candidate>, CliError> {
+    let build = build_library_path(toolchain);
+    let prebuilt = prebuilt_library_path(dirs, toolchain)?;
+    Ok(build
+        .into_iter()
+        .chain(prebuilt)
+        .map(|directory| Candidate {
+            toolchain: toolchain.to_owned(),
+            directory,
+        })
+        .collect())
 }
 
 /// Keep an explicit `DYLINT_LIBRARY_PATH`, ignoring an empty setting.
@@ -238,7 +283,7 @@ fn explicit_library_path(value: Option<OsString>) -> Option<OsString> {
 /// and so the record's error paths can be exercised with a directory a test
 /// owns. An environment-driven redirect is not portable: Windows resolves the
 /// data directory from the known-folder API and ignores `XDG_DATA_HOME`.
-fn recorded_library_paths(dirs: Option<&dyn BaseDirs>) -> Result<Vec<Utf8PathBuf>, CliError> {
+fn recorded_candidates(dirs: Option<&dyn BaseDirs>) -> Result<Vec<Candidate>, CliError> {
     // No provider means no record to read, so there is no read outcome to
     // report either.
     let Some(provider) = dirs else {
@@ -249,8 +294,17 @@ fn recorded_library_paths(dirs: Option<&dyn BaseDirs>) -> Result<Vec<Utf8PathBuf
         RecordReadOutcome::from(record.contents())
     });
     super::telemetry::record_installation_record_read(outcome);
-    read.map(InstallationRecord::into_absolute_paths)
-        .map_err(|source| CliError::InstallationRecord { source })
+    read.map(|record| {
+        record
+            .into_absolute_entries()
+            .into_iter()
+            .map(|(toolchain, directory)| Candidate {
+                toolchain,
+                directory,
+            })
+            .collect()
+    })
+    .map_err(|source| CliError::InstallationRecord { source })
 }
 
 /// The default target directory's release output for `toolchain`.
@@ -285,7 +339,7 @@ fn prebuilt_library_path(
         })
 }
 
-/// Combine recorded and default directories so Dylint can select by toolchain.
+/// Combine recorded and default directories, keeping one for each toolchain.
 ///
 /// # Errors
 ///
@@ -293,21 +347,17 @@ fn prebuilt_library_path(
 /// none can be used, and [`CliError::LibraryPath`] when the surviving
 /// candidates cannot be joined into one platform path list.
 fn resolve_library_path(
-    recorded_paths: Vec<Utf8PathBuf>,
-    build_path: Option<Utf8PathBuf>,
-    prebuilt_path: Option<Utf8PathBuf>,
+    recorded: Vec<Candidate>,
+    defaults: Vec<Candidate>,
 ) -> Result<LibraryPath, CliError> {
-    let mut candidates = recorded_paths;
-    for candidate in [build_path, prebuilt_path].into_iter().flatten() {
-        if !candidates.contains(&candidate) {
-            candidates.push(candidate);
-        }
-    }
-    join_existing_directories(candidates)
+    join_existing_directories(recorded.into_iter().chain(defaults).collect())
 }
 
 #[cfg(test)]
 mod explicit_tests;
+
+#[cfg(test)]
+mod selection_tests;
 
 #[cfg(test)]
 mod tests;

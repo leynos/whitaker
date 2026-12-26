@@ -133,9 +133,9 @@ The forwarded invocation runs through the installed bootstrap rather than
 starting `cargo dylint` directly. The bootstrap exports the verified Clippy
 snapshot and the managed driver slot, and serializes a cold driver build, so a
 first run behaves the same whether it is started by `whitaker` or by
-`whitaker-installer run`. The root CLI passes the library path it resolved from
-its per-toolchain installation record, so Dylint can still select the toolchain
-a project declares, and a non-empty `DYLINT_LIBRARY_PATH` stays authoritative.
+`whitaker-installer run`. The root CLI passes the library directory the
+bootstrap records, which is the one `whitaker check` uses, and a non-empty
+`DYLINT_LIBRARY_PATH` stays authoritative.
 
 When no bootstrap has been recorded, forwarding starts `cargo dylint` directly
 with the same resolved library path. A source checkout or a manually configured
@@ -856,14 +856,19 @@ and build date.
 Installation progress and diagnostics are written to stderr as they are
 produced, including during downloads and source builds. When forwarding a
 legacy invocation to `cargo dylint`, the CLI preserves a non-empty
-`DYLINT_LIBRARY_PATH` override. Otherwise it combines every extant recorded
-staging path with any existing source-build path for the active toolchain and
-prebuilt bundle directory for the host target. Dylint selects the matching
-toolchain; including defaults also covers older installs absent from the
-record. Successful installs persist the canonical staging directory per
-toolchain in Whitaker's data directory, allowing custom `--target-dir` installs
-to work outside the checkout. If no candidate exists, the CLI leaves the
-environment unset so Dylint can report its usual missing-library error.
+`DYLINT_LIBRARY_PATH` override. Otherwise it passes the one library directory
+the bootstrap records, because Dylint does not select by toolchain: given two
+suites, `--lib` fails and `--all` runs both. The latest installation therefore
+applies to every project, whichever nightly the project declares, and always
+matches the Clippy snapshot and driver exported with it. Without a usable
+bootstrap directory, the CLI passes one directory for each toolchain: the
+recorded staging path, then the source-build path, then the prebuilt bundle
+directory. The last two apply to the active toolchain only. If that leaves
+several toolchains, a warning names the directories and `whitaker install`.
+Successful installs persist the canonical staging directory per toolchain in
+Whitaker's data directory, allowing custom `--target-dir` installs to work
+outside the checkout. If no candidate exists, the CLI leaves the environment
+unset so Dylint can report its usual missing-library error.
 
 `--build-only` should be renamed to `--build-from-source`. The old flag may
 survive as a hidden compatibility alias for one or two releases.
