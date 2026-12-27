@@ -219,12 +219,13 @@ fn active_library_path_with(
     resolve_library_path(recorded, defaults)
 }
 
-/// The library directory of the installation the bootstrap record names.
+/// Resolve the library directory of the installation the bootstrap record names.
 ///
 /// This is the most recent installation, and the one `whitaker check` runs. A
 /// record that cannot be read yields `None` here and is reported by the
 /// bootstrap, which reads it again before it starts Dylint. A directory that
-/// has gone also yields `None`, so an earlier installation can still be used.
+/// has gone, or holds no library, also yields `None`, so an earlier
+/// installation can still be used.
 fn bootstrapped_library_path(dirs: &dyn BaseDirs) -> Option<LibraryPath> {
     let layout = BootstrapLayout::from_dirs(dirs).ok()?;
     let metadata = BootstrapMetadata::read(&layout.metadata_path()).ok()?;
@@ -235,7 +236,7 @@ fn bootstrapped_library_path(dirs: &dyn BaseDirs) -> Option<LibraryPath> {
     })
 }
 
-/// The directories an installation for `toolchain` uses by default.
+/// List the directories an installation for `toolchain` uses by default.
 ///
 /// The source-build directory comes before the prebuilt one.
 ///

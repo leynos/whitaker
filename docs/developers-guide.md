@@ -6577,9 +6577,11 @@ exports. The project's own toolchain does not change that choice.
 
 The last three sources apply only when there is no bootstrap record, or it
 cannot be read, or its directory cannot be used. `CandidateSet` then keeps the
-first usable directory for each toolchain, and only absolute directories that
-exist. When several toolchains remain, it logs a warning that names the
-directories and `whitaker install`, because `--lib` will fail.
+first usable directory for each toolchain: an absolute path to a directory that
+holds at least one Dylint library. An interrupted install can leave an empty
+directory, which must not hide a complete one. When several toolchains remain,
+it logs a warning that names the directories and `whitaker install`, because
+`--lib` will fail.
 
 The result is a `LibraryPath` rather than an `Option`, so the caller can tell
 the three outcomes apart: `Explicit` (the user's setting, passed through
@@ -6588,13 +6590,14 @@ for diagnostics), and `NoCandidate` (nothing installed yet, which leaves Dylint
 to find its own libraries). `LibraryPath::kind` returns the matching
 `LibraryPathKind` label.
 
-Each candidate is classified before it is joined. A path that no longer names a
-directory is `Absent` and is dropped silently, because an earlier install may
-have been removed. A path that exists but cannot be inspected or represented in
-a platform path list is `Unusable`: it is logged, counted, and — when no
-candidate survives — reported as `CliError::LibraryPathUnusable`. Inspecting
-the metadata rather than calling `is_dir()` is what keeps a permission or I/O
-failure from being mistaken for "nothing installed".
+Each candidate is classified before it is joined. A path that names no
+directory, or a directory with no library in it, is `Absent` and is dropped
+silently, because an earlier install may have been removed or interrupted. A
+path that exists but cannot be inspected or represented in a platform path list
+is `Unusable`: it is logged, counted, and — when no candidate survives —
+reported as `CliError::LibraryPathUnusable`. Inspecting the metadata rather
+than calling `is_dir()` is what keeps a permission or I/O failure from being
+mistaken for "nothing installed".
 
 The two library-path questions are answered by separate modules.
 `src/adapters/library_path/listing.rs` is the read-only filesystem seam: it is

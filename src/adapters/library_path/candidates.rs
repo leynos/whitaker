@@ -14,9 +14,9 @@ use camino::{Utf8Path, Utf8PathBuf};
 
 use super::{
     LibraryPath,
-    listing::{EntryKind, classify_entry},
+    listing::{EntryKind, classify_entry, holds_library},
 };
-use crate::ports::CliError;
+use crate::{library_path::InspectFault, ports::CliError};
 
 /// A directory that may hold the lint libraries built for one toolchain.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,9 +29,11 @@ pub(super) struct Candidate {
 
 /// How one candidate directory fared during resolution.
 enum CandidateFate {
-    /// The path names a directory that can be represented in a path list.
+    /// The path names a directory that holds a lint library and can be
+    /// represented in a path list.
     Usable,
-    /// The path no longer names a directory, so an earlier install has gone.
+    /// The path names no directory, or one with no lint library, so there is no
+    /// complete installation there.
     Absent,
     /// The path exists but cannot be used, with the reason it cannot.
     Unusable(String),
@@ -51,17 +53,33 @@ fn classify_candidate(candidate: &Utf8Path) -> CandidateFate {
         // Neither a file on the list nor a path that has gone names a directory
         // Dylint can search, and both mean an earlier install is absent.
         Ok(EntryKind::NotADirectory | EntryKind::Missing) => CandidateFate::Absent,
-        Ok(EntryKind::Directory) => match std::env::join_paths([candidate.as_std_path()]) {
-            Ok(_) => CandidateFate::Usable,
-            Err(error) => CandidateFate::Unusable(format!(
-                "the path cannot be represented in a path list: {error}"
-            )),
-        },
-        Err(fault) => CandidateFate::Unusable(format!(
-            "the path could not be inspected: {}",
-            fault.reason()
-        )),
+        Ok(EntryKind::Directory) => classify_directory(candidate),
+        Err(fault) => uninspectable(&fault),
     }
+}
+
+/// Classify a candidate that is known to be a directory.
+fn classify_directory(candidate: &Utf8Path) -> CandidateFate {
+    if let Err(error) = std::env::join_paths([candidate.as_std_path()]) {
+        return CandidateFate::Unusable(format!(
+            "the path cannot be represented in a path list: {error}"
+        ));
+    }
+    match holds_library(candidate.as_std_path()) {
+        Ok(true) => CandidateFate::Usable,
+        // An interrupted install leaves its directory empty. Keeping it would
+        // hide a complete installation for the same toolchain.
+        Ok(false) => CandidateFate::Absent,
+        Err(fault) => uninspectable(&fault),
+    }
+}
+
+/// Describe a candidate the host refused to read.
+fn uninspectable(fault: &InspectFault) -> CandidateFate {
+    CandidateFate::Unusable(format!(
+        "the path could not be inspected: {}",
+        fault.reason()
+    ))
 }
 
 /// Return `directory` if it is one Dylint can be given.

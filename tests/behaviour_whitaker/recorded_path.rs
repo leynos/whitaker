@@ -2,9 +2,11 @@
 
 use std::path::PathBuf;
 
+use whitaker_installer::{crate_name::CrateName, resolution::SUITE_CRATE, stager::Stager};
+
 use super::support::BootstrapFixture;
 
-/// The current installation is the only one Dylint is given.
+/// Verify that forwarding uses only the current installation.
 ///
 /// Dylint loads every library in every directory on the path, so forwarding an
 /// older recorded toolchain as well would make `--lib whitaker_suite` fail and
@@ -45,8 +47,8 @@ fn forwarding_uses_only_the_current_installation_outside_a_checkout() {
     );
 }
 
-/// With no usable current installation, the user is told what was found and
-/// how to repair it.
+/// Verify that the fallback forwards every recorded toolchain, and that its
+/// warning names their directories and the repair command.
 #[test]
 fn several_recorded_toolchains_without_a_current_one_are_reported() {
     let fixture = BootstrapFixture::new().expect("fixture should be installed");
@@ -64,6 +66,22 @@ fn several_recorded_toolchains_without_a_current_one_are_reported() {
         .output()
         .expect("root CLI should start");
 
+    assert_eq!(
+        output.status.code(),
+        Some(23),
+        "the fallback should still run the child and keep its status"
+    );
+    let path_list = fixture
+        .library_path()
+        .expect("the stub cargo should receive a library path");
+    let forwarded: Vec<PathBuf> = std::env::split_paths(&path_list).collect();
+    for directory in [&stable, &nightly] {
+        assert!(
+            forwarded.contains(directory),
+            "`{}` should be forwarded, got: {path_list}",
+            directory.display()
+        );
+    }
     let stderr = String::from_utf8_lossy(&output.stderr);
     for expected in [
         stable.display().to_string(),
@@ -145,6 +163,12 @@ fn staging_directory(fixture: &BootstrapFixture, name: &str) -> Result<PathBuf, 
         .dir()
         .create_dir_all(name)
         .map_err(|error| format!("staging directory should be created: {error}"))?;
+    let suite = Stager::new(camino::Utf8PathBuf::from("unused"), name)
+        .staged_filename(&CrateName::from(SUITE_CRATE));
+    fixture
+        .dir()
+        .write(format!("{name}/{suite}"), b"")
+        .map_err(|error| format!("staged suite should be written: {error}"))?;
     path.canonicalize()
         .map_err(|error| format!("staging directory should be resolved: {error}"))
 }

@@ -9,9 +9,12 @@ use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::{ambient_authority, fs_utf8::Dir};
 use tempfile::TempDir;
 use whitaker_installer::{
+    crate_name::CrateName,
     dependency_binaries::host_target,
     dirs::BaseDirs,
     installation_record::InstallationRecordError,
+    resolution::SUITE_CRATE,
+    stager::Stager,
 };
 
 use super::{
@@ -43,6 +46,17 @@ pub(super) fn candidate(toolchain: &str, directory: Utf8PathBuf) -> Candidate {
 fn open_root(path: &Utf8Path) -> Dir {
     Dir::open_ambient_dir(path, ambient_authority())
         .expect("temporary directory should be opened as a filesystem capability")
+}
+
+/// Create `name` inside `temporary`, holding a staged suite, and return its path.
+pub(super) fn create_library_directory(temporary: &TempDir, name: &str) -> Utf8PathBuf {
+    let directory = create_test_directory(temporary, name);
+    let filename = Stager::new(Utf8PathBuf::from("unused"), "nightly-test")
+        .staged_filename(&CrateName::from(SUITE_CRATE));
+    open_root(&directory)
+        .write(filename, b"")
+        .expect("the staged suite should be written");
+    directory
 }
 
 /// Create `name` inside `temporary` and return its UTF-8 path.
@@ -240,7 +254,7 @@ fn no_existing_directory_is_a_normal_no_candidate_result() {
 #[test]
 fn an_unrepresentable_recorded_directory_does_not_hide_valid_paths() {
     let temporary = TempDir::new().expect("temporary directories should be created");
-    let valid = create_test_directory(&temporary, "valid");
+    let valid = create_library_directory(&temporary, "valid");
     let invalid = create_test_directory(&temporary, "invalid:directory");
     let expected = valid.clone().into_os_string();
 

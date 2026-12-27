@@ -16,6 +16,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use whitaker_installer::scanner::parse_library_filename;
+
 use crate::library_path::{EntryListing, EntryReport, InspectFault, ListedFile, has_suite_name};
 
 /// What a path-list entry is, as far as Dylint's search is concerned.
@@ -141,6 +143,29 @@ fn list_directory(directory: &Path) -> Result<EntryListing, InspectFault> {
         files.push(listed_file(&read)?);
     }
     Ok(EntryListing::Directory(files))
+}
+
+/// Report whether `directory` holds a file Dylint would load as a library.
+///
+/// Dylint discovers libraries by file name, so the name decides here too. An
+/// installation that stopped before staging its libraries leaves a directory
+/// with none.
+///
+/// # Errors
+///
+/// As for [`inspect`].
+pub(super) fn holds_library(directory: &Path) -> Result<bool, InspectFault> {
+    let EntryListing::Directory(files) = list_directory(directory)? else {
+        return Ok(false);
+    };
+    Ok(files.iter().any(|file| has_library_name(&file.path)))
+}
+
+/// Report whether `path` is named as a Dylint library for some toolchain.
+fn has_library_name(path: &Path) -> bool {
+    path.file_name()
+        .and_then(OsStr::to_str)
+        .is_some_and(|name| parse_library_filename(name).is_some())
 }
 
 /// Describe one directory entry, following a symlink to its target.
