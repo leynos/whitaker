@@ -6,6 +6,7 @@ use rstest::rstest;
 use spike_contract::{
     ByteRange,
     CheckerRequirement,
+    CompilerIdentity,
     ExpansionProvenance,
     ExpectedSyntax,
     MayChange,
@@ -14,6 +15,7 @@ use spike_contract::{
     RecipeKind,
     SemanticConfidence,
     SignatureChange,
+    SourceMap,
     SpikeError,
     SpikeIntent,
     StaleKind,

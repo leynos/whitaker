@@ -169,7 +169,7 @@ pub(super) fn classify_edit(body: &str, edit: &GeneratedEdit, classes: &mut BTre
 }
 
 /// Return whether the edit's offsets are inside `body` but split a character.
-fn is_mid_character(body: &str, edit: &GeneratedEdit) -> bool {
+const fn is_mid_character(body: &str, edit: &GeneratedEdit) -> bool {
     edit.start <= edit.end
         && edit.end <= body.len()
         && (!body.is_char_boundary(edit.start) || !body.is_char_boundary(edit.end))
@@ -260,14 +260,14 @@ fn content_violation(body: &str, edit: &TextEdit) -> Option<&'static str> {
 }
 
 /// Return whether the edit's range is ordered, in bounds, and on boundaries.
-fn range_is_usable(body: &str, edit: &TextEdit) -> bool {
+const fn range_is_usable(body: &str, edit: &TextEdit) -> bool {
     let range = edit.range;
     let ordered_and_in_bounds = range.start <= range.end && range.end <= body.len();
     ordered_and_in_bounds && body.is_char_boundary(range.start) && body.is_char_boundary(range.end)
 }
 
 /// Return the violation a pair of sorted edits breaks, if any.
-fn pairwise_violation(first: &TextEdit, second: &TextEdit) -> Option<&'static str> {
+const fn pairwise_violation(first: &TextEdit, second: &TextEdit) -> Option<&'static str> {
     if first.range.start == second.range.start {
         return Some("spike.plan.edit.shared_start");
     }
