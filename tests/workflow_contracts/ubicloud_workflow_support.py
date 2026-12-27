@@ -70,7 +70,7 @@ CACHING_JOBS: dict[str, str] = UBICLOUD_JOBS | {"windows-compat": "ci.yml"}
 
 #: The single job permitted to save each cache key family.
 CACHE_KEY_WRITERS: dict[str, str] = {
-    "cargo-registry-lint-v1-": "linux-full",
+    "cargo-registry-lint-v2-": "linux-full",
     "tools-lint-v1-": "linux-full",
     "dylint-tools-v1-": "linux-full",
     "clippy-snapshot-v1-": "linux-full",

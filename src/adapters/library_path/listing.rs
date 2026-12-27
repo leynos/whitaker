@@ -16,6 +16,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use whitaker_installer::{
+    crate_name::CrateName,
+    resolution::SUITE_CRATE,
+    scanner::parse_library_filename,
+};
+
 use crate::library_path::{EntryListing, EntryReport, InspectFault, ListedFile, has_suite_name};
 
 /// What a path-list entry is, as far as Dylint's search is concerned.
@@ -27,6 +33,17 @@ pub(crate) enum EntryKind {
     NotADirectory,
     /// The entry names nothing on the host.
     Missing,
+}
+
+/// Which lint libraries a directory holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum LibraryContents {
+    /// The directory holds the whole suite.
+    Suite,
+    /// The directory holds libraries for individual lints, but not the suite.
+    IndividualLints,
+    /// The directory holds no library.
+    Nothing,
 }
 
 /// Read every entry of `path` as a Dylint library path list.
@@ -143,10 +160,42 @@ fn list_directory(directory: &Path) -> Result<EntryListing, InspectFault> {
     Ok(EntryListing::Directory(files))
 }
 
+/// Report which libraries Dylint would find in `directory`.
+///
+/// Dylint discovers libraries by file name, so the name decides here too, but
+/// only a regular file can be loaded. A dangling symlink, or a directory named
+/// like a library, does not count. An installation that stopped before staging
+/// its libraries leaves a directory with none.
+///
+/// # Errors
+///
+/// As for [`inspect`].
+pub(super) fn library_contents(directory: &Path) -> Result<LibraryContents, InspectFault> {
+    let EntryListing::Directory(files) = list_directory(directory)? else {
+        return Ok(LibraryContents::Nothing);
+    };
+    let mut contents = LibraryContents::Nothing;
+    for file in files.iter().filter(|file| file.is_regular_file) {
+        match file.path.file_name().and_then(library_crate) {
+            Some(name) if name.as_str() == SUITE_CRATE => return Ok(LibraryContents::Suite),
+            Some(_) => contents = LibraryContents::IndividualLints,
+            None => {}
+        }
+    }
+    Ok(contents)
+}
+
+/// Name the crate a staged library file was built from.
+///
+/// A file that is not named as a library for some toolchain yields `None`.
+fn library_crate(name: &OsStr) -> Option<CrateName> {
+    parse_library_filename(name.to_str()?).map(|(krate, _toolchain)| krate)
+}
+
 /// Describe one directory entry, following a symlink to its target.
 ///
-/// Only a suite-named entry is asked for its type. The rules filter by name
-/// before reading the flag, and a directory on the path may hold thousands of
+/// Only an entry named as a library is asked for its type. The rules filter by
+/// name before reading the flag, and a directory on the path may hold thousands of
 /// unrelated files, so asking about all of them would add a `stat` per file to
 /// every `check` invocation for answers nothing consumes.
 ///
@@ -156,14 +205,16 @@ fn list_directory(directory: &Path) -> Result<EntryListing, InspectFault> {
 ///
 /// # Errors
 ///
-/// Returns an [`InspectFault`] when a suite-named entry's metadata cannot be
+/// Returns an [`InspectFault`] when a library-named entry's metadata cannot be
 /// read for a reason other than absence. An entry that has gone, such as a
 /// dangling symlink or a file removed mid-listing, is reported as not a
 /// regular file.
 fn listed_file(entry: &std::fs::DirEntry) -> Result<ListedFile, InspectFault> {
     let path = entry.path();
-    let is_suite_candidate = path.file_name().is_some_and(has_suite_name);
-    let is_regular_file = match is_suite_candidate.then(|| std::fs::metadata(&path)) {
+    let is_library_candidate = path
+        .file_name()
+        .is_some_and(|name| has_suite_name(name) || library_crate(name).is_some());
+    let is_regular_file = match is_library_candidate.then(|| std::fs::metadata(&path)) {
         Some(Ok(metadata)) => metadata.is_file(),
         Some(Err(error)) if error.kind() == std::io::ErrorKind::NotFound => false,
         Some(Err(error)) => return Err(InspectFault::io(&path, &error)),

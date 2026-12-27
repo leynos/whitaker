@@ -92,8 +92,8 @@ fn a_missing_library_dir_is_still_reported_as_missing() {
     );
 }
 
-/// Regression: the root CLI forwards its own per-toolchain staging record,
-/// and the bootstrap must export that list rather than the installation's.
+/// Regression: the root CLI forwards the library path it resolved, and the
+/// bootstrap must export that path rather than the installation's.
 #[test]
 fn an_explicit_library_path_replaces_the_recorded_one() {
     let installed = Installed::new().expect("build the installation");
