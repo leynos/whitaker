@@ -25,13 +25,11 @@ impl Fixture {
     }
 
     /// Return the declared path set holding `src/lib.rs`.
-    fn declared(&self) -> BTreeSet<WorkspaceRelativePath> {
-        [path("src/lib.rs")].into_iter().collect()
-    }
+    fn declared() -> BTreeSet<WorkspaceRelativePath> { [path("src/lib.rs")].into_iter().collect() }
 
     /// Canonicalize `plan` against the fixture's source and declaration.
     fn canonicalize_plan(&self, plan: &TextEditPlan) -> Result<CanonicalPlan, PlanViolation> {
-        canonicalize_plan(plan, &self.declared(), &self.sources())
+        canonicalize_plan(plan, &Self::declared(), &self.sources())
     }
 
     /// Canonicalize a single-file edit list against the fixture.
@@ -271,9 +269,8 @@ fn a_file_without_a_source_is_refused() {
         path("src/lib.rs"),
         vec![TextEdit::new(ByteRange::new(0, 1), "X")],
     )]);
-    let fixture = Fixture { source: "abcdef" };
     let empty = SourceMap::new();
-    let violation = canonicalize_plan(&plan, &fixture.declared(), &empty)
+    let violation = canonicalize_plan(&plan, &Fixture::declared(), &empty)
         .expect_err("a missing source must be refused");
     assert_eq!(
         violation.diagnostic_key(),
