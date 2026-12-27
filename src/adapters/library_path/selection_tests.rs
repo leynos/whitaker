@@ -131,41 +131,68 @@ fn an_explicit_path_wins_over_the_bootstrap_directory() {
     );
 }
 
-/// Keep the first directory that holds libraries for a toolchain.
-///
-/// The three directories are the recorded one, the source build and the
-/// prebuilt one. `complete` names those that hold a suite, `empty` those an
-/// interrupted install left with none, and `expected` the winner.
-#[rstest]
-#[case::recorded_first(&["recorded", "build", "prebuilt"], &[], "recorded")]
-#[case::build_before_prebuilt(&["build", "prebuilt"], &[], "build")]
-#[case::prebuilt_last(&["prebuilt"], &[], "prebuilt")]
-#[case::empty_directories_skipped(&["prebuilt"], &["recorded", "build"], "prebuilt")]
-fn one_directory_is_kept_for_each_toolchain(
-    #[case] complete: &[&str],
-    #[case] empty: &[&str],
-    #[case] expected: &str,
-) {
-    let temporary = TempDir::new().expect("temporary directories should be created");
-    for name in complete {
-        create_library_directory(&temporary, name);
-    }
-    for name in empty {
-        create_test_directory(&temporary, name);
-    }
-    let named = |name: &str| candidate("nightly", utf8_path(&temporary.path().join(name)));
+/// What one of a toolchain's directories holds.
+#[derive(Debug, Clone, Copy)]
+enum Holds {
+    /// The directory does not exist.
+    Missing,
+    /// An interrupted install left the directory empty.
+    Nothing,
+    /// The directory holds one lint without the suite.
+    OneLint,
+    /// The directory holds the suite.
+    Suite,
+}
 
-    let actual = resolve_library_path(
-        None,
-        vec![named("recorded")],
-        vec![named("build"), named("prebuilt")],
-    )
-    .expect("an existing directory should resolve");
+impl Holds {
+    /// Create `name` inside `temporary` in this state, and return its path.
+    fn create(self, temporary: &TempDir, name: &str) -> Utf8PathBuf {
+        match self {
+            Self::Missing => utf8_path(&temporary.path().join(name)),
+            Self::Nothing => create_test_directory(temporary, name),
+            Self::OneLint => create_lint_directory(temporary, name),
+            Self::Suite => create_library_directory(temporary, name),
+        }
+    }
+}
+
+/// Keep a toolchain's first directory with the suite or, if none has it, its
+/// first with any library.
+///
+/// The states are those of the recorded directory, the source build and the
+/// prebuilt one, in that order. `expected` is the position of the winner.
+#[rstest]
+#[case::recorded_first([Holds::Suite, Holds::Suite, Holds::Suite], 0)]
+#[case::build_before_prebuilt([Holds::Missing, Holds::Suite, Holds::Suite], 1)]
+#[case::prebuilt_last([Holds::Missing, Holds::Missing, Holds::Suite], 2)]
+#[case::empty_directories_skipped([Holds::Nothing, Holds::Nothing, Holds::Suite], 2)]
+#[case::suite_after_lints([Holds::OneLint, Holds::Missing, Holds::Suite], 2)]
+#[case::first_suite_after_lints([Holds::OneLint, Holds::Suite, Holds::Suite], 1)]
+#[case::suite_before_lints([Holds::Suite, Holds::OneLint, Holds::Missing], 0)]
+#[case::lints_alone([Holds::Missing, Holds::OneLint, Holds::Missing], 1)]
+#[case::first_lints_without_a_suite([Holds::OneLint, Holds::OneLint, Holds::Missing], 0)]
+fn one_directory_is_kept_for_each_toolchain(#[case] states: [Holds; 3], #[case] expected: usize) {
+    let temporary = TempDir::new().expect("temporary directories should be created");
+    let [recorded, build, prebuilt] = states;
+    let directories = [
+        recorded.create(&temporary, "recorded"),
+        build.create(&temporary, "build"),
+        prebuilt.create(&temporary, "prebuilt"),
+    ];
+    let [first, second, third] = directories
+        .clone()
+        .map(|directory| candidate("nightly", directory));
+    let winner = directories
+        .get(expected)
+        .expect("the expected position should name one of the three directories");
+
+    let actual = resolve_library_path(None, vec![first], vec![second, third])
+        .expect("an existing directory should resolve");
 
     assert_eq!(
         actual,
-        resolved(&[&utf8_path(&temporary.path().join(expected))]),
-        "only the {expected} directory should be kept"
+        resolved(&[winner]),
+        "only `{winner}` should be kept"
     );
 }
 
@@ -192,42 +219,6 @@ fn different_toolchains_each_keep_a_directory() {
         actual,
         resolved(&[&stable, &nightly, &active]),
         "each toolchain should keep its own directory, in precedence order"
-    );
-}
-
-/// Prefer a toolchain's first directory with the suite to an earlier one that
-/// holds only individual lints.
-#[rstest]
-#[case::suite_after_lints(&["recorded"], &["prebuilt"], "prebuilt")]
-#[case::first_suite_after_lints(&["recorded"], &["build", "prebuilt"], "build")]
-#[case::suite_before_lints(&["build"], &["recorded"], "recorded")]
-#[case::lints_alone(&["build"], &[], "build")]
-#[case::first_lints_without_a_suite(&["recorded", "build"], &[], "recorded")]
-fn a_suite_is_preferred_to_individual_lints(
-    #[case] lints_only: &[&str],
-    #[case] complete: &[&str],
-    #[case] expected: &str,
-) {
-    let temporary = TempDir::new().expect("temporary directories should be created");
-    for name in lints_only {
-        create_lint_directory(&temporary, name);
-    }
-    for name in complete {
-        create_library_directory(&temporary, name);
-    }
-    let named = |name: &str| candidate("nightly", utf8_path(&temporary.path().join(name)));
-
-    let actual = resolve_library_path(
-        None,
-        vec![named("recorded")],
-        vec![named("build"), named("prebuilt")],
-    )
-    .expect("an existing directory should resolve");
-
-    assert_eq!(
-        actual,
-        resolved(&[&utf8_path(&temporary.path().join(expected))]),
-        "only the {expected} directory should be kept"
     );
 }
 
