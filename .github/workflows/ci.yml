@@ -357,12 +357,16 @@ jobs:
         id: cargo-registry
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
+          # Not `registry/src`: `make package-root-cli` unpacks the unreleased
+          # crates there, and Cargo reuses an unpacked crate while its version
+          # is unchanged, so a cached copy hides new sources.
           path: |
-            ~/.cargo/registry
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
             ~/.cargo/git
-          key: cargo-registry-lint-v1-${{ runner.os }}-${{ runner.arch }}-${{ runner.environment }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          key: cargo-registry-lint-v2-${{ runner.os }}-${{ runner.arch }}-${{ runner.environment }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           restore-keys: |
-            cargo-registry-lint-v1-${{ runner.os }}-${{ runner.arch }}-${{ runner.environment }}-
+            cargo-registry-lint-v2-${{ runner.os }}-${{ runner.arch }}-${{ runner.environment }}-
 
       - name: Restore the Rust toolchain and installed tools
         id: rust-tools
@@ -659,7 +663,8 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: |
-            ~/.cargo/registry
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
             ~/.cargo/git
           key: ${{ steps.cargo-registry.outputs.cache-primary-key }}
 

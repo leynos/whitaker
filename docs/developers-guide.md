@@ -1118,11 +1118,17 @@ Table: Cache ownership for the Ubicloud Linux lanes.
 | Key family                    | Cached paths                                                                    | Writer       | Restore-only lanes             |
 | ----------------------------- | ------------------------------------------------------------------------------- | ------------ | ------------------------------ |
 | `cargo-registry-coverage-v1-` | `~/.cargo/registry`, `~/.cargo/git`                                             | none         | `coverage-check`               |
-| `cargo-registry-lint-v1-`     | `~/.cargo/registry`, `~/.cargo/git`                                             | `linux-full` | `linux-full`                   |
+| `cargo-registry-lint-v2-`     | `~/.cargo/registry/index`, `~/.cargo/registry/cache`, `~/.cargo/git`            | `linux-full` | `linux-full`                   |
 | `tools-coverage-v1-`          | `~/.rustup`, `~/.cargo/bin`, `~/.local/bin`, `~/.cache/uv`, `~/.local/share/uv` | none         | `coverage-check`               |
 | `tools-lint-v1-`              | the same paths plus `~/.cache/merman`                                           | `linux-full` | `linux-full`                   |
 | `dylint-tools-v1-`            | `~/.cache/whitaker-dylint-tools`                                                | `linux-full` | `linux-full`                   |
 | `clippy-snapshot-v1-`         | `~/.cache/whitaker-clippy-snapshot`                                             | `linux-full` | `linux-full`, `coverage-check` |
+
+`linux-full` leaves `~/.cargo/registry/src` out of its archive.
+`make package-root-cli` stages the unreleased crates in a local registry, and
+Cargo unpacks them there. Cargo reuses an unpacked crate while its version is
+unchanged, so an archived copy made the root crate compile against the previous
+`whitaker-installer` sources until the next version bump.
 
 No Ubicloud leg archives a compiler cache, and no `sccache-*` family may appear
 in the table. Every Ubicloud job's sccache reads and writes Ubicloud's cache
@@ -1133,16 +1139,16 @@ sccache on a local directory and, because those legs pass
 saving only on a push to `main`. Those entries belong to the action, not to
 this table.
 
-Each key carries an explicit `v1` schema generation so the whole family can be
-invalidated deliberately. Registry keys hash `rust-toolchain.toml` and
-`Cargo.lock`; tool keys spell out each pinned tool version and hash
-`rust-toolchain.toml`; the Dylint host-tools key names the `cargo-dylint` and
-`dylint-link` versions the Makefile installs; and the Clippy snapshot key hashes
-`installer/clippy-snapshot.toml`, which pins both the snapshot commit and the
-Dylint release whose selection it records. Every key except the Clippy
-snapshot's also carries `runner.os`, `runner.arch`, and `runner.environment`,
-and the compiled-tool keys add the Ubuntu release because a binary built on
-Ubuntu 24.04 must never be restored onto 22.04.
+Each key carries an explicit schema generation, such as `v1`, so the whole
+family can be invalidated deliberately. Registry keys hash
+`rust-toolchain.toml` and `Cargo.lock`; tool keys spell out each pinned tool
+version and hash `rust-toolchain.toml`; the Dylint host-tools key names the
+`cargo-dylint` and `dylint-link` versions the Makefile installs; and the Clippy
+snapshot key hashes `installer/clippy-snapshot.toml`, which pins both the
+snapshot commit and the Dylint release whose selection it records. Every key
+except the Clippy snapshot's also carries `runner.os`, `runner.arch`, and
+`runner.environment`, and the compiled-tool keys add the Ubuntu release because
+a binary built on Ubuntu 24.04 must never be restored onto 22.04.
 
 The Clippy snapshot key omits those discriminators on purpose. Its content is
 platform-independent Git history, and `linux-full` saves and restores it in
@@ -6563,8 +6569,8 @@ Both outcomes increment `whitaker.installation_record.total` with
 `is_installed` reports only whether a bootstrap record exists; an unreadable
 record still counts, so `run` can report the specific defect instead of
 silently falling back. `RunOptions::library_path` replaces the recorded
-`DYLINT_LIBRARY_PATH` for callers that resolved their own per-toolchain list.
-`run` is the options-free entry point and delegates to `run_with_options` with
+`DYLINT_LIBRARY_PATH` for callers that resolved their own library path. `run`
+is the options-free entry point and delegates to `run_with_options` with
 `RunOptions::default()`.
 
 The preflight-then-run pair splits an ordinary run in two. `preflight` checks
@@ -6610,13 +6616,30 @@ forwarded as `DYLINT_LIBRARY_PATH` from these candidates, in order:
 
 - an explicit, non-empty `DYLINT_LIBRARY_PATH`, which wins outright and skips
   the rest;
+- the library directory the bootstrap record names, which is used alone;
 - the per-toolchain staging directories recorded by the installer;
 - the active toolchain's build directory;
 - the prebuilt library directory for the host target and toolchain.
 
-Recorded paths come first, and the build and prebuilt candidates are appended
-only when they are not already present, so a duplicate candidate is collapsed
-once. The joined value retains only absolute directories that exist.
+Dylint does not select among the directories it is given. It loads every
+library in all of them, so with two suites `--lib whitaker_suite` exits `1` and
+`--all` runs the suite once for each toolchain. Two copies for the same
+toolchain make the driver panic, because each lint is registered twice. The
+bootstrap directory comes from the latest installation, is the one
+`whitaker check` uses, and matches the Clippy snapshot and driver the bootstrap
+exports. The project's own toolchain does not change that choice.
+
+The last three sources apply only when there is no bootstrap record, or it
+cannot be read, or its directory cannot be used or does not hold the suite. A
+usable directory is an absolute path to a directory that holds at least one
+Dylint library: a regular file, or a link to one, with a library's name.
+`CandidateSet` then keeps one usable directory for each toolchain: the first
+that holds the suite or, if none does, the first that holds any library. An
+install of individual lints, or an interrupted one, must not hide a complete
+suite. The bootstrap directory comes first in that order, and is used alone if
+no directory holds the suite. When several toolchains remain, it logs a warning
+that names the directories and `whitaker install`, because `--lib` fails if two
+hold the suite.
 
 The result is a `LibraryPath` rather than an `Option`, so the caller can tell
 the three outcomes apart: `Explicit` (the user's setting, passed through
@@ -6625,13 +6648,14 @@ for diagnostics), and `NoCandidate` (nothing installed yet, which leaves Dylint
 to find its own libraries). `LibraryPath::kind` returns the matching
 `LibraryPathKind` label.
 
-Each candidate is classified before it is joined. A path that no longer names a
-directory is `Absent` and is dropped silently, because an earlier install may
-have been removed. A path that exists but cannot be inspected or represented in
-a platform path list is `Unusable`: it is logged, counted, and — when no
-candidate survives — reported as `CliError::LibraryPathUnusable`. Inspecting
-the metadata rather than calling `is_dir()` is what keeps a permission or I/O
-failure from being mistaken for "nothing installed".
+Each candidate is classified before it is joined. A path that names no
+directory, or a directory with no library in it, is `Absent` and is dropped
+silently, because an earlier install may have been removed or interrupted. A
+path that exists but cannot be inspected or represented in a platform path list
+is `Unusable`: it is logged, counted, and — when no candidate survives —
+reported as `CliError::LibraryPathUnusable`. Inspecting the metadata rather
+than calling `is_dir()` is what keeps a permission or I/O failure from being
+mistaken for "nothing installed".
 
 The two library-path questions are answered by separate modules.
 `src/adapters/library_path/listing.rs` is the read-only filesystem seam: it is
