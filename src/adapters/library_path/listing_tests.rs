@@ -199,27 +199,8 @@ fn library_contents_reports_what_the_files_are(
     );
 }
 
-/// Create a directory at `path`.
-fn create_directory(path: &Path) {
-    std::fs::create_dir(path).expect("the library-named directory can be created");
-}
-
-/// Create a symlink at `path` whose target does not exist.
-#[cfg(unix)]
-fn create_dangling_symlink(path: &Path) {
-    std::os::unix::fs::symlink(path.with_file_name("gone"), path)
-        .expect("the symlink can be created");
-}
-
-/// Ignore an entry that carries a library's name but is not a file.
-#[rstest]
-#[case::directory(create_directory)]
-#[cfg(unix)]
-#[case::dangling_symlink(create_dangling_symlink)]
-fn an_entry_that_is_not_a_file_is_not_a_library(
-    #[case] create: fn(&Path),
-    #[values(Library::Suite, Library::SingleLint)] library: Library,
-) {
+/// Check that an entry `create` makes under `library`'s name is not counted.
+fn assert_not_a_library(library: Library, create: impl FnOnce(&Path)) {
     let directory = TempDir::new().expect("a temporary directory is available");
     create(&directory.path().join(library.staged_name()));
 
@@ -228,6 +209,28 @@ fn an_entry_that_is_not_a_file_is_not_a_library(
         Ok(LibraryContents::Nothing),
         "an entry named after {library:?} that is not a file cannot be loaded"
     );
+}
+
+/// Ignore a directory that carries a library's name.
+#[rstest]
+fn a_directory_with_a_library_name_is_not_a_library(
+    #[values(Library::Suite, Library::SingleLint)] library: Library,
+) {
+    assert_not_a_library(library, |path| {
+        std::fs::create_dir(path).expect("the library-named directory can be created");
+    });
+}
+
+/// Ignore a dangling symlink that carries a library's name.
+#[cfg(unix)]
+#[rstest]
+fn a_dangling_symlink_is_not_a_library(
+    #[values(Library::Suite, Library::SingleLint)] library: Library,
+) {
+    assert_not_a_library(library, |path| {
+        std::os::unix::fs::symlink(path.with_file_name("gone"), path)
+            .expect("the symlink can be created");
+    });
 }
 
 /// Classify a real entry once, for every caller that asks.
