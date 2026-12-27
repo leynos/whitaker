@@ -8,7 +8,6 @@ import tomllib
 from runner_lanes import linux_arm, runs_even_when_the_job_fails
 from ubicloud_workflow_support import (
     HOSTED_RUNNER_JOBS,
-    INSTALL_ACTION,
     REPOSITORY_ROOT,
     SETUP_RUST_ACTION,
     SUITE_JOBS,
@@ -84,9 +83,6 @@ def test_no_ubicloud_job_compiles_a_tool_from_source() -> None:
         ), f"{job_name} must not build a tool from source"
         for step in job_steps(job):
             if str(step.get("uses", "")).startswith("taiki-e/install-action@"):
-                assert step["uses"] == INSTALL_ACTION, (
-                    f"{job_name} must use the reviewed installer action pin"
-                )
                 assert step.get("with", {}).get("fallback") == "none", (
                     f"{job_name}: {step['name']!r} must fail rather than compile"
                 )

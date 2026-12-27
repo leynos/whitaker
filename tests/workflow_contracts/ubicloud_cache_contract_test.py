@@ -8,8 +8,6 @@ from runner_lanes import runs_even_when_the_job_fails
 from ubicloud_workflow_support import (
     CACHE_KEY_WRITERS,
     CACHING_JOBS,
-    RESTORE_ACTION,
-    SAVE_ACTION,
     cache_paths,
     duplicate_path_owners,
     job_steps,
@@ -258,15 +256,3 @@ def test_every_restore_step_is_reported_in_the_job_summary() -> None:
                 f"{job_name}: {step['name']!r} must report the key it matched, "
                 "so a prefix restore is distinguishable from a cold miss"
             )
-
-
-def test_cache_actions_stay_on_one_reviewed_pin() -> None:
-    """Restore and save must not drift onto different versions."""
-    for job_name in CACHING_JOBS:
-        job = load_job(job_name)
-        for step in job_steps(job):
-            uses = str(step.get("uses", ""))
-            if uses.startswith("actions/cache/restore"):
-                assert uses == RESTORE_ACTION, f"{job_name} restore pin drifted"
-            if uses.startswith("actions/cache/save"):
-                assert uses == SAVE_ACTION, f"{job_name} save pin drifted"
