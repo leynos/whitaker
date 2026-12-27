@@ -5870,8 +5870,13 @@ find their own homes through it. A child that reaches either then installs the
 pinned toolchain, about 1 GB, into the temporary home. With `sccache` as the
 compiler wrapper it installs `stable` as well, because `sccache` runs
 `rustc +stable` to find out whether `rustc` is a rustup proxy. A fixture whose
-child can reach Cargo or rustup calls `pass_host_homes` in `tests/host_home`,
-and sets `RUSTUP_AUTO_INSTALL=0` unless the test is about installing.
+child can reach rustup calls `pass_host_homes` in `tests/host_home` and names
+only the homes the child needs. The function also points rustup's downloads at
+a closed local port, because the child now shares the user's own toolchains: no
+test can download a toolchain or a component into them. Removing one is not
+blocked, so a test must never do it. The root install test needs `rust-src`,
+`rustc-dev` and `llvm-tools-preview`; when one is missing, it fails and names
+the `rustup` command that adds it.
 
 ### Test environment injection
 

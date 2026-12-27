@@ -8,6 +8,7 @@
 //! the test follow the record the install wrote out to a lint run started
 //! outside a checkout.
 
+mod components;
 #[path = "../host_home/mod.rs"]
 mod host_home;
 mod host_record;
@@ -239,7 +240,8 @@ impl InstallFixture {
     /// `rustup is not installed at '<home>/.cargo'`. Passing the host's
     /// directories through keeps the toolchain work the install does
     /// consistent with [`is_toolchain_installed`], which probed the parent
-    /// environment before the test decided to run.
+    /// environment before the test decided to run. Downloads are blocked, so
+    /// the install cannot add to the user's toolchains.
     ///
     /// # Errors
     ///
@@ -262,7 +264,10 @@ impl InstallFixture {
             .env("XDG_BIN_HOME", self.bin_home.path())
             .env("HOME", self.home.path())
             .env_remove("DYLINT_LIBRARY_PATH");
-        host_home::pass_host_homes(&mut command)?;
+        host_home::pass_host_homes(
+            &mut command,
+            &[("CARGO_HOME", ".cargo"), ("RUSTUP_HOME", ".rustup")],
+        )?;
         self.snapshot.configure(&mut command);
         Ok(command)
     }
@@ -271,8 +276,10 @@ impl InstallFixture {
     ///
     /// # Errors
     ///
-    /// Returns a description of the unknown host home or failed process start.
+    /// Returns a description of the missing toolchain component, unknown host
+    /// home or failed process start.
     pub fn run(&self) -> Result<Output, String> {
+        components::require_components(&self.channel)?;
         self.command()?
             .output()
             .map_err(|error| format!("the root install process should start: {error}"))

@@ -5,28 +5,42 @@
 //! so the redirect also hides the installed toolchains. rustup then downloads
 //! the pinned toolchain into the temporary home, inside the test's time limit,
 //! or stops with `rustup is not installed at '<home>/.cargo'`. Naming the
-//! host's `CARGO_HOME` and `RUSTUP_HOME` keeps the installed toolchains in use.
+//! host's homes keeps the installed toolchains in use.
+//!
+//! The rustup home is then the user's own, so this module also stops rustup
+//! downloading. No test can download a toolchain or a component into it, even
+//! through an explicit `rustup` command. Nothing here stops one being removed.
 //!
 //! Each integration target compiles this module through the fixture that needs
 //! it, so it declares only what every such fixture uses.
 
 use std::{ffi::OsString, path::PathBuf, process::Command};
 
-/// The home variables, each with its conventional directory under the user's home.
-const HOMES: [(&str, &str); 2] = [("CARGO_HOME", ".cargo"), ("RUSTUP_HOME", ".rustup")];
-
-/// Name the host's Cargo and rustup homes in `command`'s environment.
+/// The variables that stop rustup downloading, each with its value.
 ///
-/// An unset or empty variable resolves to its conventional directory, as Cargo
-/// and rustup resolve it themselves.
+/// `RUSTUP_AUTO_INSTALL` covers only the toolchains rustup installs unasked.
+/// Port 9 on the loopback address refuses connections, so an explicit
+/// `rustup toolchain install` or `rustup component add` fails as well.
+const NO_DOWNLOADS: [(&str, &str); 3] = [
+    ("RUSTUP_AUTO_INSTALL", "0"),
+    ("RUSTUP_DIST_SERVER", "http://127.0.0.1:9"),
+    ("RUSTUP_UPDATE_ROOT", "http://127.0.0.1:9"),
+];
+
+/// Name the host's `homes` in `command`'s environment, and block downloads.
+///
+/// Each entry is a home variable and its conventional directory under the
+/// user's home. An unset or empty variable resolves to that directory, as
+/// Cargo and rustup resolve it themselves.
 ///
 /// # Errors
 ///
 /// Returns a description of the variable that cannot be resolved, because the
-/// host names neither it nor a user home. Without it the child would install a
-/// toolchain of its own.
-pub fn pass_host_homes(command: &mut Command) -> Result<(), String> {
-    for (variable, conventional) in HOMES {
+/// host names neither it nor a user home. Without it the child would look for
+/// toolchains in its own temporary home.
+pub fn pass_host_homes(command: &mut Command, homes: &[(&str, &str)]) -> Result<(), String> {
+    command.envs(NO_DOWNLOADS);
+    for &(variable, conventional) in homes {
         let home = resolve(non_empty_os(variable), user_home(), conventional).ok_or_else(|| {
             format!("the tests need {variable}, or a user home that holds {conventional}")
         })?;
