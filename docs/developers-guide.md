@@ -5867,6 +5867,14 @@ builds, so a release-profile test binary cannot isolate a child and must refuse
 to spawn one; `tests/root_install_fixture` exposes
 `child_isolation_is_available()` for that decision.
 
+A redirected `HOME` also hides the host's toolchains, because Cargo and rustup
+find their own homes through it. A child that reaches either then installs the
+pinned toolchain, about 1 GB, into the temporary home. With `sccache` as the
+compiler wrapper it installs `stable` as well, because `sccache` runs
+`rustc +stable` to find out whether `rustc` is a rustup proxy. A fixture whose
+child can reach Cargo or rustup calls `pass_host_homes` in `tests/host_home`,
+and sets `RUSTUP_AUTO_INSTALL=0` unless the test is about installing.
+
 ### Test environment injection
 
 Installer tests do not change the process environment. They inject it:

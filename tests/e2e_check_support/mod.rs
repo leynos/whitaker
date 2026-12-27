@@ -15,6 +15,9 @@
 //! uses would be dead code in every crate that includes it. Keeping the module
 //! to the common surface means the targets need no dead-code suppression.
 
+#[path = "../host_home/mod.rs"]
+mod host_home;
+
 use std::{
     ffi::OsString,
     path::{Path, PathBuf},
@@ -150,15 +153,21 @@ impl BootstrapFixture {
     /// `HOME` and `XDG_DATA_HOME` still keep it inside this fixture's
     /// temporary tree on Unix.
     ///
+    /// The stub can delegate to a real Cargo, so the child also gets the host's
+    /// Cargo and rustup homes. `RUSTUP_AUTO_INSTALL=0` makes a missing toolchain
+    /// fail there instead of being downloaded.
+    ///
     /// # Errors
     ///
-    /// Returns an error when the inherited `PATH` cannot be joined.
+    /// Returns an error when the inherited `PATH` cannot be joined, or the
+    /// host's Cargo or rustup home is unknown.
     pub fn command(&self) -> Result<Command, String> {
         let mut command = Command::new(env!("CARGO_BIN_EXE_whitaker"));
         command
             .env("XDG_DATA_HOME", &self.data_home)
             .env("HOME", self.dir.path().join("home"))
             .env("PATH", self.path_with_stub()?)
+            .env("RUSTUP_AUTO_INSTALL", "0")
             .env("STUB_LOG", self.log_path())
             .env("STUB_TOOLCHAIN", TOOLCHAIN)
             .env("STUB_EXIT", "23")
@@ -167,6 +176,7 @@ impl BootstrapFixture {
             .env_remove("DYLINT_LIBRARY_PATH")
             .env_remove("DYLINT_CLIPPY_REPO")
             .env_remove("DYLINT_DRIVER_PATH");
+        host_home::pass_host_homes(&mut command)?;
         if cfg!(debug_assertions) {
             command.env(TEST_DATA_HOME_ENV, self.data_root());
         }

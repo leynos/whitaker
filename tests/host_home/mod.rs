@@ -1,28 +1,38 @@
-//! Host home directories the install child must keep visible.
+//! Host Cargo and rustup homes a test's child process must keep visible.
 //!
-//! The fixture redirects the child's `HOME` so the directories the install
-//! writes stay inside a temporary tree. `rustup` derives `CARGO_HOME` from
-//! `HOME`, so that redirect also hides rustup's own installation: the toolchain
-//! download succeeds, and then rustup aborts with
-//! `rustup is not installed at '<home>/.cargo'`. Passing the host's
-//! `CARGO_HOME` and `RUSTUP_HOME` through keeps rustup usable, and makes the
-//! child see the toolchain that [`is_toolchain_installed`] probed in the parent
-//! environment.
+//! A fixture redirects its child's `HOME` so that what the child writes stays
+//! in a temporary tree. Cargo and rustup find their own homes through `HOME`,
+//! so the redirect also hides the installed toolchains. rustup then downloads
+//! the pinned toolchain into the temporary home, inside the test's time limit,
+//! or stops with `rustup is not installed at '<home>/.cargo'`. Naming the
+//! host's `CARGO_HOME` and `RUSTUP_HOME` keeps the installed toolchains in use.
 //!
-//! [`is_toolchain_installed`]: super::is_toolchain_installed
+//! Each integration target compiles this module through the fixture that needs
+//! it, so it declares only what every such fixture uses.
 
-use std::{ffi::OsString, path::PathBuf};
+use std::{ffi::OsString, path::PathBuf, process::Command};
 
-/// Resolve a host home variable, falling back to its conventional directory.
+/// The home variables, each with its conventional directory under the user's home.
+const HOMES: [(&str, &str); 2] = [("CARGO_HOME", ".cargo"), ("RUSTUP_HOME", ".rustup")];
+
+/// Name the host's Cargo and rustup homes in `command`'s environment.
 ///
-/// `rustup` and Cargo name these directories through `CARGO_HOME` and
-/// `RUSTUP_HOME`, and default to `~/.cargo` and `~/.rustup` when a variable is
-/// unset or empty. Returning `None` when the host names no home at all leaves
-/// the child's environment untouched, so a runner without `HOME` or
-/// `USERPROFILE` keeps its previous behaviour instead of gaining an empty
-/// path.
-pub fn host_home(variable: &str, conventional: &str) -> Option<PathBuf> {
-    resolve(non_empty_os(variable), user_home(), conventional)
+/// An unset or empty variable resolves to its conventional directory, as Cargo
+/// and rustup resolve it themselves.
+///
+/// # Errors
+///
+/// Returns a description of the variable that cannot be resolved, because the
+/// host names neither it nor a user home. Without it the child would install a
+/// toolchain of its own.
+pub fn pass_host_homes(command: &mut Command) -> Result<(), String> {
+    for (variable, conventional) in HOMES {
+        let home = resolve(non_empty_os(variable), user_home(), conventional).ok_or_else(|| {
+            format!("the tests need {variable}, or a user home that holds {conventional}")
+        })?;
+        command.env(variable, home);
+    }
+    Ok(())
 }
 
 /// Apply the variable, then the conventional fallback, to the values read.

@@ -8,6 +8,7 @@
 //! the test follow the record the install wrote out to a lint run started
 //! outside a checkout.
 
+#[path = "../host_home/mod.rs"]
 mod host_home;
 mod host_record;
 #[cfg(unix)]
@@ -239,7 +240,11 @@ impl InstallFixture {
     /// directories through keeps the toolchain work the install does
     /// consistent with [`is_toolchain_installed`], which probed the parent
     /// environment before the test decided to run.
-    fn command(&self) -> Command {
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the host's Cargo or rustup home is unknown.
+    fn command(&self) -> Result<Command, String> {
         let mut command = Command::new(env!("CARGO_BIN_EXE_whitaker"));
         command
             .arg("install")
@@ -257,22 +262,18 @@ impl InstallFixture {
             .env("XDG_BIN_HOME", self.bin_home.path())
             .env("HOME", self.home.path())
             .env_remove("DYLINT_LIBRARY_PATH");
-        for (variable, conventional) in [("CARGO_HOME", ".cargo"), ("RUSTUP_HOME", ".rustup")] {
-            if let Some(host_home) = host_home::host_home(variable, conventional) {
-                command.env(variable, host_home);
-            }
-        }
+        host_home::pass_host_homes(&mut command)?;
         self.snapshot.configure(&mut command);
-        command
+        Ok(command)
     }
 
     /// Run the fixture install to completion.
     ///
     /// # Errors
     ///
-    /// Returns a description of the failed process start.
+    /// Returns a description of the unknown host home or failed process start.
     pub fn run(&self) -> Result<Output, String> {
-        self.command()
+        self.command()?
             .output()
             .map_err(|error| format!("the root install process should start: {error}"))
     }
