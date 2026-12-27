@@ -138,26 +138,41 @@ fn check_file_list(intent: &SpikeIntent) -> Result<(), SpikeError> {
 
 /// Check that capture names are unique and that each role's indices are dense.
 fn check_capture_names(intent: &SpikeIntent) -> Result<(), SpikeError> {
+    check_unique_capture_names(&intent.captures)?;
+    let mut indexed = collect_role_indices(&intent.captures);
+    if indexed.values_mut().any(|indices| !is_dense(indices)) {
+        return Err(malformed(IntentFault::CaptureIndexGap));
+    }
+    Ok(())
+}
+
+/// Check that no capture name appears twice in `captures`.
+fn check_unique_capture_names(captures: &[SemanticCapture]) -> Result<(), SpikeError> {
     let mut seen: BTreeSet<&CaptureName> = BTreeSet::new();
-    for capture in &intent.captures {
+    for capture in captures {
         if !seen.insert(&capture.name) {
             return Err(malformed(IntentFault::DuplicateCaptureName));
         }
     }
+    Ok(())
+}
+
+/// Group every indexed capture's index by its role.
+fn collect_role_indices(captures: &[SemanticCapture]) -> BTreeMap<&str, Vec<u16>> {
     let mut indexed: BTreeMap<&str, Vec<u16>> = BTreeMap::new();
-    for capture in &intent.captures {
+    for capture in captures {
         if let Some(index) = capture.name.index() {
             indexed.entry(capture.name.role()).or_default().push(index);
         }
     }
-    for indices in indexed.values_mut() {
-        indices.sort_unstable();
-        let expected_end = u16::try_from(indices.len()).unwrap_or(u16::MAX);
-        if indices.iter().copied().ne(0..expected_end) {
-            return Err(malformed(IntentFault::CaptureIndexGap));
-        }
-    }
-    Ok(())
+    indexed
+}
+
+/// Return whether `indices` run from zero with no gaps once sorted.
+fn is_dense(indices: &mut [u16]) -> bool {
+    indices.sort_unstable();
+    let expected_end = u16::try_from(indices.len()).unwrap_or(u16::MAX);
+    indices.iter().copied().eq(0..expected_end)
 }
 
 /// Check that each capture's path is declared and agrees with its file entry.

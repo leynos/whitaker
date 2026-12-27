@@ -21,7 +21,7 @@ use std::collections::BTreeSet;
 use camino::Utf8Path;
 
 use crate::{
-    process::{ProcessOutcome, run_backend},
+    process::{BackendName, ProcessOutcome, run_backend},
     spike_error::HarnessError,
 };
 
@@ -103,8 +103,7 @@ pub fn run_determinism<F>(runs: usize, mut run_once: F) -> Determinism
 where
     F: FnMut(usize) -> Result<ProcessOutcome, HarnessError>,
 {
-    let mut reference: Option<(Vec<u8>, String)> = None;
-    let mut distinct: BTreeSet<Vec<u8>> = BTreeSet::new();
+    let mut comparison = Comparison::default();
     for run in 0..runs {
         let outcome = match run_once(run) {
             Ok(outcome) => outcome,
@@ -120,31 +119,54 @@ where
                 },
             };
         };
-        distinct.insert(bytes.clone());
-        match &reference {
-            None => reference = Some((bytes, outcome.exit_status)),
-            Some((expected_bytes, expected_status)) => {
-                if expected_bytes != &bytes || expected_status != &outcome.exit_status {
-                    return Determinism::Diverged {
-                        first_run: 0,
-                        diverging_run: run,
-                        distinct_outcomes: distinct.len(),
-                    };
-                }
-            }
+        if let Some(divergence) = comparison.observe(run, bytes, outcome.exit_status) {
+            return divergence;
         }
     }
-    match reference {
-        None => Determinism::Agreed {
-            runs: 0,
-            reference_bytes: Vec::new(),
-            exit_status: String::new(),
-        },
-        Some((reference_bytes, exit_status)) => Determinism::Agreed {
+    comparison.finish(runs)
+}
+
+/// Accumulates the runs' outcomes and reports the first disagreement.
+#[derive(Default)]
+struct Comparison {
+    /// The first run's bytes and exit status, once seen.
+    reference: Option<(Vec<u8>, String)>,
+    /// Every distinct byte sequence seen so far.
+    distinct: BTreeSet<Vec<u8>>,
+}
+
+impl Comparison {
+    /// Record one run's outcome, returning a divergence if it disagrees.
+    fn observe(&mut self, run: usize, bytes: Vec<u8>, exit_status: String) -> Option<Determinism> {
+        self.distinct.insert(bytes.clone());
+        let Some((expected_bytes, expected_status)) = &self.reference else {
+            self.reference = Some((bytes, exit_status));
+            return None;
+        };
+        if expected_bytes == &bytes && expected_status == &exit_status {
+            return None;
+        }
+        Some(Determinism::Diverged {
+            first_run: 0,
+            diverging_run: run,
+            distinct_outcomes: self.distinct.len(),
+        })
+    }
+
+    /// Return the agreed outcome, or an empty agreement when no run happened.
+    fn finish(self, runs: usize) -> Determinism {
+        let Some((reference_bytes, exit_status)) = self.reference else {
+            return Determinism::Agreed {
+                runs: 0,
+                reference_bytes: Vec::new(),
+                exit_status: String::new(),
+            };
+        };
+        Determinism::Agreed {
             runs,
             reference_bytes,
             exit_status,
-        },
+        }
     }
 }
 
@@ -178,7 +200,12 @@ pub fn run_backend_determinism(
         .map_err(|error| HarnessError::write(run.outcome_directory, error))?;
     Ok(run_determinism(runs, |index| {
         let path = run.outcome_directory.join(format!("outcome-{index}.json"));
-        run_backend(run.backend, run.executable, run.arguments, &path)
+        run_backend(
+            BackendName::new(run.backend),
+            run.executable,
+            run.arguments,
+            &path,
+        )
     }))
 }
 

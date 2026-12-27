@@ -29,7 +29,7 @@ use super::fixtures::{
     file_at_mut,
     name,
     path,
-    prefix,
+    prefix_digest,
     sources,
     valid_intent,
 };
@@ -79,7 +79,7 @@ fn the_baseline_intent_is_accepted() {
     |intent: &mut SpikeIntent| {
         let mut copy = capture_at(intent, 1).clone();
         copy.range = ByteRange::new(0, 3);
-        copy.snippet_sha256 = digest_of(prefix(SOURCE, 3));
+        copy.snippet_sha256 = prefix_digest(3);
         intent.captures.push(copy);
     },
     "spike.intent.capture.duplicate_name",

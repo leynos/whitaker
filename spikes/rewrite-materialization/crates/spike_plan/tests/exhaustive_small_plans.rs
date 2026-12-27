@@ -107,26 +107,26 @@ fn plan_of(edits: &[TextEdit]) -> TextEditPlan {
 fn is_well_formed(edits: &[TextEdit]) -> bool {
     let mut sorted = edits.to_vec();
     sorted.sort_by_key(|edit| (edit.range.start, edit.range.end));
-    for edit in &sorted {
-        let range = edit.range;
-        if range.start > range.end || range.end > BODY.len() {
-            return false;
-        }
-        if !BODY.is_char_boundary(range.start) || !BODY.is_char_boundary(range.end) {
-            return false;
-        }
-        if BODY.get(range.start..range.end) == Some(edit.replacement.as_str()) {
-            return false;
-        }
-    }
-    for (index, first) in sorted.iter().enumerate() {
-        for second in sorted.iter().skip(index.saturating_add(1)) {
-            if first.range.start == second.range.start || first.range.end > second.range.start {
-                return false;
-            }
-        }
-    }
-    true
+    sorted.iter().all(edit_is_usable) && !any_pair_conflicts(&sorted)
+}
+
+/// Return whether one edit's range is usable and it is not a no-op.
+fn edit_is_usable(edit: &TextEdit) -> bool {
+    let range = edit.range;
+    range.start <= range.end
+        && range.end <= BODY.len()
+        && BODY.is_char_boundary(range.start)
+        && BODY.is_char_boundary(range.end)
+        && BODY.get(range.start..range.end) != Some(edit.replacement.as_str())
+}
+
+/// Return whether any pair of sorted edits shares a start or overlaps.
+fn any_pair_conflicts(sorted: &[TextEdit]) -> bool {
+    sorted.iter().enumerate().any(|(index, first)| {
+        sorted.iter().skip(index.saturating_add(1)).any(|second| {
+            first.range.start == second.range.start || first.range.end > second.range.start
+        })
+    })
 }
 
 #[test]

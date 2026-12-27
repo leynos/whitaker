@@ -122,25 +122,40 @@ fn check_file_list(
     plan: &TextEditPlan,
     declared: &BTreeSet<WorkspaceRelativePath>,
 ) -> Result<(), PlanViolation> {
+    check_distinct_files(&plan.files)?;
+    for entry in sorted_file_entries(plan) {
+        check_declared_entry(entry, declared)?;
+    }
+    Ok(())
+}
+
+/// Check that no file appears twice in `files`.
+fn check_distinct_files(files: &[FileEdits]) -> Result<(), PlanViolation> {
     let mut seen: BTreeSet<&WorkspaceRelativePath> = BTreeSet::new();
-    for entry in &plan.files {
+    for entry in files {
         if !seen.insert(&entry.path) {
             return Err(PlanViolation::DuplicateFile {
                 path: entry.path.clone(),
             });
         }
     }
-    for entry in sorted_file_entries(plan) {
-        if !declared.contains(&entry.path) {
-            return Err(PlanViolation::UndeclaredFile {
-                path: entry.path.clone(),
-            });
-        }
-        if entry.edits.is_empty() {
-            return Err(PlanViolation::EmptyFileEdits {
-                path: entry.path.clone(),
-            });
-        }
+    Ok(())
+}
+
+/// Check that one declared, sorted entry names a declared file and edits it.
+fn check_declared_entry(
+    entry: &FileEdits,
+    declared: &BTreeSet<WorkspaceRelativePath>,
+) -> Result<(), PlanViolation> {
+    if !declared.contains(&entry.path) {
+        return Err(PlanViolation::UndeclaredFile {
+            path: entry.path.clone(),
+        });
+    }
+    if entry.edits.is_empty() {
+        return Err(PlanViolation::EmptyFileEdits {
+            path: entry.path.clone(),
+        });
     }
     Ok(())
 }

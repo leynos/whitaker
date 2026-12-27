@@ -195,8 +195,22 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_changed_source_is_refused() {
+    #[rstest]
+    #[case::changed_source(
+        || source_map("abcdefg"),
+        PlanViolation::SourceChanged { path: path("src/lib.rs") },
+        "a source that changed after canonicalization must be refused"
+    )]
+    #[case::missing_source(
+        SourceMap::new,
+        PlanViolation::SourceMissing { path: path("src/lib.rs") },
+        "a missing source must be refused"
+    )]
+    fn an_inconsistent_source_is_refused(
+        #[case] later_sources: fn() -> SourceMap,
+        #[case] expected: PlanViolation,
+        #[case] message: &str,
+    ) {
         let plan = TextEditPlan::new(vec![FileEdits::new(
             path("src/lib.rs"),
             vec![TextEdit::new(ByteRange::new(0, 1), "X")],
@@ -204,32 +218,8 @@ mod tests {
         let declared: BTreeSet<WorkspaceRelativePath> = [path("src/lib.rs")].into_iter().collect();
         let canonical = canonicalize_plan(&plan, &declared, &source_map("abcdef"))
             .expect("the plan must be valid");
-        let changed = source_map("abcdefg");
-        assert_eq!(
-            apply_canonical_plan(&canonical, &changed),
-            Err(PlanViolation::SourceChanged {
-                path: path("src/lib.rs")
-            }),
-            "a source that changed after canonicalization must be refused"
-        );
-    }
-
-    #[test]
-    fn a_missing_source_is_refused() {
-        let plan = TextEditPlan::new(vec![FileEdits::new(
-            path("src/lib.rs"),
-            vec![TextEdit::new(ByteRange::new(0, 1), "X")],
-        )]);
-        let declared: BTreeSet<WorkspaceRelativePath> = [path("src/lib.rs")].into_iter().collect();
-        let canonical = canonicalize_plan(&plan, &declared, &source_map("abcdef"))
-            .expect("the plan must be valid");
-        assert_eq!(
-            apply_canonical_plan(&canonical, &SourceMap::new()),
-            Err(PlanViolation::SourceMissing {
-                path: path("src/lib.rs")
-            }),
-            "a missing source must be refused"
-        );
+        let outcome = apply_canonical_plan(&canonical, &later_sources());
+        assert_eq!(outcome, Err(expected), "{message}");
     }
 
     #[test]

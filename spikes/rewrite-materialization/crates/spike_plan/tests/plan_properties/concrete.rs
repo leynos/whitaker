@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use proptest::strategy::ValueTree;
+use proptest::strategy::{Strategy, ValueTree};
 use spike_contract::{ByteRange, FileEdits, Sha256Digest, TextEdit, TextEditPlan};
 use spike_plan::{CanonicalFileEdits, PlanViolation, canonicalize_plan, untouched_bytes_preserved};
 

@@ -38,29 +38,37 @@ impl CommandExecutor for FakeExecutor {
     }
 }
 
-fn accepted(package: &str) -> CompileReport {
+/// Build a compile report from its messages and exit status.
+fn report(exit_code: i32, messages: Vec<CargoMessage>) -> CompileReport {
     CompileReport {
-        messages: vec![
+        messages,
+        exit_code: Some(exit_code),
+    }
+}
+
+fn accepted(package: &str) -> CompileReport {
+    report(
+        0,
+        vec![
             CargoMessage::Artefact {
                 package: String::from(package),
             },
             CargoMessage::BuildFinished { success: true },
         ],
-        exit_code: Some(0),
-    }
+    )
 }
 
 fn rejected(_package: &str, code: &str) -> CompileReport {
-    CompileReport {
-        messages: vec![
+    report(
+        101,
+        vec![
             CargoMessage::Diagnostic {
                 code: Some(String::from(code)),
                 level: String::from("error"),
             },
             CargoMessage::BuildFinished { success: false },
         ],
-        exit_code: Some(101),
-    }
+    )
 }
 
 #[test]

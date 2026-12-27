@@ -92,16 +92,16 @@ fn strictness(level: &str) -> u8 {
     }
 }
 
-#[test]
-fn the_spike_copies_every_root_clippy_lint_at_least_as_strictly() {
+/// Assert the spike's lint family `family` is at least as strict as the root's.
+fn assert_lint_family_at_least_as_strict(family: &str) {
     let root = parse(&repository_root().join("Cargo.toml"));
     let spike = parse(&spike_root().join("Cargo.toml"));
-    let root_levels = lint_table(&root, "workspace.lints", "clippy");
+    let root_levels = lint_table(&root, "workspace.lints", family);
     assert!(
         !root_levels.is_empty(),
-        "the root manifest must declare `[workspace.lints.clippy]`"
+        "the root manifest must declare `[workspace.lints.{family}]`"
     );
-    let copied = lint_table(&spike, "workspace.lints", "clippy");
+    let copied = lint_table(&spike, "workspace.lints", family);
     let mut regressions = Vec::new();
     for (lint, root_level) in &root_levels {
         match copied.get(lint) {
@@ -116,57 +116,17 @@ fn the_spike_copies_every_root_clippy_lint_at_least_as_strictly() {
     }
     assert!(
         regressions.is_empty(),
-        "the spike's Clippy policy must be at least as strict as the root's: {regressions:#?}"
-    );
-}
-
-#[test]
-fn the_spike_copies_every_root_rust_lint_at_least_as_strictly() {
-    let root = parse(&repository_root().join("Cargo.toml"));
-    let spike = parse(&spike_root().join("Cargo.toml"));
-    let root_rust = lint_table(&root, "workspace.lints", "rust");
-    let spike_rust = lint_table(&spike, "workspace.lints", "rust");
-    let mut regressions = Vec::new();
-    for (lint, root_level) in &root_rust {
-        match spike_rust.get(lint) {
-            None => regressions.push(format!("{lint} is missing (root: {root_level})")),
-            Some(spike_level) if strictness(spike_level) < strictness(root_level) => {
-                regressions.push(format!(
-                    "{lint} is {spike_level} but the root requires {root_level}"
-                ));
-            }
-            Some(_) => {}
-        }
-    }
-    assert!(
-        regressions.is_empty(),
-        "the spike's Rust lint policy must be at least as strict as the root's: {regressions:#?}"
-    );
-}
-
-#[test]
-fn the_spike_copies_every_root_rustdoc_lint_at_least_as_strictly() {
-    let root = parse(&repository_root().join("Cargo.toml"));
-    let spike = parse(&spike_root().join("Cargo.toml"));
-    let root_rustdoc = lint_table(&root, "workspace.lints", "rustdoc");
-    let spike_rustdoc = lint_table(&spike, "workspace.lints", "rustdoc");
-    let mut regressions = Vec::new();
-    for (lint, root_level) in &root_rustdoc {
-        match spike_rustdoc.get(lint) {
-            None => regressions.push(format!("{lint} is missing (root: {root_level})")),
-            Some(spike_level) if strictness(spike_level) < strictness(root_level) => {
-                regressions.push(format!(
-                    "{lint} is {spike_level} but the root requires {root_level}"
-                ));
-            }
-            Some(_) => {}
-        }
-    }
-    assert!(
-        regressions.is_empty(),
-        "the spike's rustdoc lint policy must be at least as strict as the root's: \
+        "the spike's {family} lint policy must be at least as strict as the root's: \
          {regressions:#?}"
     );
+}
+
+#[rstest::rstest]
+#[case::clippy("clippy")]
+#[case::rust("rust")]
+#[case::rustdoc("rustdoc")]
+fn the_spike_copies_every_root_lint_at_least_as_strictly(#[case] family: &str) {
+    assert_lint_family_at_least_as_strict(family);
 }
 
 /// Return a `clippy.toml`'s numeric and boolean settings.

@@ -32,7 +32,7 @@ use spike_plan::{apply_canonical_plan, canonicalize_plan, edit_range_set};
 use crate::{
     fixture::{
         loader::LoadedFixtureTree,
-        manifest::{EditSpec, Expectation},
+        manifest::{EditSpec, Expectation, Manifest},
         snapshot::{SnapshotReport, check_snapshot},
     },
     spike_error::HarnessError,
@@ -238,6 +238,16 @@ fn compare_after(
             detail: String::from("a success fixture must have an `after/` tree"),
         });
     };
+    check_after_paths_are_applied(manifest, after, applied)?;
+    compare_after_files(manifest, after, applied, edited)
+}
+
+/// Check that every `after/` path also exists in the applied tree.
+fn check_after_paths_are_applied(
+    manifest: &Manifest,
+    after: &SourceMap,
+    applied: &SourceMap,
+) -> Result<(), HarnessError> {
     for path in after.keys() {
         if !applied.contains_key(path) {
             return Err(HarnessError::Inconsistent {
@@ -246,6 +256,16 @@ fn compare_after(
             });
         }
     }
+    Ok(())
+}
+
+/// Compare every `after/` file with the applied tree's bytes.
+fn compare_after_files(
+    manifest: &Manifest,
+    after: &SourceMap,
+    applied: &SourceMap,
+    edited: &BTreeSet<WorkspaceRelativePath>,
+) -> Result<(), HarnessError> {
     for (path, expected) in after {
         // A file the plan does not edit must be identical in `before/`. A file
         // it does edit is compared against the applied text.

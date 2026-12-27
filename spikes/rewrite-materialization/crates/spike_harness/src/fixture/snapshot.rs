@@ -152,6 +152,9 @@ mod tests {
             .expect("the test manifest must parse")
     }
 
+    /// Render the digest of `text` as a manifest records it.
+    fn digest_of(text: &str) -> String { Sha256Digest::of_bytes(text.as_bytes()).to_string() }
+
     fn sources(text: &str) -> SourceMap {
         let mut map = SourceMap::new();
         map.insert(
@@ -161,103 +164,110 @@ mod tests {
         map
     }
 
-    #[test]
-    fn a_matching_snapshot_passes() {
-        let text = "fn main() {}\n";
-        let digest = Sha256Digest::of_bytes(text.as_bytes());
-        let report = check_snapshot(
-            &manifest("lf", &digest.to_string()),
-            &sources(text),
-            LineEndings::Lf,
-        )
-        .expect("a matching snapshot must pass");
-        assert_eq!(report.verified_files, 1, "one file must be verified");
+    /// What a fixture check is expected to do.
+    #[derive(Clone, Copy)]
+    enum Expected {
+        /// The snapshot passes, verifying `files` files.
+        Pass { files: usize },
+        /// The snapshot is refused with a message containing `needle`.
+        Refuse { needle: &'static str },
     }
 
-    #[test]
-    fn a_changed_byte_is_refused() {
-        let text = "fn main() {}\n";
-        let digest = Sha256Digest::of_bytes(text.as_bytes());
-        let violation = check_snapshot(
-            &manifest("lf", &digest.to_string()),
-            &sources("fn main() { }\n"),
-            LineEndings::Lf,
-        )
-        .expect_err("a changed byte must be refused");
-        assert!(
-            violation.to_string().contains("hashes to"),
-            "the refusal must report the actual digest, got {violation}"
-        );
+    /// One snapshot-check case.
+    #[derive(Clone, Copy)]
+    struct Case {
+        declared: LineEndings,
+        declared_name: &'static str,
+        digested: &'static str,
+        text: &'static str,
+        file_present: bool,
+        expected: Expected,
     }
 
-    #[test]
-    fn a_missing_file_is_refused() {
-        let text = "fn main() {}\n";
-        let digest = Sha256Digest::of_bytes(text.as_bytes());
-        let violation = check_snapshot(
-            &manifest("lf", &digest.to_string()),
-            &SourceMap::new(),
-            LineEndings::Lf,
-        )
-        .expect_err("a missing file must be refused");
-        assert!(
-            violation.to_string().contains("absent from `before/`"),
-            "the refusal must say the file is missing, got {violation}"
-        );
+    /// Check one case against its expectation.
+    fn check_case(case: &Case) {
+        let manifest = manifest(case.declared_name, &digest_of(case.digested));
+        let sources = if case.file_present {
+            sources(case.text)
+        } else {
+            SourceMap::new()
+        };
+        let outcome = check_snapshot(&manifest, &sources, case.declared);
+        match case.expected {
+            Expected::Pass { files } => {
+                let report = outcome.expect("the snapshot must pass");
+                assert_eq!(
+                    report.verified_files, files,
+                    "the verified file count must match"
+                );
+            }
+            Expected::Refuse { needle } => {
+                let violation = outcome.expect_err("the snapshot must be refused");
+                let message = violation.to_string();
+                assert!(
+                    message.contains(needle),
+                    "the refusal must contain `{needle}`, got {message}"
+                );
+            }
+        }
     }
 
-    #[test]
-    fn the_wrong_line_endings_are_refused() {
-        let text = "fn main() {}\r\n";
-        let digest = Sha256Digest::of_bytes(text.as_bytes());
-        let violation = check_snapshot(
-            &manifest("lf", &digest.to_string()),
-            &sources(text),
-            LineEndings::Lf,
-        )
-        .expect_err("CRLF in an LF fixture must be refused");
-        assert!(
-            violation.to_string().contains("line endings"),
-            "the refusal must name the line endings, got {violation}"
-        );
-    }
-
-    #[test]
-    fn a_crlf_fixture_accepts_crlf() {
-        let text = "fn main() {}\r\n";
-        let digest = Sha256Digest::of_bytes(text.as_bytes());
-        let report = check_snapshot(
-            &manifest("crlf", &digest.to_string()),
-            &sources(text),
-            LineEndings::Crlf,
-        )
-        .expect("CRLF in a CRLF fixture must pass");
-        assert_eq!(report.verified_files, 1, "one file must be verified");
-    }
-
-    #[test]
-    fn a_mixed_fixture_requires_both_styles() {
-        let mixed = "fn a() {}\r\nfn b() {}\n";
-        let digest = Sha256Digest::of_bytes(mixed.as_bytes());
-        assert!(
-            check_snapshot(
-                &manifest("mixed", &digest.to_string()),
-                &sources(mixed),
-                LineEndings::Mixed
-            )
-            .is_ok(),
-            "a mixed fixture must accept both styles"
-        );
-        let uniform = "fn a() {}\nfn b() {}\n";
-        let uniform_digest = Sha256Digest::of_bytes(uniform.as_bytes());
-        assert!(
-            check_snapshot(
-                &manifest("mixed", &uniform_digest.to_string()),
-                &sources(uniform),
-                LineEndings::Mixed
-            )
-            .is_err(),
-            "a mixed fixture must refuse a uniform file"
-        );
-    }
+    #[rstest::rstest]
+    #[case::matching_passes(Case {
+        declared: LineEndings::Lf,
+        declared_name: "lf",
+        digested: "fn main() {}\n",
+        text: "fn main() {}\n",
+        file_present: true,
+        expected: Expected::Pass { files: 1 },
+    })]
+    #[case::changed_byte_refused(Case {
+        declared: LineEndings::Lf,
+        declared_name: "lf",
+        digested: "fn main() {}\n",
+        text: "fn main() { }\n",
+        file_present: true,
+        expected: Expected::Refuse { needle: "hashes to" },
+    })]
+    #[case::missing_file_refused(Case {
+        declared: LineEndings::Lf,
+        declared_name: "lf",
+        digested: "fn main() {}\n",
+        text: "fn main() {}\n",
+        file_present: false,
+        expected: Expected::Refuse { needle: "absent from `before/`" },
+    })]
+    #[case::crlf_in_lf_fixture_refused(Case {
+        declared: LineEndings::Lf,
+        declared_name: "lf",
+        digested: "fn main() {}\r\n",
+        text: "fn main() {}\r\n",
+        file_present: true,
+        expected: Expected::Refuse { needle: "line endings" },
+    })]
+    #[case::crlf_in_crlf_fixture_passes(Case {
+        declared: LineEndings::Crlf,
+        declared_name: "crlf",
+        digested: "fn main() {}\r\n",
+        text: "fn main() {}\r\n",
+        file_present: true,
+        expected: Expected::Pass { files: 1 },
+    })]
+    #[case::mixed_fixture_accepts_both(Case {
+        declared: LineEndings::Mixed,
+        declared_name: "mixed",
+        digested: "fn a() {}\r\nfn b() {}\n",
+        text: "fn a() {}\r\nfn b() {}\n",
+        file_present: true,
+        expected: Expected::Pass { files: 1 },
+    })]
+    #[case::mixed_fixture_refuses_uniform(Case {
+        declared: LineEndings::Mixed,
+        declared_name: "mixed",
+        digested: "fn a() {}\nfn b() {}\n",
+        text: "fn a() {}\nfn b() {}\n",
+        file_present: true,
+        expected: Expected::Refuse { needle: "line endings" },
+    })]
+    fn snapshot_check_cases(#[case] case: Case) { check_case(&case); }
 }

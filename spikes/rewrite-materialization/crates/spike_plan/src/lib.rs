@@ -18,7 +18,7 @@
 //! - canonicalization never merges adjacent edits.
 //!
 //! The Verus model in `verus/rewrite_edit_plan.rs` states the same rules over
-//! byte sequences. [`apply`] deliberately mirrors that model's
+//! byte sequences. [`apply_canonical_plan`] deliberately mirrors that model's
 //! `forward_apply` cursor, and the two are documented against each other.
 
 mod apply;

@@ -42,6 +42,23 @@ pub const DEADLINE: Duration = Duration::from_mins(1);
 /// How often the runner checks whether the child has exited.
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
 
+/// A backend's registry name, as it appears in every process diagnostic.
+///
+/// Wrapping the name keeps a bare `&str` from travelling through every helper
+/// and makes the argument's origin explicit at each call site.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BackendName<'a>(&'a str);
+
+impl<'a> BackendName<'a> {
+    /// Name the backend `name`.
+    #[must_use]
+    pub const fn new(name: &'a str) -> Self { Self(name) }
+
+    /// Return the name as a string slice.
+    #[must_use]
+    pub const fn as_str(&self) -> &'a str { self.0 }
+}
+
 /// What one backend process produced.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProcessOutcome {
@@ -75,7 +92,7 @@ impl ProcessOutcome {
 /// outcome file outgrows [`OUTCOME_CAP`], and [`HarnessError::Read`] when the
 /// outcome file cannot be read.
 pub fn run_backend(
-    backend: &str,
+    backend: BackendName<'_>,
     executable: &Utf8Path,
     arguments: &[String],
     outcome_path: &Utf8Path,
@@ -83,15 +100,31 @@ pub fn run_backend(
     let mut child = spawn(backend, executable, arguments, outcome_path)?;
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
-    let stdout_name = String::from(backend);
-    let stdout_reader = stdout
-        .map(|pipe| thread::spawn(move || read_capped(&stdout_name, "stdout", pipe, STREAM_CAP)));
-    let stderr_name = String::from(backend);
-    let stderr_reader = stderr
-        .map(|pipe| thread::spawn(move || read_capped(&stderr_name, "stderr", pipe, STREAM_CAP)));
+    let stdout_name = String::from(backend.as_str());
+    let stdout_reader = stdout.map(|pipe| {
+        thread::spawn(move || {
+            read_capped(
+                BackendName::new(stdout_name.as_str()),
+                "stdout",
+                pipe,
+                STREAM_CAP,
+            )
+        })
+    });
+    let stderr_name = String::from(backend.as_str());
+    let stderr_reader = stderr.map(|pipe| {
+        thread::spawn(move || {
+            read_capped(
+                BackendName::new(stderr_name.as_str()),
+                "stderr",
+                pipe,
+                STREAM_CAP,
+            )
+        })
+    });
     wait_for_exit(backend, &mut child)?;
     let exit_status = child.wait().map_err(|error| HarnessError::Spawn {
-        backend: String::from(backend),
+        backend: String::from(backend.as_str()),
         message: error.to_string(),
     })?;
     let stderr_text = join_reader(backend, stderr_reader)?;
@@ -107,21 +140,21 @@ pub fn run_backend(
 
 /// Wait for a stream reader, turning a panic into a typed failure.
 fn join_reader(
-    backend: &str,
+    backend: BackendName<'_>,
     reader: Option<thread::JoinHandle<Result<Vec<u8>, HarnessError>>>,
 ) -> Result<Vec<u8>, HarnessError> {
     let Some(handle) = reader else {
         return Ok(Vec::new());
     };
     handle.join().map_err(|_| HarnessError::Spawn {
-        backend: String::from(backend),
+        backend: String::from(backend.as_str()),
         message: String::from("the stream reader panicked"),
     })?
 }
 
 /// Start the child with its output captured and its environment scrubbed.
 fn spawn(
-    backend: &str,
+    backend: BackendName<'_>,
     executable: &Utf8Path,
     arguments: &[String],
     outcome_path: &Utf8Path,
@@ -140,13 +173,13 @@ fn spawn(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| HarnessError::Spawn {
-            backend: String::from(backend),
+            backend: String::from(backend.as_str()),
             message: error.to_string(),
         })
 }
 
 /// Poll until the child exits or the deadline expires, then reap it.
-fn wait_for_exit(backend: &str, child: &mut Child) -> Result<(), HarnessError> {
+fn wait_for_exit(backend: BackendName<'_>, child: &mut Child) -> Result<(), HarnessError> {
     let started = Instant::now();
     loop {
         match child.try_wait() {
@@ -157,14 +190,14 @@ fn wait_for_exit(backend: &str, child: &mut Child) -> Result<(), HarnessError> {
                 drop(child.kill());
                 drop(child.wait());
                 return Err(HarnessError::Deadline {
-                    backend: String::from(backend),
+                    backend: String::from(backend.as_str()),
                     seconds: DEADLINE.as_secs(),
                 });
             }
             Ok(None) => thread::sleep(POLL_INTERVAL),
             Err(error) => {
                 return Err(HarnessError::Spawn {
-                    backend: String::from(backend),
+                    backend: String::from(backend.as_str()),
                     message: error.to_string(),
                 });
             }
@@ -173,7 +206,10 @@ fn wait_for_exit(backend: &str, child: &mut Child) -> Result<(), HarnessError> {
 }
 
 /// Read the outcome file, refusing one larger than [`OUTCOME_CAP`].
-fn read_outcome(backend: &str, outcome_path: &Utf8Path) -> Result<Option<Vec<u8>>, HarnessError> {
+fn read_outcome(
+    backend: BackendName<'_>,
+    outcome_path: &Utf8Path,
+) -> Result<Option<Vec<u8>>, HarnessError> {
     if !outcome_path.exists() {
         return Ok(None);
     }
@@ -181,7 +217,7 @@ fn read_outcome(backend: &str, outcome_path: &Utf8Path) -> Result<Option<Vec<u8>
         std::fs::metadata(outcome_path).map_err(|error| HarnessError::read(outcome_path, error))?;
     if metadata.len() > OUTCOME_CAP as u64 {
         return Err(HarnessError::CapExceeded {
-            backend: String::from(backend),
+            backend: String::from(backend.as_str()),
             stream: "outcome file",
             cap: OUTCOME_CAP,
         });
@@ -193,7 +229,7 @@ fn read_outcome(backend: &str, outcome_path: &Utf8Path) -> Result<Option<Vec<u8>
 
 /// Read at most `cap` bytes from `reader`, refusing more.
 fn read_capped<R: Read>(
-    backend: &str,
+    backend: BackendName<'_>,
     stream: &'static str,
     reader: R,
     cap: usize,
@@ -205,12 +241,12 @@ fn read_capped<R: Read>(
         .take(cap as u64 + 1)
         .read_to_end(&mut buffer)
         .map_err(|error| HarnessError::Spawn {
-            backend: String::from(backend),
+            backend: String::from(backend.as_str()),
             message: error.to_string(),
         })?;
     if read > cap {
         return Err(HarnessError::CapExceeded {
-            backend: String::from(backend),
+            backend: String::from(backend.as_str()),
             stream,
             cap,
         });
@@ -225,16 +261,26 @@ mod tests {
     #[test]
     fn a_stream_exactly_at_the_cap_is_accepted() {
         let input = vec![b'x'; 64];
-        let accepted = read_capped("double-replay", "stdout", input.as_slice(), 64)
-            .expect("a stream at the cap must be accepted");
+        let accepted = read_capped(
+            BackendName::new("double-replay"),
+            "stdout",
+            input.as_slice(),
+            64,
+        )
+        .expect("a stream at the cap must be accepted");
         assert_eq!(accepted, input, "the accepted bytes must be the input's");
     }
 
     #[test]
     fn a_stream_one_byte_over_the_cap_is_refused() {
         let input = vec![b'x'; 65];
-        let violation = read_capped("double-flooding", "stderr", input.as_slice(), 64)
-            .expect_err("a stream over the cap must be refused");
+        let violation = read_capped(
+            BackendName::new("double-flooding"),
+            "stderr",
+            input.as_slice(),
+            64,
+        )
+        .expect_err("a stream over the cap must be refused");
         assert_eq!(
             violation.diagnostic_key(),
             "spike.harness.process.cap",
@@ -255,7 +301,8 @@ mod tests {
             .spawn()
             .expect("`true` must be startable");
         let started = Instant::now();
-        wait_for_exit("double-replay", &mut child).expect("a fast child must be reaped");
+        wait_for_exit(BackendName::new("double-replay"), &mut child)
+            .expect("a fast child must be reaped");
         assert!(
             started.elapsed() < DEADLINE,
             "the poll loop must notice an exit before the deadline"
@@ -265,7 +312,7 @@ mod tests {
     #[test]
     fn a_child_that_cannot_start_names_the_backend() {
         let violation = run_backend(
-            "double-missing",
+            BackendName::new("double-missing"),
             Utf8Path::new("/nonexistent/rewrite-spike"),
             &[],
             Utf8Path::new("/tmp/unused-outcome.json"),

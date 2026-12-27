@@ -98,7 +98,7 @@ pub fn build_intent(
     let captures = manifest
         .captures
         .iter()
-        .map(|spec| build_capture(&manifest.fixture, spec, &compiler, file_digests))
+        .map(|spec| build_capture(manifest, spec, &compiler, file_digests))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(SpikeIntent::new(recipe, files, captures))
 }
@@ -112,8 +112,8 @@ fn build_files(
         .files
         .iter()
         .map(|(raw_path, declared)| {
-            let path = workspace_path(&manifest.fixture, raw_path)?;
-            let digest = digest_of(&manifest.fixture, raw_path, declared)?;
+            let path = workspace_path(manifest, raw_path)?;
+            let digest = digest_of(manifest, raw_path, declared)?;
             let actual = file_digests
                 .get(&path)
                 .copied()
@@ -133,12 +133,13 @@ fn build_files(
 
 /// Build one capture, resolving its identity, expansion, and syntax.
 fn build_capture(
-    fixture: &str,
+    manifest: &Manifest,
     spec: &CaptureSpec,
     compiler: &CompilerIdentity,
     file_digests: &BTreeMap<WorkspaceRelativePath, Sha256Digest>,
 ) -> Result<SemanticCapture, HarnessError> {
-    let path = workspace_path(fixture, &spec.path)?;
+    let fixture = manifest.fixture.as_str();
+    let path = workspace_path(manifest, &spec.path)?;
     let name = CaptureName::parse(&spec.name).map_err(|fault| HarnessError::Inconsistent {
         fixture: String::from(fixture),
         detail: format!("capture name `{}` is malformed: {fault}", spec.name),
@@ -148,7 +149,7 @@ fn build_capture(
         .copied()
         .unwrap_or_else(|| Sha256Digest::of_bytes(b""));
     let snippet_sha256 = match spec.stale_snippet_sha256.as_deref() {
-        Some(declared) => digest_of(fixture, &spec.name, declared)?,
+        Some(declared) => digest_of(manifest, &spec.name, declared)?,
         None => Sha256Digest::of_bytes(spec.text.as_bytes()),
     };
     Ok(SemanticCapture {
@@ -192,23 +193,24 @@ pub fn build_metadata(fixture: &str, spec: &RecipeSpec) -> Result<RecipeMetadata
         fixture: String::from(fixture),
         detail,
     };
-    let confidence = parse_confidence(&spec.confidence)
+    let confidence = SemanticConfidence::parse(&spec.confidence)
         .ok_or_else(|| inconsistency(format!("unknown confidence `{}`", spec.confidence)))?;
-    let checker_requirement = parse_checker(&spec.checker_requirement).ok_or_else(|| {
-        inconsistency(format!(
-            "unknown checker requirement `{}`",
-            spec.checker_requirement
-        ))
-    })?;
+    let checker_requirement =
+        CheckerRequirement::parse(&spec.checker_requirement).ok_or_else(|| {
+            inconsistency(format!(
+                "unknown checker requirement `{}`",
+                spec.checker_requirement
+            ))
+        })?;
     let may_change = spec
         .may_change
         .iter()
         .map(|text| {
-            parse_may_change(text)
+            MayChange::parse(text)
                 .ok_or_else(|| inconsistency(format!("unknown `may_change` entry `{text}`")))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let signature_change = parse_signature(&spec.signature_change).ok_or_else(|| {
+    let signature_change = SignatureChange::parse(&spec.signature_change).ok_or_else(|| {
         inconsistency(format!(
             "unknown signature change `{}`",
             spec.signature_change
@@ -223,58 +225,18 @@ pub fn build_metadata(fixture: &str, spec: &RecipeSpec) -> Result<RecipeMetadata
     .map_err(|fault| inconsistency(fault.to_string()))
 }
 
-/// Parse a confidence name.
-fn parse_confidence(text: &str) -> Option<SemanticConfidence> {
-    match text {
-        "mechanical" => Some(SemanticConfidence::Mechanical),
-        "locally_reasoned" => Some(SemanticConfidence::LocallyReasoned),
-        "review_required" => Some(SemanticConfidence::ReviewRequired),
-        _ => None,
-    }
-}
-
-/// Parse a checker requirement name.
-fn parse_checker(text: &str) -> Option<CheckerRequirement> {
-    match text {
-        "nll" => Some(CheckerRequirement::Nll),
-        "polonius-next" => Some(CheckerRequirement::PoloniusNext),
-        _ => None,
-    }
-}
-
-/// Parse a `may_change` entry.
-fn parse_may_change(text: &str) -> Option<MayChange> {
-    match text {
-        "evaluation_order" => Some(MayChange::EvaluationOrder),
-        "panic" => Some(MayChange::Panic),
-        "drop_order" => Some(MayChange::DropOrder),
-        "map_order" => Some(MayChange::MapOrder),
-        "allocation" => Some(MayChange::Allocation),
-        _ => None,
-    }
-}
-
-/// Parse a signature-change name.
-fn parse_signature(text: &str) -> Option<SignatureChange> {
-    match text {
-        "none" => Some(SignatureChange::None),
-        "private" => Some(SignatureChange::Private),
-        _ => None,
-    }
-}
-
 /// Parse a workspace-relative path, naming the fixture on failure.
-fn workspace_path(fixture: &str, raw: &str) -> Result<WorkspaceRelativePath, HarnessError> {
+fn workspace_path(manifest: &Manifest, raw: &str) -> Result<WorkspaceRelativePath, HarnessError> {
     WorkspaceRelativePath::new(raw).map_err(|fault| HarnessError::Inconsistent {
-        fixture: String::from(fixture),
+        fixture: manifest.fixture.clone(),
         detail: format!("path `{raw}` is not workspace-relative: {fault}"),
     })
 }
 
 /// Parse a declared digest, naming the fixture and path on failure.
-fn digest_of(fixture: &str, path: &str, raw: &str) -> Result<Sha256Digest, HarnessError> {
+fn digest_of(manifest: &Manifest, path: &str, raw: &str) -> Result<Sha256Digest, HarnessError> {
     Sha256Digest::parse(raw).map_err(|fault| HarnessError::Inconsistent {
-        fixture: String::from(fixture),
+        fixture: manifest.fixture.clone(),
         detail: format!("`{path}` declares digest `{raw}`: {fault}"),
     })
 }

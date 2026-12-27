@@ -1,9 +1,9 @@
 //! The validation pipeline: ADR 0007 §Validation pipeline, step for step.
 //!
 //! The pipeline is a flat sequence of named stage functions, one per step.
-//! Each returns a [`GateOutcome`], and the fixture stops at the first gate
-//! that fails — except that a rejection fixture stops after step 5 by design,
-//! not by failure.
+//! Each returns a [`GateOutcome`](crate::report::GateOutcome), and the fixture
+//! stops at the first gate that fails — except that a rejection fixture stops
+//! after step 5 by design, not by failure.
 //!
 //! The stages:
 //!

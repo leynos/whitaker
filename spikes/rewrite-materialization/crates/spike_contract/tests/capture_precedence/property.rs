@@ -4,13 +4,12 @@ use proptest::{prelude::*, strategy::ValueTree};
 use spike_contract::{ByteRange, ExpansionProvenance, SpikeIntent};
 
 use super::fixtures::{
-    SOURCE,
     capture_at,
     capture_at_mut,
     digest_of,
     error_for,
     name,
-    prefix,
+    prefix_digest,
     valid_intent,
 };
 
@@ -68,7 +67,7 @@ impl InjectedFault {
                 let mut copy = capture_at(intent, 2).clone();
                 copy.name = name("use.0");
                 copy.range = ByteRange::new(0, 5);
-                copy.snippet_sha256 = digest_of(prefix(SOURCE, 5));
+                copy.snippet_sha256 = prefix_digest(5);
                 *capture_at_mut(intent, 2) = copy;
             }
         }

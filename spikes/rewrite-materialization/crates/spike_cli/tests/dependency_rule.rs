@@ -199,23 +199,40 @@ fn the_test_backends_depend_only_on_the_contract() {
     );
 }
 
-#[test]
-fn no_backend_package_reaches_the_kernel_or_the_harness() {
-    // The rule that makes the determinism gate honest: a backend that could
-    // reach `spike_plan` could canonicalize, hiding the emission-order
-    // nondeterminism pipeline step 5 exists to detect.
-    let packages = packages();
+/// The packages that ship a backend, test doubles included.
+fn backend_package_names(packages: &BTreeMap<String, BTreeSet<String>>) -> Vec<&str> {
+    packages
+        .keys()
+        .filter(|name| {
+            name.starts_with("spike_test_backends") || name.starts_with("spike_backend_")
+        })
+        .map(String::as_str)
+        .collect()
+}
+
+/// Return every dependency of a backend package that it must not reach.
+fn forbidden_reaches(packages: &BTreeMap<String, BTreeSet<String>>) -> Vec<String> {
     let mut offenders = Vec::new();
-    for (name, dependencies) in &packages {
-        if !(name.starts_with("spike_test_backends") || name.starts_with("spike_backend_")) {
+    for name in backend_package_names(packages) {
+        let Some(dependencies) = packages.get(name) else {
             continue;
-        }
+        };
         for forbidden in ["spike_plan", "spike_harness", "spike_cli"] {
             if dependencies.contains(forbidden) {
                 offenders.push(format!("{name} depends on {forbidden}"));
             }
         }
     }
+    offenders
+}
+
+#[test]
+fn no_backend_package_reaches_the_kernel_or_the_harness() {
+    // The rule that makes the determinism gate honest: a backend that could
+    // reach `spike_plan` could canonicalize, hiding the emission-order
+    // nondeterminism pipeline step 5 exists to detect.
+    let packages = packages();
+    let offenders = forbidden_reaches(&packages);
     assert!(
         offenders.is_empty(),
         "no backend package may reach the kernel, harness, or CLI: {offenders:?}"

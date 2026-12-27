@@ -106,6 +106,19 @@ pub enum SemanticConfidence {
     ReviewRequired,
 }
 
+impl SemanticConfidence {
+    /// Parse the wire spelling a manifest records, or `None` when unknown.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "mechanical" => Some(Self::Mechanical),
+            "locally_reasoned" => Some(Self::LocallyReasoned),
+            "review_required" => Some(Self::ReviewRequired),
+            _ => None,
+        }
+    }
+}
+
 /// Which borrow checker must accept the rewritten code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -114,6 +127,18 @@ pub enum CheckerRequirement {
     Nll,
     /// The rewrite needs Polonius (`-Zpolonius=next`).
     PoloniusNext,
+}
+
+impl CheckerRequirement {
+    /// Parse the wire spelling a manifest records, or `None` when unknown.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "nll" => Some(Self::Nll),
+            "polonius-next" => Some(Self::PoloniusNext),
+            _ => None,
+        }
+    }
 }
 
 /// A behavioural dimension the rewrite is allowed to change.
@@ -136,6 +161,21 @@ pub enum MayChange {
     Allocation,
 }
 
+impl MayChange {
+    /// Parse the wire spelling a manifest records, or `None` when unknown.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "evaluation_order" => Some(Self::EvaluationOrder),
+            "panic" => Some(Self::Panic),
+            "drop_order" => Some(Self::DropOrder),
+            "map_order" => Some(Self::MapOrder),
+            "allocation" => Some(Self::Allocation),
+            _ => None,
+        }
+    }
+}
+
 /// Whether the rewrite touches a function's signature, and how visible it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -144,6 +184,18 @@ pub enum SignatureChange {
     None,
     /// A private function's signature changes.
     Private,
+}
+
+impl SignatureChange {
+    /// Parse the wire spelling a manifest records, or `None` when unknown.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "none" => Some(Self::None),
+            "private" => Some(Self::Private),
+            _ => None,
+        }
+    }
 }
 
 /// The recipe-level facts every manifest records and every report repeats.
@@ -274,6 +326,37 @@ impl RecipeSchema {
     }
 }
 
+/// One role a builtin schema declares: its name, count, and expected syntax.
+type RoleSpec = (&'static str, u16, ExpectedSyntax);
+
+/// The roles `own001-clone-only-borrow` supplies.
+const CLONE_ONLY_USED_BY_BORROW_ROLES: &[RoleSpec] = &[
+    ("binding", 1, ExpectedSyntax::LetStatement),
+    ("use", 2, ExpectedSyntax::PathExpression),
+    ("source", 1, ExpectedSyntax::PathExpression),
+];
+
+/// The roles `own002-owned-param` supplies.
+const OWNED_PARAM_CAUSES_CLONE_ROLES: &[RoleSpec] = &[
+    ("param_type", 1, ExpectedSyntax::FunctionParameterType),
+    ("clone_arg", 3, ExpectedSyntax::MethodCallExpression),
+];
+
+/// The roles `bor001-conditional-lookup` supplies.
+const LOOKUP_THEN_RELOOKUP_ROLES: &[RoleSpec] = &[
+    ("region", 1, ExpectedSyntax::TailExpression),
+    ("map", 1, ExpectedSyntax::PathExpression),
+    ("key", 1, ExpectedSyntax::PathExpression),
+    ("default", 1, ExpectedSyntax::Expression),
+];
+
+/// The roles `bor002-remove-reinsert` supplies.
+const REMOVE_THEN_REINSERT_ROLES: &[RoleSpec] = &[
+    ("extraction", 1, ExpectedSyntax::LetStatement),
+    ("mutation", 1, ExpectedSyntax::ExpressionStatement),
+    ("reinsertion", 1, ExpectedSyntax::ExpressionStatement),
+];
+
 /// Return the schema for `id`, or `None` when this spike does not know it.
 ///
 /// The schemas are built in rather than loaded, because they encode the
@@ -287,66 +370,18 @@ pub fn builtin_schema(id: &RecipeId) -> Option<RecipeSchema> {
     if id.version != 1 {
         return None;
     }
-    let schema = match id.kind {
-        RecipeKind::CloneOnlyUsedByBorrow => clone_only_used_by_borrow_schema(),
-        RecipeKind::OwnedParamCausesClone => owned_param_causes_clone_schema(),
-        RecipeKind::LookupThenRelookup => lookup_then_relookup_schema(),
-        RecipeKind::RemoveThenReinsert => remove_then_reinsert_schema(),
+    let roles = match &id.kind {
+        RecipeKind::CloneOnlyUsedByBorrow => CLONE_ONLY_USED_BY_BORROW_ROLES,
+        RecipeKind::OwnedParamCausesClone => OWNED_PARAM_CAUSES_CLONE_ROLES,
+        RecipeKind::LookupThenRelookup => LOOKUP_THEN_RELOOKUP_ROLES,
+        RecipeKind::RemoveThenReinsert => REMOVE_THEN_REINSERT_ROLES,
         RecipeKind::Unknown(_) => return None,
     };
-    Some(schema)
-}
-
-/// The capture roles `own001-clone-only-borrow` supplies.
-fn clone_only_used_by_borrow_schema() -> RecipeSchema {
-    RecipeSchema::new(
-        RecipeId::new(RecipeKind::CloneOnlyUsedByBorrow, 1),
-        vec![
-            RoleSchema::new("binding", 1, ExpectedSyntax::LetStatement),
-            RoleSchema::new("use", 2, ExpectedSyntax::PathExpression),
-            RoleSchema::new("source", 1, ExpectedSyntax::PathExpression),
-        ],
-        false,
-    )
-}
-
-/// The capture roles `own002-owned-param` supplies.
-fn owned_param_causes_clone_schema() -> RecipeSchema {
-    RecipeSchema::new(
-        RecipeId::new(RecipeKind::OwnedParamCausesClone, 1),
-        vec![
-            RoleSchema::new("param_type", 1, ExpectedSyntax::FunctionParameterType),
-            RoleSchema::new("clone_arg", 3, ExpectedSyntax::MethodCallExpression),
-        ],
-        false,
-    )
-}
-
-/// The capture roles `bor001-conditional-lookup` supplies.
-fn lookup_then_relookup_schema() -> RecipeSchema {
-    RecipeSchema::new(
-        RecipeId::new(RecipeKind::LookupThenRelookup, 1),
-        vec![
-            RoleSchema::new("region", 1, ExpectedSyntax::TailExpression),
-            RoleSchema::new("map", 1, ExpectedSyntax::PathExpression),
-            RoleSchema::new("key", 1, ExpectedSyntax::PathExpression),
-            RoleSchema::new("default", 1, ExpectedSyntax::Expression),
-        ],
-        false,
-    )
-}
-
-/// The capture roles `bor002-remove-reinsert` supplies.
-fn remove_then_reinsert_schema() -> RecipeSchema {
-    RecipeSchema::new(
-        RecipeId::new(RecipeKind::RemoveThenReinsert, 1),
-        vec![
-            RoleSchema::new("extraction", 1, ExpectedSyntax::LetStatement),
-            RoleSchema::new("mutation", 1, ExpectedSyntax::ExpressionStatement),
-            RoleSchema::new("reinsertion", 1, ExpectedSyntax::ExpressionStatement),
-        ],
-        false,
-    )
+    let roles = roles
+        .iter()
+        .map(|&(role, count, expected)| RoleSchema::new(role, count, expected))
+        .collect();
+    Some(RecipeSchema::new(id.clone(), roles, false))
 }
 
 #[cfg(test)]

@@ -5,8 +5,9 @@
 //! what the run must produce. All fixture knowledge lives here and in the
 //! fixture's files — never in harness code (ADR 0007 §Mandatory gates).
 //!
-//! [`model`] is the shape a fixture author writes; [`builders`] converts it
-//! into the domain model and refuses values that model does not accept.
+//! `model` (private) is the shape a fixture author writes; [`builders`]
+//! converts it into the domain model and refuses values that model does not
+//! accept.
 
 pub mod builders;
 mod model;

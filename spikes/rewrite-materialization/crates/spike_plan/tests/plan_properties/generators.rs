@@ -157,18 +157,27 @@ pub(super) fn classify_edit(body: &str, edit: &GeneratedEdit, classes: &mut BTre
     if edit.start == edit.end {
         classes.insert(ShapeClass::ZeroWidth);
     }
-    if edit.start <= edit.end
-        && edit.end <= body.len()
-        && (!body.is_char_boundary(edit.start) || !body.is_char_boundary(edit.end))
-    {
+    if is_mid_character(body, edit) {
         classes.insert(ShapeClass::MidCharacter);
     }
-    if body.get(edit.start..edit.end) == Some(edit.replacement.as_str()) {
+    if is_no_op(body, edit) {
         classes.insert(ShapeClass::NoOp);
         if edit.start != edit.end {
             classes.insert(ShapeClass::Identity);
         }
     }
+}
+
+/// Return whether the edit's offsets are inside `body` but split a character.
+fn is_mid_character(body: &str, edit: &GeneratedEdit) -> bool {
+    edit.start <= edit.end
+        && edit.end <= body.len()
+        && (!body.is_char_boundary(edit.start) || !body.is_char_boundary(edit.end))
+}
+
+/// Return whether the edit replaces its range with identical bytes.
+fn is_no_op(body: &str, edit: &GeneratedEdit) -> bool {
+    body.get(edit.start..edit.end) == Some(edit.replacement.as_str())
 }
 
 /// Record the shape classes the relationships between edits exhibit.
@@ -197,33 +206,75 @@ pub(super) fn classify_ranges(edits: &[GeneratedEdit], classes: &mut BTreeSet<Sh
 
 /// The independent oracle: is this edit list well formed under `D4`?
 pub(super) fn is_well_formed(body: &str, edits: &[TextEdit]) -> bool {
-    let length = body.len();
     let mut sorted = edits.to_vec();
     sorted.sort_by_key(|edit| (edit.range.start, edit.range.end));
-    for edit in &sorted {
-        let range = edit.range;
-        if range.start > range.end || range.end > length {
-            return false;
-        }
-        if !body.is_char_boundary(range.start) || !body.is_char_boundary(range.end) {
-            return false;
-        }
-        let Some(replaced) = body.get(range.start..range.end) else {
-            return false;
-        };
-        if replaced == edit.replacement {
-            return false;
-        }
+    sorted.iter().all(|edit| edit_is_valid(body, edit)) && !any_pair_conflicts(&sorted)
+}
+
+/// Return whether one edit is in bounds, on character boundaries, and not a no-op.
+fn edit_is_valid(body: &str, edit: &TextEdit) -> bool {
+    let range = edit.range;
+    range.start <= range.end
+        && range.end <= body.len()
+        && body.is_char_boundary(range.start)
+        && body.is_char_boundary(range.end)
+        && body.get(range.start..range.end) != Some(edit.replacement.as_str())
+}
+
+/// Return whether any pair of sorted edits shares a start or overlaps.
+fn any_pair_conflicts(sorted: &[TextEdit]) -> bool {
+    sorted.iter().enumerate().any(|(index, first)| {
+        sorted.iter().skip(index.saturating_add(1)).any(|second| {
+            first.range.start == second.range.start || first.range.end > second.range.start
+        })
+    })
+}
+
+/// Check that a violation is the one the oracle predicts, per class.
+pub(super) fn expected_violation(body: &str, edits: &[TextEdit]) -> &'static str {
+    let mut sorted = edits.to_vec();
+    sorted.sort_by_key(|edit| (edit.range.start, edit.range.end));
+    sorted
+        .iter()
+        .find_map(|edit| content_violation(body, edit))
+        .or_else(|| {
+            sorted.iter().enumerate().find_map(|(index, first)| {
+                sorted
+                    .iter()
+                    .skip(index.saturating_add(1))
+                    .find_map(|second| pairwise_violation(first, second))
+            })
+        })
+        .unwrap_or("spike.plan.edit.unknown")
+}
+
+/// Return the violation a single edit's own range breaks, if any.
+fn content_violation(body: &str, edit: &TextEdit) -> Option<&'static str> {
+    if !range_is_usable(body, edit) {
+        return Some("spike.plan.range.invalid");
     }
-    // Every pair, not just adjacent ones.
-    for (index, first) in sorted.iter().enumerate() {
-        for second in sorted.iter().skip(index.saturating_add(1)) {
-            if first.range.start == second.range.start || first.range.end > second.range.start {
-                return false;
-            }
-        }
+    if body.get(edit.range.start..edit.range.end) == Some(edit.replacement.as_str()) {
+        return Some("spike.plan.edit.no_op");
     }
-    true
+    None
+}
+
+/// Return whether the edit's range is ordered, in bounds, and on boundaries.
+fn range_is_usable(body: &str, edit: &TextEdit) -> bool {
+    let range = edit.range;
+    let ordered_and_in_bounds = range.start <= range.end && range.end <= body.len();
+    ordered_and_in_bounds && body.is_char_boundary(range.start) && body.is_char_boundary(range.end)
+}
+
+/// Return the violation a pair of sorted edits breaks, if any.
+fn pairwise_violation(first: &TextEdit, second: &TextEdit) -> Option<&'static str> {
+    if first.range.start == second.range.start {
+        return Some("spike.plan.edit.shared_start");
+    }
+    if first.range.end > second.range.start {
+        return Some("spike.plan.edit.overlap");
+    }
+    None
 }
 
 /// Apply `edits` end to start with string splicing: RFC 0007 §10.2's shape.

@@ -26,7 +26,7 @@ use rstest_bdd_macros::{given, scenario, then, when};
 use spike_harness::{
     fixture::{
         corpus_check::check_fixture,
-        loader::{LoadedFixtureTree, load_corpus},
+        loader::{LoadedFixtureTree, Side, load_corpus},
     },
     profile::{
         CANARY_CODE,
@@ -127,7 +127,7 @@ impl CorpusWorld {
                 .expect("the package root must be UTF-8"),
         );
         executor
-            .write_fixture_package(&loaded, "after")
+            .write_fixture_package(&loaded, Side::After)
             .expect("the rewritten fixture must be writable");
         for (name, flags) in [
             (ProfileName::Nll.as_str(), Vec::new()),

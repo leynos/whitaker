@@ -70,31 +70,32 @@ fn kinds_round_trip_through_their_dotted_names() {
     }
 }
 
-#[test]
-fn metadata_refuses_an_unsorted_may_change_list() {
-    let outcome = RecipeMetadata::from_parts(
+/// Construct metadata from a `may_change` list, with fixed other fields.
+fn metadata_with_may_change(
+    may_change: Vec<MayChange>,
+) -> Result<RecipeMetadata, RecipeMetadataFault> {
+    RecipeMetadata::from_parts(
         SemanticConfidence::ReviewRequired,
         CheckerRequirement::Nll,
-        vec![MayChange::Allocation, MayChange::MapOrder],
+        may_change,
         SignatureChange::None,
-    );
+    )
+}
+
+#[test]
+fn metadata_refuses_an_unsorted_may_change_list() {
+    let unsorted = vec![MayChange::Allocation, MayChange::MapOrder];
+    let outcome = metadata_with_may_change(unsorted.clone());
     assert_eq!(
         outcome,
-        Err(RecipeMetadataFault::UnsortedMayChange {
-            found: vec![MayChange::Allocation, MayChange::MapOrder]
-        }),
+        Err(RecipeMetadataFault::UnsortedMayChange { found: unsorted }),
         "an unsorted list must be refused rather than silently sorted"
     );
 }
 
 #[test]
 fn metadata_refuses_a_duplicate_may_change_entry() {
-    let outcome = RecipeMetadata::from_parts(
-        SemanticConfidence::Mechanical,
-        CheckerRequirement::Nll,
-        vec![MayChange::Allocation, MayChange::Allocation],
-        SignatureChange::None,
-    );
+    let outcome = metadata_with_may_change(vec![MayChange::Allocation, MayChange::Allocation]);
     assert!(
         outcome.is_err(),
         "a duplicate entry must be refused, got {outcome:?}"
@@ -103,12 +104,7 @@ fn metadata_refuses_a_duplicate_may_change_entry() {
 
 #[test]
 fn metadata_accepts_a_sorted_may_change_list() {
-    let outcome = RecipeMetadata::from_parts(
-        SemanticConfidence::ReviewRequired,
-        CheckerRequirement::PoloniusNext,
-        vec![MayChange::MapOrder, MayChange::Allocation],
-        SignatureChange::None,
-    );
+    let outcome = metadata_with_may_change(vec![MayChange::MapOrder, MayChange::Allocation]);
     assert!(
         outcome.is_ok(),
         "a list in declaration order must be accepted, got {outcome:?}"

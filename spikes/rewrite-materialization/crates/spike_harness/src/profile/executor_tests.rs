@@ -22,14 +22,19 @@ fn an_artefact_message_names_its_package() {
     );
 }
 
+/// Render a compiler-message line whose `code` field is `code_json`.
+fn diagnostic_line(code_json: &str) -> String {
+    format!(concat!(
+        "{{\"reason\":\"compiler-message\",\"message\":{{",
+        "\"code\":{code_json},\"level\":\"error\"}}}}",
+    ))
+}
+
 #[test]
 fn a_diagnostic_carries_its_code_and_level() {
-    let line = concat!(
-        "{\"reason\":\"compiler-message\",\"message\":{",
-        "\"code\":{\"code\":\"E0499\"},\"level\":\"error\"}}",
-    );
+    let line = diagnostic_line("{\"code\":\"E0499\"}");
     assert_eq!(
-        parse_line(line),
+        parse_line(&line),
         Some(CargoMessage::Diagnostic {
             code: Some(String::from("E0499")),
             level: String::from("error")
@@ -40,12 +45,9 @@ fn a_diagnostic_carries_its_code_and_level() {
 
 #[test]
 fn a_codeless_diagnostic_has_no_code() {
-    let line = concat!(
-        "{\"reason\":\"compiler-message\",\"message\":{",
-        "\"code\":null,\"level\":\"error\"}}",
-    );
+    let line = diagnostic_line("null");
     assert_eq!(
-        parse_line(line),
+        parse_line(&line),
         Some(CargoMessage::Diagnostic {
             code: None,
             level: String::from("error")

@@ -25,6 +25,7 @@ use cap_std::{ambient_authority, fs_utf8::Dir};
 use spike_contract::Sha256Digest;
 
 use crate::{
+    fixture::loader::{LoadedFixtureTree, Side},
     profile::{CargoMessage, CommandExecutor, CompileReport},
     spike_error::HarnessError,
 };
@@ -115,15 +116,14 @@ impl CargoExecutor {
     /// Returns [`HarnessError::Write`] for an unwritable path.
     pub fn write_fixture_package(
         &self,
-        fixture: &crate::fixture::loader::LoadedFixtureTree,
-        side: &str,
+        fixture: &LoadedFixtureTree,
+        side: Side,
     ) -> Result<Utf8PathBuf, HarnessError> {
         let fixture_name = &fixture.fixture.manifest.fixture;
-        let package = format!("{fixture_name}-{side}");
-        let sources = if side == "after" {
-            fixture.after.as_ref().unwrap_or(&fixture.before)
-        } else {
-            &fixture.before
+        let package = format!("{fixture_name}-{}", side.directory());
+        let sources = match side {
+            Side::After => fixture.after.as_ref().unwrap_or(&fixture.before),
+            Side::Before => &fixture.before,
         };
         let root = self.packages.join(&package);
         for (path, text) in sources {

@@ -11,64 +11,113 @@ fn path(text: &str) -> WorkspaceRelativePath {
     WorkspaceRelativePath::new(text).expect("the test path is valid")
 }
 
-fn sources(text: &str) -> SourceMap {
-    let mut map = SourceMap::new();
-    map.insert(path("src/lib.rs"), String::from(text));
-    map
+/// One file under test: its source text, declared as `src/lib.rs`.
+struct Fixture {
+    source: &'static str,
 }
 
-fn declared(text: &str) -> BTreeSet<WorkspaceRelativePath> { [path(text)].into_iter().collect() }
+impl Fixture {
+    /// Return the source map holding the fixture's one file.
+    fn sources(&self) -> SourceMap {
+        let mut map = SourceMap::new();
+        map.insert(path("src/lib.rs"), String::from(self.source));
+        map
+    }
 
-fn plan_of(edits: Vec<TextEdit>) -> TextEditPlan {
-    TextEditPlan::new(vec![FileEdits::new(path("src/lib.rs"), edits)])
+    /// Return the declared path set holding `src/lib.rs`.
+    fn declared(&self) -> BTreeSet<WorkspaceRelativePath> {
+        [path("src/lib.rs")].into_iter().collect()
+    }
+
+    /// Canonicalize `plan` against the fixture's source and declaration.
+    fn canonicalize_plan(&self, plan: &TextEditPlan) -> Result<CanonicalPlan, PlanViolation> {
+        canonicalize_plan(plan, &self.declared(), &self.sources())
+    }
+
+    /// Canonicalize a single-file edit list against the fixture.
+    fn canonicalize(&self, edits: Vec<TextEdit>) -> Result<CanonicalPlan, PlanViolation> {
+        self.canonicalize_plan(&TextEditPlan::new(vec![FileEdits::new(
+            path("src/lib.rs"),
+            edits,
+        )]))
+    }
 }
 
-fn canonicalize(edits: Vec<TextEdit>, source: &str) -> Result<CanonicalPlan, PlanViolation> {
-    canonicalize_plan(&plan_of(edits), &declared("src/lib.rs"), &sources(source))
+/// One accepted shape: the raw edits, source text, and expected canonical ranges.
+#[derive(Clone)]
+struct AcceptedCase {
+    edits: Vec<TextEdit>,
+    source: &'static str,
+    ranges: Vec<(usize, usize)>,
+}
+
+impl AcceptedCase {
+    /// Canonicalize the case's edits against its source.
+    fn canonicalize(&self) -> Result<CanonicalPlan, PlanViolation> {
+        Fixture {
+            source: self.source,
+        }
+        .canonicalize(self.edits.clone())
+    }
+}
+
+/// One refused shape: the raw edits, source text, and expected diagnostic key.
+#[derive(Clone)]
+struct RefusedCase {
+    edits: Vec<TextEdit>,
+    source: &'static str,
+    expected_key: &'static str,
+}
+
+impl RefusedCase {
+    /// Canonicalize the case's edits against its source.
+    fn canonicalize(&self) -> Result<CanonicalPlan, PlanViolation> {
+        Fixture {
+            source: self.source,
+        }
+        .canonicalize(self.edits.clone())
+    }
 }
 
 #[rstest]
-#[case::single_replacement(
-    vec![TextEdit::new(ByteRange::new(1, 3), "X")],
-    "abcdef",
-    vec![(1, 3)]
-)]
-#[case::touching_edits(
-    vec![
+#[case::single_replacement(AcceptedCase {
+    edits: vec![TextEdit::new(ByteRange::new(1, 3), "X")],
+    source: "abcdef",
+    ranges: vec![(1, 3)],
+})]
+#[case::touching_edits(AcceptedCase {
+    edits: vec![
         TextEdit::new(ByteRange::new(0, 2), "X"),
         TextEdit::new(ByteRange::new(2, 4), "Y"),
     ],
-    "abcdef",
-    vec![(0, 2), (2, 4)]
-)]
-#[case::zero_width_then_later_replacement(
-    vec![
+    source: "abcdef",
+    ranges: vec![(0, 2), (2, 4)],
+})]
+#[case::zero_width_then_later_replacement(AcceptedCase {
+    edits: vec![
         TextEdit::new(ByteRange::new(2, 2), "X"),
         TextEdit::new(ByteRange::new(4, 6), "Y"),
     ],
-    "abcdef",
-    vec![(2, 2), (4, 6)]
-)]
-#[case::unsorted_input_becomes_sorted(
-    vec![
+    source: "abcdef",
+    ranges: vec![(2, 2), (4, 6)],
+})]
+#[case::unsorted_input_becomes_sorted(AcceptedCase {
+    edits: vec![
         TextEdit::new(ByteRange::new(4, 6), "Y"),
         TextEdit::new(ByteRange::new(0, 2), "X"),
     ],
-    "abcdef",
-    vec![(0, 2), (4, 6)]
-)]
-#[case::whole_file_replacement(
-    vec![TextEdit::new(ByteRange::new(0, 6), "Z")],
-    "abcdef",
-    vec![(0, 6)]
-)]
-fn accepted_shapes(
-    #[case] edits: Vec<TextEdit>,
-    #[case] source: &str,
-    #[case] ranges: Vec<(usize, usize)>,
-) {
-    let plan = canonicalize(edits, source).expect("the shape must be accepted");
-    let expected: Vec<ByteRange> = ranges
+    source: "abcdef",
+    ranges: vec![(0, 2), (4, 6)],
+})]
+#[case::whole_file_replacement(AcceptedCase {
+    edits: vec![TextEdit::new(ByteRange::new(0, 6), "Z")],
+    source: "abcdef",
+    ranges: vec![(0, 6)],
+})]
+fn accepted_shapes(#[case] case: AcceptedCase) {
+    let plan = case.canonicalize().expect("the shape must be accepted");
+    let expected: Vec<ByteRange> = case
+        .ranges
         .iter()
         .map(|(start, end)| ByteRange::new(*start, *end))
         .collect();
@@ -80,65 +129,65 @@ fn accepted_shapes(
 }
 
 #[rstest]
-#[case::out_of_bounds(
-    vec![TextEdit::new(ByteRange::new(0, 7), "X")],
-    "abcdef",
-    "spike.plan.range.invalid"
-)]
-#[case::reversed(
-    vec![TextEdit::new(ByteRange::new(4, 2), "X")],
-    "abcdef",
-    "spike.plan.range.invalid"
-)]
-#[case::no_op_edit(
-    vec![TextEdit::new(ByteRange::new(1, 3), "bc")],
-    "abcdef",
-    "spike.plan.edit.no_op"
-)]
-#[case::zero_width_no_op(
-    vec![TextEdit::new(ByteRange::new(2, 2), "")],
-    "abcdef",
-    "spike.plan.edit.no_op"
-)]
-#[case::shared_start(
-    vec![
+#[case::out_of_bounds(RefusedCase {
+    edits: vec![TextEdit::new(ByteRange::new(0, 7), "X")],
+    source: "abcdef",
+    expected_key: "spike.plan.range.invalid",
+})]
+#[case::reversed(RefusedCase {
+    edits: vec![TextEdit::new(ByteRange::new(4, 2), "X")],
+    source: "abcdef",
+    expected_key: "spike.plan.range.invalid",
+})]
+#[case::no_op_edit(RefusedCase {
+    edits: vec![TextEdit::new(ByteRange::new(1, 3), "bc")],
+    source: "abcdef",
+    expected_key: "spike.plan.edit.no_op",
+})]
+#[case::zero_width_no_op(RefusedCase {
+    edits: vec![TextEdit::new(ByteRange::new(2, 2), "")],
+    source: "abcdef",
+    expected_key: "spike.plan.edit.no_op",
+})]
+#[case::shared_start(RefusedCase {
+    edits: vec![
         TextEdit::new(ByteRange::new(2, 4), "X"),
         TextEdit::new(ByteRange::new(2, 6), "Y"),
     ],
-    "abcdef",
-    "spike.plan.edit.shared_start"
-)]
-#[case::shared_start_with_zero_width(
-    vec![
+    source: "abcdef",
+    expected_key: "spike.plan.edit.shared_start",
+})]
+#[case::shared_start_with_zero_width(RefusedCase {
+    edits: vec![
         TextEdit::new(ByteRange::new(2, 2), "X"),
         TextEdit::new(ByteRange::new(2, 4), "Y"),
     ],
-    "abcdef",
-    "spike.plan.edit.shared_start"
-)]
-#[case::overlap(
-    vec![
+    source: "abcdef",
+    expected_key: "spike.plan.edit.shared_start",
+})]
+#[case::overlap(RefusedCase {
+    edits: vec![
         TextEdit::new(ByteRange::new(0, 4), "X"),
         TextEdit::new(ByteRange::new(2, 6), "Y"),
     ],
-    "abcdef",
-    "spike.plan.edit.overlap"
-)]
-#[case::mid_character_start(
-    vec![TextEdit::new(ByteRange::new(1, 3), "X")],
-    "éa",
-    "spike.plan.range.invalid"
-)]
-#[case::mid_character_end(
-    vec![TextEdit::new(ByteRange::new(0, 1), "X")],
-    "éa",
-    "spike.plan.range.invalid"
-)]
-fn refused_shapes(#[case] edits: Vec<TextEdit>, #[case] source: &str, #[case] expected_key: &str) {
-    let violation = canonicalize(edits, source).expect_err("the shape must be refused");
+    source: "abcdef",
+    expected_key: "spike.plan.edit.overlap",
+})]
+#[case::mid_character_start(RefusedCase {
+    edits: vec![TextEdit::new(ByteRange::new(1, 3), "X")],
+    source: "éa",
+    expected_key: "spike.plan.range.invalid",
+})]
+#[case::mid_character_end(RefusedCase {
+    edits: vec![TextEdit::new(ByteRange::new(0, 1), "X")],
+    source: "éa",
+    expected_key: "spike.plan.range.invalid",
+})]
+fn refused_shapes(#[case] case: RefusedCase) {
+    let violation = case.canonicalize().expect_err("the shape must be refused");
     assert_eq!(
         violation.diagnostic_key(),
-        expected_key,
+        case.expected_key,
         "the violation must be reported as itself: {violation}"
     );
 }
@@ -147,8 +196,10 @@ fn refused_shapes(#[case] edits: Vec<TextEdit>, #[case] source: &str, #[case] ex
 fn an_empty_plan_with_no_file_entries_is_accepted() {
     // `D4` forbids a file entry with no edits, but a plan that edits
     // nothing at all has no file entries and is well formed.
+    let fixture = Fixture { source: "abcdef" };
     let plan = TextEditPlan::new(vec![]);
-    let canonical = canonicalize_plan(&plan, &declared("src/lib.rs"), &sources("abcdef"))
+    let canonical = fixture
+        .canonicalize_plan(&plan)
         .expect("an empty plan must be accepted");
     assert_eq!(
         canonical.edit_count(),
@@ -169,7 +220,9 @@ fn a_duplicate_file_is_refused() {
             vec![TextEdit::new(ByteRange::new(2, 3), "Y")],
         ),
     ]);
-    let violation = canonicalize_plan(&plan, &declared("src/lib.rs"), &sources("abcdef"))
+    let fixture = Fixture { source: "abcdef" };
+    let violation = fixture
+        .canonicalize_plan(&plan)
         .expect_err("a repeated file must be refused");
     assert_eq!(
         violation.diagnostic_key(),
@@ -181,7 +234,9 @@ fn a_duplicate_file_is_refused() {
 #[test]
 fn an_empty_file_entry_is_refused() {
     let plan = TextEditPlan::new(vec![FileEdits::new(path("src/lib.rs"), vec![])]);
-    let violation = canonicalize_plan(&plan, &declared("src/lib.rs"), &sources("abcdef"))
+    let fixture = Fixture { source: "abcdef" };
+    let violation = fixture
+        .canonicalize_plan(&plan)
         .expect_err("an empty file entry must be refused");
     assert_eq!(
         violation.diagnostic_key(),
@@ -196,7 +251,9 @@ fn an_undeclared_file_is_refused() {
         path("src/other.rs"),
         vec![TextEdit::new(ByteRange::new(0, 1), "X")],
     )]);
-    let violation = canonicalize_plan(&plan, &declared("src/lib.rs"), &sources("abcdef"))
+    let fixture = Fixture { source: "abcdef" };
+    let violation = fixture
+        .canonicalize_plan(&plan)
         .expect_err("an undeclared file must be refused");
     assert_eq!(
         violation,
@@ -213,8 +270,9 @@ fn a_file_without_a_source_is_refused() {
         path("src/lib.rs"),
         vec![TextEdit::new(ByteRange::new(0, 1), "X")],
     )]);
+    let fixture = Fixture { source: "abcdef" };
     let empty = SourceMap::new();
-    let violation = canonicalize_plan(&plan, &declared("src/lib.rs"), &empty)
+    let violation = canonicalize_plan(&plan, &fixture.declared(), &empty)
         .expect_err("a missing source must be refused");
     assert_eq!(
         violation.diagnostic_key(),
@@ -244,7 +302,10 @@ fn canonical_order_is_independent_of_input_order() {
             .iter()
             .filter_map(|index| edits.get(*index).cloned())
             .collect();
-        let plan = canonicalize(ordered, "abcdef").expect("the shape must be accepted");
+        let fixture = Fixture { source: "abcdef" };
+        let plan = fixture
+            .canonicalize(ordered)
+            .expect("the shape must be accepted");
         match &expected {
             None => expected = Some(plan),
             Some(first) => {
@@ -259,14 +320,13 @@ fn canonical_order_is_independent_of_input_order() {
 
 #[test]
 fn the_range_set_excludes_replacements() {
-    let plan = canonicalize(
-        vec![TextEdit::new(
+    let fixture = Fixture { source: "abcdef" };
+    let plan = fixture
+        .canonicalize(vec![TextEdit::new(
             ByteRange::new(0, 2),
             "a much longer replacement",
-        )],
-        "abcdef",
-    )
-    .expect("the shape must be accepted");
+        )])
+        .expect("the shape must be accepted");
     let ranges = edit_range_set(&plan);
     assert_eq!(
         ranges.get(&path("src/lib.rs")),
@@ -277,7 +337,9 @@ fn the_range_set_excludes_replacements() {
 
 #[test]
 fn the_digest_records_the_canonicalized_source() {
-    let plan = canonicalize(vec![TextEdit::new(ByteRange::new(0, 1), "X")], "abcdef")
+    let fixture = Fixture { source: "abcdef" };
+    let plan = fixture
+        .canonicalize(vec![TextEdit::new(ByteRange::new(0, 1), "X")])
         .expect("the shape must be accepted");
     assert_eq!(
         plan.files.first().map(|file| file.base_file_sha256),

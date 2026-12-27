@@ -22,7 +22,7 @@ use std::path::PathBuf;
 
 use spike_harness::{
     determinism::{BackendRun, Determinism, EVIDENTIAL_RUNS, run_backend_determinism},
-    process::run_backend,
+    process::{BackendName, run_backend},
 };
 
 /// The spike's fixture directory.
@@ -171,8 +171,13 @@ fn a_hanging_backend_is_inconclusive() {
     std::fs::create_dir_all(&directory).expect("the run directory must be creatable");
     let arguments = arguments("double-hanging", "own001-clone-only-borrow");
     let outcome_path = directory.join("outcome-0.json");
-    let error = run_backend("double-hanging", &executable(), &arguments, &outcome_path)
-        .expect_err("a hanging backend must hit the deadline");
+    let error = run_backend(
+        BackendName::new("double-hanging"),
+        &executable(),
+        &arguments,
+        &outcome_path,
+    )
+    .expect_err("a hanging backend must hit the deadline");
     assert_eq!(
         error.diagnostic_key(),
         "spike.harness.process.deadline",
@@ -186,7 +191,12 @@ fn a_flooding_backend_is_inconclusive() {
     std::fs::create_dir_all(&directory).expect("the run directory must be creatable");
     let arguments = arguments("double-flooding", "own001-clone-only-borrow");
     let outcome_path = directory.join("outcome-0.json");
-    let outcome = run_backend("double-flooding", &executable(), &arguments, &outcome_path);
+    let outcome = run_backend(
+        BackendName::new("double-flooding"),
+        &executable(),
+        &arguments,
+        &outcome_path,
+    );
     // A flood is a typed cap breach, not a truncated read: the runner reports
     // it as an infrastructure fault rather than silently keeping 64 KiB.
     match outcome {
@@ -205,8 +215,13 @@ fn a_crashing_backend_does_not_take_the_harness_with_it() {
     std::fs::create_dir_all(&directory).expect("the run directory must be creatable");
     let arguments = arguments("double-panicking", "own001-clone-only-borrow");
     let outcome_path = directory.join("outcome-0.json");
-    let outcome = run_backend("double-panicking", &executable(), &arguments, &outcome_path)
-        .expect("a crashing backend must be reported, not propagated");
+    let outcome = run_backend(
+        BackendName::new("double-panicking"),
+        &executable(),
+        &arguments,
+        &outcome_path,
+    )
+    .expect("a crashing backend must be reported, not propagated");
     assert!(
         !outcome.succeeded(),
         "a panicking backend must exit non-zero, got {outcome:?}"
@@ -226,7 +241,7 @@ fn an_exit_failure_after_writing_an_outcome_is_still_a_fault() {
     let arguments = arguments("double-exit-failure", "own001-clone-only-borrow");
     let outcome_path = directory.join("outcome-0.json");
     let outcome = run_backend(
-        "double-exit-failure",
+        BackendName::new("double-exit-failure"),
         &executable(),
         &arguments,
         &outcome_path,

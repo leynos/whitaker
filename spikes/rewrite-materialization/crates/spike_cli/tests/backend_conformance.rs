@@ -178,52 +178,36 @@ fn then_rejection_passes(world: &ConformanceWorld, key: String, capture: String)
     let _ = capture;
 }
 
+/// Assert the fixture's first failure detail contains `needle`.
+fn assert_first_failure_contains(world: &ConformanceWorld, needle: &str, context: &str) {
+    let fixture = world.fixture_report();
+    let detail = fixture.first_failure().map(|gate| gate.detail.clone());
+    assert!(
+        detail
+            .as_deref()
+            .is_some_and(|found| found.contains(needle)),
+        "the fixture must fail {context}, got {detail:?}"
+    );
+}
+
 #[then("the fixture fails because a plan was produced where a rejection was expected")]
 fn then_plan_where_rejection_expected(world: &ConformanceWorld) {
-    let fixture = world.fixture_report();
-    let failure = fixture.first_failure().map(|gate| gate.detail.clone());
-    assert!(
-        failure
-            .as_deref()
-            .is_some_and(|detail| detail.contains("plan was produced")),
-        "the fixture must fail for producing a plan, got {failure:?}"
-    );
+    assert_first_failure_contains(world, "plan was produced", "for producing a plan");
 }
 
 #[then("the fixture fails because the diagnostic key differs from the manifest")]
 fn then_key_differs(world: &ConformanceWorld) {
-    let fixture = world.fixture_report();
-    let failure = fixture.first_failure().map(|gate| gate.detail.clone());
-    assert!(
-        failure
-            .as_deref()
-            .is_some_and(|detail| detail.contains("expected")),
-        "the fixture must fail for a differing key, got {failure:?}"
-    );
+    assert_first_failure_contains(world, "expected", "for a differing key");
 }
 
 #[then("the fixture fails because the edit-range set differs from the manifest")]
 fn then_range_set_differs(world: &ConformanceWorld) {
-    let fixture = world.fixture_report();
-    let failure = fixture.first_failure().map(|gate| gate.detail.clone());
-    assert!(
-        failure
-            .as_deref()
-            .is_some_and(|detail| detail.contains("range set differed")),
-        "the fixture must fail on the range set, got {failure:?}"
-    );
+    assert_first_failure_contains(world, "range set differed", "on the range set");
 }
 
 #[then("the fixture fails with a shared-start conflict between two edits in one file")]
 fn then_shared_start(world: &ConformanceWorld) {
-    let fixture = world.fixture_report();
-    let failure = fixture.first_failure().map(|gate| gate.detail.clone());
-    assert!(
-        failure
-            .as_deref()
-            .is_some_and(|detail| detail.contains("share start offset")),
-        "the fixture must fail on a shared-start plan, got {failure:?}"
-    );
+    assert_first_failure_contains(world, "share start offset", "on a shared-start plan");
 }
 
 #[then("the fixture fails because the backend process exited abnormally")]

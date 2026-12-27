@@ -126,36 +126,6 @@ proptest! {
     }
 }
 
-/// Check that a violation is the one the oracle predicts, per class.
-fn expected_violation(body: &str, edits: &[TextEdit]) -> &'static str {
-    let length = body.len();
-    let mut sorted = edits.to_vec();
-    sorted.sort_by_key(|edit| (edit.range.start, edit.range.end));
-    for edit in &sorted {
-        if edit.range.start > edit.range.end
-            || edit.range.end > length
-            || !body.is_char_boundary(edit.range.start)
-            || !body.is_char_boundary(edit.range.end)
-        {
-            return "spike.plan.range.invalid";
-        }
-        if body.get(edit.range.start..edit.range.end) == Some(edit.replacement.as_str()) {
-            return "spike.plan.edit.no_op";
-        }
-    }
-    for (index, first) in sorted.iter().enumerate() {
-        for second in sorted.iter().skip(index.saturating_add(1)) {
-            if first.range.start == second.range.start {
-                return "spike.plan.edit.shared_start";
-            }
-            if first.range.end > second.range.start {
-                return "spike.plan.edit.overlap";
-            }
-        }
-    }
-    "spike.plan.edit.unknown"
-}
-
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
 
