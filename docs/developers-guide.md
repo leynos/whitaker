@@ -1073,11 +1073,17 @@ Table: Cache ownership for the Ubicloud Linux lanes.
 | Key family                    | Cached paths                                                                    | Writer       | Restore-only lanes             |
 | ----------------------------- | ------------------------------------------------------------------------------- | ------------ | ------------------------------ |
 | `cargo-registry-coverage-v1-` | `~/.cargo/registry`, `~/.cargo/git`                                             | none         | `coverage-check`               |
-| `cargo-registry-lint-v1-`     | `~/.cargo/registry`, `~/.cargo/git`                                             | `linux-full` | `linux-full`                   |
+| `cargo-registry-lint-v2-`     | `~/.cargo/registry/index`, `~/.cargo/registry/cache`, `~/.cargo/git`            | `linux-full` | `linux-full`                   |
 | `tools-coverage-v1-`          | `~/.rustup`, `~/.cargo/bin`, `~/.local/bin`, `~/.cache/uv`, `~/.local/share/uv` | none         | `coverage-check`               |
 | `tools-lint-v1-`              | the same paths plus `~/.cache/merman`                                           | `linux-full` | `linux-full`                   |
 | `dylint-tools-v1-`            | `~/.cache/whitaker-dylint-tools`                                                | `linux-full` | `linux-full`                   |
 | `clippy-snapshot-v1-`         | `~/.cache/whitaker-clippy-snapshot`                                             | `linux-full` | `linux-full`, `coverage-check` |
+
+`linux-full` leaves `~/.cargo/registry/src` out of its archive.
+`make package-root-cli` stages the unreleased crates in a local registry, and
+Cargo unpacks them there. Cargo reuses an unpacked crate while its version is
+unchanged, so an archived copy made the root crate compile against the previous
+`whitaker-installer` sources until the next version bump.
 
 No Ubicloud leg archives a compiler cache, and no `sccache-*` family may appear
 in the table. Every Ubicloud job's sccache reads and writes Ubicloud's cache
@@ -1088,16 +1094,16 @@ sccache on a local directory and, because those legs pass
 saving only on a push to `main`. Those entries belong to the action, not to
 this table.
 
-Each key carries an explicit `v1` schema generation so the whole family can be
-invalidated deliberately. Registry keys hash `rust-toolchain.toml` and
-`Cargo.lock`; tool keys spell out each pinned tool version and hash
-`rust-toolchain.toml`; the Dylint host-tools key names the `cargo-dylint` and
-`dylint-link` versions the Makefile installs; and the Clippy snapshot key hashes
-`installer/clippy-snapshot.toml`, which pins both the snapshot commit and the
-Dylint release whose selection it records. Every key except the Clippy
-snapshot's also carries `runner.os`, `runner.arch`, and `runner.environment`,
-and the compiled-tool keys add the Ubuntu release because a binary built on
-Ubuntu 24.04 must never be restored onto 22.04.
+Each key carries an explicit schema generation, such as `v1`, so the whole
+family can be invalidated deliberately. Registry keys hash
+`rust-toolchain.toml` and `Cargo.lock`; tool keys spell out each pinned tool
+version and hash `rust-toolchain.toml`; the Dylint host-tools key names the
+`cargo-dylint` and `dylint-link` versions the Makefile installs; and the Clippy
+snapshot key hashes `installer/clippy-snapshot.toml`, which pins both the
+snapshot commit and the Dylint release whose selection it records. Every key
+except the Clippy snapshot's also carries `runner.os`, `runner.arch`, and
+`runner.environment`, and the compiled-tool keys add the Ubuntu release because
+a binary built on Ubuntu 24.04 must never be restored onto 22.04.
 
 The Clippy snapshot key omits those discriminators on purpose. Its content is
 platform-independent Git history, and `linux-full` saves and restores it in
