@@ -71,19 +71,25 @@ mod tests {
     /// The list rustup prints for a complete toolchain satisfies the check.
     #[test]
     fn a_complete_toolchain_lacks_nothing() {
-        let installed = "cargo-x86_64-unknown-linux-gnu\nllvm-tools-x86_64-unknown-linux-gnu\\
-                         nrust-src\nrustc-x86_64-unknown-linux-gnu\\
-                         nrustc-dev-x86_64-unknown-linux-gnu\n";
+        let installed = [
+            "llvm-tools-x86_64-unknown-linux-gnu",
+            "rust-src",
+            "rustc-x86_64-unknown-linux-gnu",
+            "rustc-dev-x86_64-unknown-linux-gnu",
+        ];
 
-        assert!(missing_components(installed).is_empty());
+        assert!(missing_components(&installed.join("\n")).is_empty());
     }
 
     /// `rustc` alone does not count as `rustc-dev`.
     #[test]
     fn a_missing_component_is_named() {
-        let installed =
-            "llvm-tools-preview-x86_64-pc-windows-msvc\nrust-src\nrustc-x86_64-pc-windows-msvc\n";
+        let installed = [
+            "llvm-tools-preview-x86_64-pc-windows-msvc",
+            "rust-src",
+            "rustc-x86_64-pc-windows-msvc",
+        ];
 
-        assert_eq!(missing_components(installed), ["rustc-dev"]);
+        assert_eq!(missing_components(&installed.join("\n")), ["rustc-dev"]);
     }
 }
