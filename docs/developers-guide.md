@@ -1540,9 +1540,8 @@ executable against the SHA-256 pinned in `MDTABLEFIX_LINUX_X64_SHA256` (taken
 from the release's `mdtablefix-linux-x86_64.sha256`), so a replaced release
 fails the job. Update both together when the version moves. The tools cache
 retains the installed executable under `~/.local/bin`; the action reinstalls it
-whenever the cached version differs, without invoking Cargo. The SHA-pinned
-shared `install-nixie` action at `7cb894fe62c40951cccf33819548095e64a1291e`
-(shared-actions PR #423, repinned to `main`) owns Nixie 1.1.0 and Merman 0.7.0
+whenever the cached version differs, without invoking Cargo. The shared
+`install-nixie` action, pinned in `ci.yml`, owns Nixie 1.1.0 and Merman 0.7.0
 setup. It verifies Merman's official release archive and cached executable
 against pinned SHA-256 digests, reconciles the uv-managed Nixie installation,
 and never falls back to a source build.
