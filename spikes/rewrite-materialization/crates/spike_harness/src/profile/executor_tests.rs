@@ -24,10 +24,13 @@ fn an_artefact_message_names_its_package() {
 
 /// Render a compiler-message line whose `code` field is `code_json`.
 fn diagnostic_line(code_json: &str) -> String {
-    format!(concat!(
-        "{{\"reason\":\"compiler-message\",\"message\":{{",
-        "\"code\":{code_json},\"level\":\"error\"}}}}",
-    ))
+    format!(
+        concat!(
+            "{{\"reason\":\"compiler-message\",\"message\":{{",
+            "\"code\":{code_json},\"level\":\"error\"}}}}",
+        ),
+        code_json = code_json
+    )
 }
 
 #[test]
