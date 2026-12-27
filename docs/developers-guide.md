@@ -6569,10 +6569,11 @@ forwarded as `DYLINT_LIBRARY_PATH` from these candidates, in order:
 
 Dylint does not select among the directories it is given. It loads every
 library in all of them, so with two suites `--lib whitaker_suite` exits `1` and
-`--all` runs the suite once for each toolchain. The bootstrap directory comes
-from the latest installation, is the one `whitaker check` uses, and matches the
-Clippy snapshot and driver the bootstrap exports. The project's own toolchain
-does not change that choice.
+`--all` runs the suite once for each toolchain. Two copies for the same
+toolchain make the driver panic, because each lint is registered twice. The
+bootstrap directory comes from the latest installation, is the one
+`whitaker check` uses, and matches the Clippy snapshot and driver the bootstrap
+exports. The project's own toolchain does not change that choice.
 
 The last three sources apply only when there is no bootstrap record, or it
 cannot be read, or its directory cannot be used. `CandidateSet` then keeps the

@@ -858,17 +858,18 @@ produced, including during downloads and source builds. When forwarding a
 legacy invocation to `cargo dylint`, the CLI preserves a non-empty
 `DYLINT_LIBRARY_PATH` override. Otherwise it passes the one library directory
 the bootstrap records, because Dylint does not select by toolchain: given two
-suites, `--lib` fails and `--all` runs both. The latest installation therefore
-applies to every project, whichever nightly the project declares, and always
-matches the Clippy snapshot and driver exported with it. Without a usable
-bootstrap directory, the CLI passes one directory for each toolchain: the
-recorded staging path, then the source-build path, then the prebuilt bundle
-directory. The last two apply to the active toolchain only. If that leaves
-several toolchains, a warning names the directories and `whitaker install`.
-Successful installs persist the canonical staging directory per toolchain in
-Whitaker's data directory, allowing custom `--target-dir` installs to work
-outside the checkout. If no candidate exists, the CLI leaves the environment
-unset so Dylint can report its usual missing-library error.
+suites, `--lib` fails, and `--all` runs both or, if they are for the same
+toolchain, fails too. The latest installation therefore applies to every
+project, whichever nightly the project declares, and always matches the Clippy
+snapshot and driver exported with it. Without a usable bootstrap directory, the
+CLI passes one directory for each toolchain: the recorded staging path, then
+the source-build path, then the prebuilt bundle directory. The last two apply
+to the active toolchain only. If that leaves several toolchains, a warning
+names the directories and `whitaker install`. Successful installs persist the
+canonical staging directory per toolchain in Whitaker's data directory,
+allowing custom `--target-dir` installs to work outside the checkout. If no
+candidate exists, the CLI leaves the environment unset so Dylint can report its
+usual missing-library error.
 
 `--build-only` should be renamed to `--build-from-source`. The old flag may
 survive as a hidden compatibility alias for one or two releases.

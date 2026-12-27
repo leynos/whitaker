@@ -379,9 +379,10 @@ project, including one that pins a different nightly. This is the suite
 
 Versions up to 0.4.0 passed Dylint every installed suite instead. With more
 than one installed, `whitaker --lib whitaker_suite` failed with "Found multiple
-libraries" and `whitaker --all` ran once for each toolchain. A project that
-pinned an older nightly may have run an older suite that is still on disk; it
-now gets the latest installed one.
+libraries". `whitaker --all` ran once for each toolchain, or stopped with
+"duplicate specification of lint" if two copies were for the same nightly. A
+project that pinned an older nightly may have run an older suite that is still
+on disk; it now gets the latest installed one.
 
 If the latest installation is missing, Whitaker falls back to the suites
 recorded by earlier installations. When these are for several toolchains, it
