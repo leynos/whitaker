@@ -52,12 +52,12 @@ struct AcceptedCase {
 }
 
 impl AcceptedCase {
-    /// Canonicalize the case's edits against its source.
-    fn canonicalize(&self) -> Result<CanonicalPlan, PlanViolation> {
-        Fixture {
+    /// Consume the case and return its expected canonical ranges and result.
+    fn run(self) -> (Result<CanonicalPlan, PlanViolation>, Vec<(usize, usize)>) {
+        let fixture = Fixture {
             source: self.source,
-        }
-        .canonicalize(self.edits.clone())
+        };
+        (fixture.canonicalize(self.edits), self.ranges)
     }
 }
 
@@ -70,12 +70,12 @@ struct RefusedCase {
 }
 
 impl RefusedCase {
-    /// Canonicalize the case's edits against its source.
-    fn canonicalize(&self) -> Result<CanonicalPlan, PlanViolation> {
-        Fixture {
+    /// Consume the case and return its expected key and result.
+    fn run(self) -> (Result<CanonicalPlan, PlanViolation>, &'static str) {
+        let fixture = Fixture {
             source: self.source,
-        }
-        .canonicalize(self.edits.clone())
+        };
+        (fixture.canonicalize(self.edits), self.expected_key)
     }
 }
 
@@ -115,9 +115,9 @@ impl RefusedCase {
     ranges: vec![(0, 6)],
 })]
 fn accepted_shapes(#[case] case: AcceptedCase) {
-    let plan = case.canonicalize().expect("the shape must be accepted");
-    let expected: Vec<ByteRange> = case
-        .ranges
+    let (outcome, ranges) = case.run();
+    let plan = outcome.expect("the shape must be accepted");
+    let expected: Vec<ByteRange> = ranges
         .iter()
         .map(|(start, end)| ByteRange::new(*start, *end))
         .collect();
@@ -184,10 +184,11 @@ fn accepted_shapes(#[case] case: AcceptedCase) {
     expected_key: "spike.plan.range.invalid",
 })]
 fn refused_shapes(#[case] case: RefusedCase) {
-    let violation = case.canonicalize().expect_err("the shape must be refused");
+    let (outcome, expected_key) = case.run();
+    let violation = outcome.expect_err("the shape must be refused");
     assert_eq!(
         violation.diagnostic_key(),
-        case.expected_key,
+        expected_key,
         "the violation must be reported as itself: {violation}"
     );
 }

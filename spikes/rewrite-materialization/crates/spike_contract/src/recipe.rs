@@ -370,14 +370,14 @@ pub fn builtin_schema(id: &RecipeId) -> Option<RecipeSchema> {
     if id.version != 1 {
         return None;
     }
-    let roles = match &id.kind {
+    let specs = match &id.kind {
         RecipeKind::CloneOnlyUsedByBorrow => CLONE_ONLY_USED_BY_BORROW_ROLES,
         RecipeKind::OwnedParamCausesClone => OWNED_PARAM_CAUSES_CLONE_ROLES,
         RecipeKind::LookupThenRelookup => LOOKUP_THEN_RELOOKUP_ROLES,
         RecipeKind::RemoveThenReinsert => REMOVE_THEN_REINSERT_ROLES,
         RecipeKind::Unknown(_) => return None,
     };
-    let roles = roles
+    let roles = specs
         .iter()
         .map(|&(role, count, expected)| RoleSchema::new(role, count, expected))
         .collect();
