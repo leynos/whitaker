@@ -33,6 +33,28 @@ def checker() -> types.ModuleType:
     return module
 
 
+#: Run the checker's `main` over a document and options, and return its exit
+#: status and the lines it printed.
+RunChecker = typ.Callable[..., tuple[int, list[str]]]
+
+
+@pytest.fixture
+def run_checker(
+    checker: types.ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> RunChecker:
+    """Return a function that runs `main` as the workflow step does."""
+
+    def run(document: dict[str, object], *options: str) -> tuple[int, list[str]]:
+        """Write ``document`` to a file and judge it."""
+        statistics = tmp_path / "sccache-stats.json"
+        statistics.write_text(json.dumps(document), encoding="utf-8")
+        arguments = ["--expect-location", "ghac", *options, str(statistics)]
+        status = checker.main(arguments)
+        return status, capsys.readouterr().out.splitlines()
+
+    return run
+
+
 def _document(
     location: str = "ghac, name: sccache-v0.17.0", **stats: object
 ) -> dict[str, object]:
@@ -83,12 +105,18 @@ def test_a_healthy_lane_passes_quietly(checker: types.ModuleType) -> None:
         ),
     ],
 )
-def test_a_broken_integration_fails(
-    checker: types.ModuleType, document: dict[str, object], expected: str
+@pytest.mark.parametrize("error_rates", ["fail", "warn"])
+def test_a_broken_integration_fails_the_job_whatever_the_rates_do(
+    run_checker: RunChecker,
+    document: dict[str, object],
+    expected: str,
+    error_rates: str,
 ) -> None:
-    """Each structural signature fails the lane on its own."""
-    failures = checker.assess(document, "ghac").failures
-    assert any(expected in failure for failure in failures), failures
+    """Each structural signature fails the job, on `main` and on a pull request."""
+    status, output = run_checker(document, "--error-rates", error_rates)
+    errors = [line for line in output if line.startswith("::error::")]
+    assert status == 1, output
+    assert any(expected in error for error in errors), output
 
 
 @pytest.mark.parametrize(
@@ -153,27 +181,51 @@ ONE_HUNDRED_OF_EACH: typ.Final[dict[str, object]] = {
 
 
 @pytest.mark.parametrize(
-    "stats",
+    ("stats", "message"),
     [
         pytest.param(
             {"cache_writes": 89, "cache_write_errors": 11},
+            "11 write errors in 100 store attempts (11.0%) exceed the 10% limit",
             id="eleven-percent-of-stores-failed-to-write",
         ),
-        pytest.param({"cache_timeouts": 11}, id="eleven-percent-of-reads-timed-out"),
+        pytest.param(
+            {"cache_timeouts": 11},
+            "11 lookup timeouts in 100 reads (11.0%) exceed the 10% limit",
+            id="eleven-percent-of-reads-timed-out",
+        ),
+        pytest.param(
+            {"cache_writes": 123, "cache_write_errors": 336},
+            "336 write errors in 459 store attempts (73.2%) exceed the 10% limit",
+            id="the-pull-request-794-run",
+        ),
     ],
 )
-def test_an_error_rate_above_the_limit_fails(
-    checker: types.ModuleType, stats: dict[str, object]
+@pytest.mark.parametrize(
+    ("options", "level", "expected_status"),
+    [
+        pytest.param([], "error", 1, id="by-default"),
+        pytest.param(["--error-rates", "fail"], "error", 1, id="fail"),
+        pytest.param(["--error-rates", "warn"], "warning", 0, id="warn"),
+    ],
+)
+def test_an_error_rate_above_the_limit_does_what_the_option_says(
+    run_checker: RunChecker,
+    stats: dict[str, object],
+    message: str,
+    options: list[str],
+    level: str,
+    expected_status: int,
 ) -> None:
-    """Eleven per cent is past the limit, whichever rate carries it.
+    """The option picks the level and the exit status, never the message.
 
-    Each case keeps one hundred attempts of the kind it judges, so eleven errors
-    is exactly 11%, and leaves the other rate clean.
+    The message carries the counts and the rate, so an outage stays visible on
+    a pull request that it no longer fails.
     """
-    failures = checker.assess(
-        _document(**(ONE_HUNDRED_OF_EACH | stats)), "ghac"
-    ).failures
-    assert any("exceed 1/10" in failure for failure in failures), failures
+    document = _document(**(ONE_HUNDRED_OF_EACH | stats))
+    status, output = run_checker(document, *options)
+    assert status == expected_status, output
+    assert f"::{level}::sccache {message}" in output, output
+    assert any(line.startswith("::error::") for line in output) is (status == 1)
 
 
 @pytest.mark.parametrize(
@@ -259,22 +311,22 @@ _COUNTER: typ.Final = st.integers(min_value=0, max_value=5_000)
         }
     )
 )
-def test_a_lane_fails_on_rate_exactly_when_the_oracle_says(
+def test_a_rate_is_reported_exactly_when_the_oracle_says(
     checker: types.ModuleType, stats: dict[str, int]
 ) -> None:
-    """Rate failures appear exactly when either integer oracle is exceeded."""
+    """Rate messages appear exactly when either integer oracle is exceeded."""
     stores = stats["cache_writes"] + stats["cache_write_errors"]
     reads = stats["cache_hits"] + stats["cache_misses"]
     expected = [
         stores > 0 and 10 * stats["cache_write_errors"] > stores,
         reads > 0 and 10 * stats["cache_timeouts"] > reads,
     ]
-    failures = checker._error_rate_failures(stats)
+    rates = checker._excessive_error_rates(stats)
     observed = [
-        any("write errors" in failure for failure in failures),
-        any("lookup timeouts" in failure for failure in failures),
+        any("write errors" in rate for rate in rates),
+        any("lookup timeouts" in rate for rate in rates),
     ]
-    assert observed == expected, (stats, failures)
+    assert observed == expected, (stats, rates)
 
 
 def test_the_limit_is_ten_percent(checker: types.ModuleType) -> None:
@@ -312,19 +364,6 @@ def test_the_exit_status_follows_the_assessment(
     assert checker.main(["--expect-location", "ghac", str(statistics)]) == status
     output = capsys.readouterr().out
     assert ("::error::" in output) is (status == 1)
-
-
-def test_an_error_rate_above_the_limit_fails_the_job(
-    checker: types.ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A rate failure reaches the exit status and the job log, not only `assess`."""
-    stats = ONE_HUNDRED_OF_EACH | {"cache_timeouts": 11}
-    statistics = tmp_path / "sccache-stats.json"
-    statistics.write_text(json.dumps(_document(**stats)), encoding="utf-8")
-    assert checker.main(["--expect-location", "ghac", str(statistics)]) == 1
-    output = capsys.readouterr().out
-    expected = "::error::sccache 11 lookup timeouts in 100 reads exceed 1/10"
-    assert expected in output, output
 
 
 def test_a_missing_file_fails(checker: types.ModuleType, tmp_path: Path) -> None:

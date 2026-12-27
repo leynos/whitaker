@@ -1339,11 +1339,12 @@ measured 3.3% Rust hits on run 35597917956 under that arrangement. The proxy is
 still ref-scoped, so a pull request's first push reads only what `main`'s trunk
 writers compiled; see "Who writes the compiler cache" below.
 
-There is no switch back any more. The health check below fails a lane whose
+There is no switch back any more. The health check below reports a lane whose
 write errors exceed 10% of its store attempts, or whose lookup timeouts exceed
-10% of its reads. Treat a rate well under that but persistently above the
-measured 0.1%, or an Ubicloud cache listing with no `sccache` entries for
-Whitaker, as the signal to look again.
+10% of its reads: as a failure on `main`, and as a warning on a pull request.
+Treat a rate well under that but persistently above the measured 0.1%, or an
+Ubicloud cache listing with no `sccache` entries for Whitaker, as the signal to
+look again.
 
 Each build lane starts from zeroed `sccache` counters and then runs
 `scripts/record-sccache-effectiveness.sh`, which appends the human-readable
@@ -1402,24 +1403,29 @@ cache service throttles writes), the statistics are uploaded as a
 fails the job on a broken integration: a cache location other than `ghac`, zero
 compile requests, every store failing, or every read failing. Those last two
 are the signature of an endpoint the server cannot use, which is what runs
-33748602187 and 33756048103 showed. It also fails when write errors exceed
+33748602187 and 33756048103 showed. It also reports write errors above
 `ERROR_RATE_LIMIT`, one tenth, of the store attempts (writes plus write
-errors), or lookup timeouts exceed it of the reads (hits plus misses).
-`sccache` counts a timed-out lookup as a miss, so a timeout is judged against
-the reads and never the stores: a warm lane stores almost nothing, and one
-timeout beside one store would otherwise read as a 100% failure. Read errors
-have no rate of their own. `sccache` declares `cache_read_errors` but never
-increments it, and a failed read lands in `cache_errors` beside compile errors
-that say nothing about the cache. Exceeding the limit fails; reaching it does
-not. The measured healthy rate is about 0.1%: the cold run 35672193433 had one
-write error and one timeout against 1,572 store attempts in `coverage-check`
-and 1,212 in `linux-full`. So the limit sits two orders of magnitude above
-normal noise and still catches an endpoint that loses one compile in ten.
-Isolated errors below it produce warnings instead. A proxy hiccup costs one
-compile, and failing the lane on it would make a pull request depend on an
-external service's good day, which is what moving CodeScene off the
-pull-request lane removed. The upload comes before the check so the evidence
-survives the failure.
+errors), and lookup timeouts above it of the reads (hits plus misses).
+`--error-rates` says what such a rate does. On a pull request the step passes
+`warn`: a lost write there costs a later compile on the same branch, and says
+nothing about the change under review. On every other event it passes `fail`,
+because every branch reads what `main` writes, and a failed `main` run blocks
+no pull request. The message gives the counts and the rate in both cases, so a
+lasting outage stays visible. `sccache` counts a timed-out lookup as a miss, so
+a timeout is judged against the reads and never the stores: a warm lane stores
+almost nothing, and one timeout beside one store would otherwise read as a 100%
+failure. Read errors have no rate of their own. `sccache` declares
+`cache_read_errors` but never increments it, and a failed read lands in
+`cache_errors` beside compile errors that say nothing about the cache. The rate
+must exceed the limit; reaching it is not enough. The measured healthy rate is
+about 0.1%: the cold run 35672193433 had one write error and one timeout
+against 1,572 store attempts in `coverage-check` and 1,212 in `linux-full`. So
+the limit sits two orders of magnitude above normal noise and still catches an
+endpoint that loses one compile in ten. Isolated errors below it produce
+warnings instead. A proxy hiccup costs one compile, and failing the lane on it
+would make a pull request depend on an external service's good day, which is
+what moving CodeScene off the pull-request lane removed. The upload comes
+before the check so the evidence survives the failure.
 `tests/workflow_contracts/sccache_health_contract_test.py` holds that order in
 every gha lane, and `make test-sccache-health` tests the checker, including its
 doctests; `linux-full` runs it.
