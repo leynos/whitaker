@@ -6,9 +6,10 @@
 //! two libraries share the name. An explicit `DYLINT_LIBRARY_PATH` is used as
 //! it stands. Otherwise the directory the bootstrap record names is used alone,
 //! because the Clippy snapshot and driver exported beside it belong to that
-//! installation. A host without that directory falls back to one directory for
-//! each toolchain: the one an earlier installation recorded, then the one this
-//! build or a prebuilt release would have produced.
+//! installation. A host where that directory is gone, or lacks the suite, falls
+//! back to one directory for each toolchain: the one an earlier installation
+//! recorded, then the one this build or a prebuilt release would have produced.
+//! A directory with the suite is preferred to one with individual lints.
 //!
 //! The result is an explicit [`LibraryPath`] rather than an `Option`, so the
 //! caller can tell an authoritative user setting from a resolved list and from
@@ -32,7 +33,7 @@ use whitaker_installer::{
     stager::default_target_dir,
 };
 
-use self::candidates::{Candidate, join_existing_directories, usable_directory};
+use self::candidates::{Candidate, UsableDirectory, join_existing_directories, usable_directory};
 use super::telemetry::RecordReadOutcome;
 use crate::ports::CliError;
 
@@ -205,8 +206,9 @@ fn active_library_path_with(
     if let Some(path) = explicit_library_path(explicit) {
         return Ok(LibraryPath::Explicit(path));
     }
-    if let Some(current) = dirs.and_then(bootstrapped_library_path) {
-        return Ok(current);
+    let current = dirs.and_then(bootstrapped_directory);
+    if current.as_ref().is_some_and(UsableDirectory::has_suite) {
+        return join_existing_directories(current, Vec::new());
     }
     let recorded = recorded_candidates(dirs)?;
     let toolchain =
@@ -216,7 +218,7 @@ fn active_library_path_with(
         .map(|active| default_candidates(dirs, active))
         .transpose()?
         .unwrap_or_default();
-    resolve_library_path(recorded, defaults)
+    resolve_library_path(current, recorded, defaults)
 }
 
 /// Resolve the library directory of the installation the bootstrap record names.
@@ -226,13 +228,13 @@ fn active_library_path_with(
 /// bootstrap, which reads it again before it starts Dylint. A directory that
 /// has gone, or holds no library, also yields `None`, so an earlier
 /// installation can still be used.
-fn bootstrapped_library_path(dirs: &dyn BaseDirs) -> Option<LibraryPath> {
+fn bootstrapped_directory(dirs: &dyn BaseDirs) -> Option<UsableDirectory> {
     let layout = BootstrapLayout::from_dirs(dirs).ok()?;
     let metadata = BootstrapMetadata::read(&layout.metadata_path()).ok()?;
     let directory = metadata.library_dir.resolve(layout.data_root());
-    usable_directory(&directory).map(|path| LibraryPath::Resolved {
-        path: path.into_os_string(),
-        candidates: 1,
+    usable_directory(Candidate {
+        toolchain: metadata.toolchain,
+        directory,
     })
 }
 
@@ -340,7 +342,8 @@ fn prebuilt_library_path(
         })
 }
 
-/// Combine recorded and default directories, keeping one for each toolchain.
+/// Combine the current, recorded and default directories, keeping one for each
+/// toolchain.
 ///
 /// # Errors
 ///
@@ -348,10 +351,11 @@ fn prebuilt_library_path(
 /// none can be used, and [`CliError::LibraryPath`] when the surviving
 /// candidates cannot be joined into one platform path list.
 fn resolve_library_path(
+    current: Option<UsableDirectory>,
     recorded: Vec<Candidate>,
     defaults: Vec<Candidate>,
 ) -> Result<LibraryPath, CliError> {
-    join_existing_directories(recorded.into_iter().chain(defaults).collect())
+    join_existing_directories(current, recorded.into_iter().chain(defaults).collect())
 }
 
 #[cfg(test)]

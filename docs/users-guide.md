@@ -384,8 +384,9 @@ libraries". `whitaker --all` ran once for each toolchain, or stopped with
 project that pinned an older nightly may have run an older suite that is still
 on disk; it now gets the latest installed one.
 
-If the latest installation is missing or incomplete, Whitaker falls back to the
-suites recorded by earlier installations. When these are for several
+If the latest installation is missing or incomplete, or holds only individual
+lints, Whitaker falls back to the suites recorded by earlier installations. If
+there is no suite, it uses the individual lints. When these are for several
 toolchains, it prints a warning that names their directories. Run
 `whitaker install` to restore a single current suite.
 

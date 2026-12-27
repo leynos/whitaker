@@ -6,15 +6,14 @@
 //!
 //! Dylint does not choose between the directories it is given: it loads every
 //! library in all of them, and `--lib` fails when the name matches two. The
-//! list therefore holds at most one directory for each toolchain.
-
-use std::path::PathBuf;
+//! list therefore holds at most one directory for each toolchain, and prefers
+//! one that holds the suite to one that holds only individual lints.
 
 use camino::{Utf8Path, Utf8PathBuf};
 
 use super::{
     LibraryPath,
-    listing::{EntryKind, classify_entry, holds_library},
+    listing::{EntryKind, LibraryContents, classify_entry, library_contents},
 };
 use crate::{library_path::InspectFault, ports::CliError};
 
@@ -27,11 +26,26 @@ pub(super) struct Candidate {
     pub(super) directory: Utf8PathBuf,
 }
 
+/// A candidate Dylint can be given, and whether it holds the whole suite.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct UsableDirectory {
+    candidate: Candidate,
+    has_suite: bool,
+}
+
+impl UsableDirectory {
+    /// Report whether the directory holds the suite, not only single lints.
+    pub(super) const fn has_suite(&self) -> bool { self.has_suite }
+}
+
 /// How one candidate directory fared during resolution.
 enum CandidateFate {
     /// The path names a directory that holds a lint library and can be
     /// represented in a path list.
-    Usable,
+    Usable {
+        /// Whether the directory holds the suite, not only single lints.
+        has_suite: bool,
+    },
     /// The path names no directory, or one with no lint library, so there is no
     /// complete installation there.
     Absent,
@@ -65,11 +79,12 @@ fn classify_directory(candidate: &Utf8Path) -> CandidateFate {
             "the path cannot be represented in a path list: {error}"
         ));
     }
-    match holds_library(candidate.as_std_path()) {
-        Ok(true) => CandidateFate::Usable,
+    match library_contents(candidate.as_std_path()) {
+        Ok(LibraryContents::Suite) => CandidateFate::Usable { has_suite: true },
+        Ok(LibraryContents::IndividualLints) => CandidateFate::Usable { has_suite: false },
         // An interrupted install leaves its directory empty. Keeping it would
         // hide a complete installation for the same toolchain.
-        Ok(false) => CandidateFate::Absent,
+        Ok(LibraryContents::Nothing) => CandidateFate::Absent,
         Err(fault) => uninspectable(&fault),
     }
 }
@@ -82,16 +97,19 @@ fn uninspectable(fault: &InspectFault) -> CandidateFate {
     ))
 }
 
-/// Return `directory` if it is one Dylint can be given.
+/// Return `candidate` if its directory is one Dylint can be given.
 ///
 /// A directory that has gone, or that cannot be used, yields `None`. The second
 /// case is logged, so the fallback the caller takes can be explained.
-pub(super) fn usable_directory(directory: &Utf8Path) -> Option<PathBuf> {
-    match classify_candidate(directory) {
-        CandidateFate::Usable => Some(directory.as_std_path().to_owned()),
+pub(super) fn usable_directory(candidate: Candidate) -> Option<UsableDirectory> {
+    match classify_candidate(&candidate.directory) {
+        CandidateFate::Usable { has_suite } => Some(UsableDirectory {
+            candidate,
+            has_suite,
+        }),
         CandidateFate::Absent => None,
         CandidateFate::Unusable(reason) => {
-            warn_unusable(directory, &reason);
+            warn_unusable(&candidate.directory, &reason);
             None
         }
     }
@@ -106,11 +124,14 @@ fn warn_unusable(directory: &Utf8Path, reason: &str) {
     );
 }
 
-/// Join the first usable candidate directory of each toolchain.
+/// Join one usable candidate directory for each toolchain.
 ///
-/// Candidates come in precedence order, so a later directory for a toolchain
-/// that already has a usable one is a second copy of the same suite and is
-/// left out.
+/// Candidates come in precedence order. A toolchain keeps its first directory
+/// that holds the suite or, if none does, its first that holds any lint
+/// library. A later copy of the suite is left out.
+///
+/// `current` is the latest installation, and takes precedence over every
+/// candidate. If no directory holds the suite, it is used alone.
 ///
 /// A candidate that is missing, is not a directory, or cannot be represented
 /// in a platform path list is dropped rather than failing the whole
@@ -128,11 +149,19 @@ fn warn_unusable(directory: &Utf8Path, reason: &str) {
 /// representable, so the latter is a defensive report rather than an expected
 /// outcome.
 pub(super) fn join_existing_directories(
+    current: Option<UsableDirectory>,
     candidates: Vec<Candidate>,
 ) -> Result<LibraryPath, CliError> {
+    let fallback = current.clone();
     let mut set = CandidateSet::default();
+    set.usable.extend(current);
     for candidate in candidates {
         set.add(candidate);
+    }
+    if let Some(latest) = fallback
+        && !set.usable.iter().any(UsableDirectory::has_suite)
+    {
+        set.usable = vec![latest];
     }
     set.into_library_path()
 }
@@ -140,7 +169,7 @@ pub(super) fn join_existing_directories(
 /// The candidates a resolution kept, and why it dropped the rest.
 #[derive(Default)]
 struct CandidateSet {
-    usable: Vec<Candidate>,
+    usable: Vec<UsableDirectory>,
     absent: usize,
     unusable: Vec<String>,
 }
@@ -148,13 +177,16 @@ struct CandidateSet {
 impl CandidateSet {
     /// Classify one candidate and file it under the fate it received.
     ///
-    /// A candidate whose toolchain already has a usable directory is skipped.
+    /// A candidate whose toolchain already has the suite is skipped.
     fn add(&mut self, candidate: Candidate) {
-        if self.covers(&candidate.toolchain) {
+        if self.has_suite_for(&candidate.toolchain) {
             return;
         }
         match classify_candidate(&candidate.directory) {
-            CandidateFate::Usable => self.usable.push(candidate),
+            CandidateFate::Usable { has_suite } => self.keep(UsableDirectory {
+                candidate,
+                has_suite,
+            }),
             CandidateFate::Absent => self.absent += 1,
             CandidateFate::Unusable(reason) => {
                 self.record_unusable(&candidate.directory, &reason);
@@ -162,9 +194,26 @@ impl CandidateSet {
         }
     }
 
-    /// Report whether `toolchain` already has a usable directory.
-    fn covers(&self, toolchain: &str) -> bool {
-        self.usable.iter().any(|kept| kept.toolchain == toolchain)
+    /// Report whether `toolchain` already has a directory with the suite.
+    fn has_suite_for(&self, toolchain: &str) -> bool {
+        self.usable
+            .iter()
+            .any(|kept| kept.has_suite && kept.candidate.toolchain == toolchain)
+    }
+
+    /// Keep `directory` if its toolchain has none, or has one without the suite
+    /// that this one can replace.
+    fn keep(&mut self, directory: UsableDirectory) {
+        let toolchain = &directory.candidate.toolchain;
+        let kept = self
+            .usable
+            .iter_mut()
+            .find(|kept| &kept.candidate.toolchain == toolchain);
+        match kept {
+            None => self.usable.push(directory),
+            Some(lints_only) if directory.has_suite => *lints_only = directory,
+            Some(_) => {}
+        }
     }
 
     /// Warn that several toolchains are installed and none is known to be current.
@@ -177,7 +226,7 @@ impl CandidateSet {
         let directories: Vec<&str> = self
             .usable
             .iter()
-            .map(|kept| kept.directory.as_str())
+            .map(|kept| kept.candidate.directory.as_str())
             .collect();
         tracing::warn!(
             directories = %directories.join(", "),
@@ -206,12 +255,16 @@ impl CandidateSet {
         }
         self.warn_if_ambiguous();
         let candidate_count = self.usable.len();
-        std::env::join_paths(self.usable.iter().map(|kept| kept.directory.as_std_path()))
-            .map(|path| LibraryPath::Resolved {
-                path,
-                candidates: candidate_count,
-            })
-            .map_err(|source| CliError::LibraryPath { source })
+        std::env::join_paths(
+            self.usable
+                .iter()
+                .map(|kept| kept.candidate.directory.as_std_path()),
+        )
+        .map(|path| LibraryPath::Resolved {
+            path,
+            candidates: candidate_count,
+        })
+        .map_err(|source| CliError::LibraryPath { source })
     }
 
     /// Report a resolution that kept no usable candidate.

@@ -12,13 +12,15 @@ use rstest::rstest;
 use tempfile::TempDir;
 use whitaker_installer::{crate_name::CrateName, resolution::SUITE_CRATE, stager::Stager};
 
-use super::{EntryKind, classify_entry, inspect};
+use super::{EntryKind, LibraryContents, classify_entry, inspect, library_contents};
 use crate::library_path::{EntryListing, has_suite_name};
 
 /// The staged name of the Whitaker suite library for `toolchain`.
-fn staged_name(toolchain: &str) -> String {
-    Stager::new(Utf8PathBuf::from("unused"), toolchain)
-        .staged_filename(&CrateName::from(SUITE_CRATE))
+fn staged_name(toolchain: &str) -> String { staged_name_of(SUITE_CRATE, toolchain) }
+
+/// The staged name of the library `krate` builds for `toolchain`.
+fn staged_name_of(krate: &str, toolchain: &str) -> String {
+    Stager::new(Utf8PathBuf::from("unused"), toolchain).staged_filename(&CrateName::from(krate))
 }
 
 /// Join `directories` into one platform path list.
@@ -158,6 +160,76 @@ fn a_suite_named_directory_is_not_a_regular_file() {
         suite_file.map(|file| file.is_regular_file),
         Some(false),
         "a directory carrying the suite's name is not a library file"
+    );
+}
+
+/// Tell the suite from an individual lint, and both from other files.
+#[rstest]
+#[case::suite(&[SUITE_CRATE, "module_max_lines"], LibraryContents::Suite)]
+#[case::individual_lint(&["module_max_lines"], LibraryContents::IndividualLints)]
+#[case::unrelated_file(&[], LibraryContents::Nothing)]
+fn library_contents_reports_what_the_files_are(
+    #[case] crates: &[&str],
+    #[case] expected: LibraryContents,
+) {
+    let directory = TempDir::new().expect("a temporary directory is available");
+    std::fs::write(directory.path().join("notes.txt"), b"").expect("the file can be created");
+    for krate in crates {
+        std::fs::write(
+            directory
+                .path()
+                .join(staged_name_of(krate, "nightly-2026-05-28")),
+            b"",
+        )
+        .expect("the library can be created");
+    }
+
+    assert_eq!(
+        library_contents(directory.path()),
+        Ok(expected),
+        "the staged libraries decide the answer"
+    );
+}
+
+/// Ignore a directory that carries a library's name.
+#[rstest]
+#[case::suite(SUITE_CRATE)]
+#[case::individual_lint("module_max_lines")]
+fn a_directory_with_a_library_name_is_not_a_library(#[case] krate: &str) {
+    let directory = TempDir::new().expect("a temporary directory is available");
+    std::fs::create_dir(
+        directory
+            .path()
+            .join(staged_name_of(krate, "nightly-2026-05-28")),
+    )
+    .expect("the library-named directory can be created");
+
+    assert_eq!(
+        library_contents(directory.path()),
+        Ok(LibraryContents::Nothing),
+        "a directory named after `{krate}` cannot be loaded"
+    );
+}
+
+/// Ignore a dangling symlink that carries a library's name.
+#[cfg(unix)]
+#[rstest]
+#[case::suite(SUITE_CRATE)]
+#[case::individual_lint("module_max_lines")]
+fn a_dangling_symlink_is_not_a_library(#[case] krate: &str) {
+    let directory = TempDir::new().expect("a temporary directory is available");
+    std::os::unix::fs::symlink(
+        directory.path().join("gone"),
+        directory
+            .path()
+            .join(staged_name_of(krate, "nightly-2026-05-28")),
+    )
+    .expect("the symlink can be created");
+
+    assert_eq!(
+        library_contents(directory.path()),
+        Ok(LibraryContents::Nothing),
+        "a link from `{krate}` to nothing cannot be loaded"
     );
 }
 

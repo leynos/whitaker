@@ -50,13 +50,27 @@ fn open_root(path: &Utf8Path) -> Dir {
 
 /// Create `name` inside `temporary`, holding a staged suite, and return its path.
 pub(super) fn create_library_directory(temporary: &TempDir, name: &str) -> Utf8PathBuf {
+    create_directory_with(temporary, name, SUITE_CRATE)
+}
+
+/// Create `name` inside `temporary`, holding one lint without the suite.
+pub(super) fn create_lint_directory(temporary: &TempDir, name: &str) -> Utf8PathBuf {
+    create_directory_with(temporary, name, "module_max_lines")
+}
+
+/// Create `name` inside `temporary`, holding the staged library of `krate`.
+fn create_directory_with(temporary: &TempDir, name: &str, krate: &str) -> Utf8PathBuf {
     let directory = create_test_directory(temporary, name);
-    let filename = Stager::new(Utf8PathBuf::from("unused"), "nightly-test")
-        .staged_filename(&CrateName::from(SUITE_CRATE));
     open_root(&directory)
-        .write(filename, b"")
-        .expect("the staged suite should be written");
+        .write(staged_filename(krate), b"")
+        .expect("the staged library should be written");
     directory
+}
+
+/// Name the staged library of `krate`.
+pub(super) fn staged_filename(krate: &str) -> String {
+    Stager::new(Utf8PathBuf::from("unused"), "nightly-test")
+        .staged_filename(&CrateName::from(krate))
 }
 
 /// Create `name` inside `temporary` and return its UTF-8 path.
@@ -226,7 +240,7 @@ fn a_recorded_path_that_cannot_be_inspected_is_reported_not_dropped() {
     let recorded = recorded_candidates(Some(&dirs)).expect("the record itself should load");
     assert_eq!(recorded, vec![candidate("nightly", uninspectable)]);
 
-    let error = resolve_library_path(recorded, Vec::new())
+    let error = resolve_library_path(None, recorded, Vec::new())
         .expect_err("a path that exists but cannot be inspected must be reported");
     assert!(
         matches!(error, CliError::LibraryPathUnusable { .. }),
@@ -240,6 +254,7 @@ fn no_existing_directory_is_a_normal_no_candidate_result() {
     let missing = utf8_path(&temporary.path().join("missing"));
 
     let actual = resolve_library_path(
+        None,
         vec![candidate("nightly", missing.clone())],
         vec![candidate("nightly", missing)],
     )
@@ -259,6 +274,7 @@ fn an_unrepresentable_recorded_directory_does_not_hide_valid_paths() {
     let expected = valid.clone().into_os_string();
 
     let actual = resolve_library_path(
+        None,
         vec![candidate("nightly", invalid), candidate("stable", valid)],
         Vec::new(),
     )
@@ -279,7 +295,7 @@ fn an_unusable_candidate_with_no_survivors_is_reported() {
     let temporary = TempDir::new().expect("temporary directories should be created");
     let invalid = create_test_directory(&temporary, "invalid:directory");
 
-    let error = resolve_library_path(vec![candidate("nightly", invalid)], Vec::new())
+    let error = resolve_library_path(None, vec![candidate("nightly", invalid)], Vec::new())
         .expect_err("an unusable candidate must not look like nothing installed");
 
     assert!(
@@ -296,7 +312,7 @@ fn a_candidate_that_is_no_longer_a_directory_is_stale_not_broken() {
         .write("recorded-file", b"not a directory")
         .expect("the file should be written");
 
-    let actual = resolve_library_path(vec![candidate("nightly", file)], Vec::new())
+    let actual = resolve_library_path(None, vec![candidate("nightly", file)], Vec::new())
         .expect("a path that is no longer a directory is a stale record");
 
     assert_eq!(actual, LibraryPath::NoCandidate);

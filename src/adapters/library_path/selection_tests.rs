@@ -14,11 +14,13 @@ use whitaker_installer::{
 use super::{
     LibraryPath,
     active_library_path,
+    candidates::usable_directory,
     resolve_library_path,
     tests::{
         TempBaseDirs,
         candidate,
         create_library_directory,
+        create_lint_directory,
         create_test_directory,
         utf8_path,
         write_record,
@@ -154,6 +156,7 @@ fn one_directory_is_kept_for_each_toolchain(
     let named = |name: &str| candidate("nightly", utf8_path(&temporary.path().join(name)));
 
     let actual = resolve_library_path(
+        None,
         vec![named("recorded")],
         vec![named("build"), named("prebuilt")],
     )
@@ -176,6 +179,7 @@ fn different_toolchains_each_keep_a_directory() {
     let active = create_library_directory(&temporary, "active");
 
     let actual = resolve_library_path(
+        None,
         vec![
             candidate("stable", stable.clone()),
             candidate("nightly", nightly.clone()),
@@ -188,5 +192,84 @@ fn different_toolchains_each_keep_a_directory() {
         actual,
         resolved(&[&stable, &nightly, &active]),
         "each toolchain should keep its own directory, in precedence order"
+    );
+}
+
+/// Prefer a toolchain's first directory with the suite to an earlier one that
+/// holds only individual lints.
+#[rstest]
+#[case::suite_after_lints(&["recorded"], &["prebuilt"], "prebuilt")]
+#[case::first_suite_after_lints(&["recorded"], &["build", "prebuilt"], "build")]
+#[case::suite_before_lints(&["build"], &["recorded"], "recorded")]
+#[case::lints_alone(&["build"], &[], "build")]
+#[case::first_lints_without_a_suite(&["recorded", "build"], &[], "recorded")]
+fn a_suite_is_preferred_to_individual_lints(
+    #[case] lints_only: &[&str],
+    #[case] complete: &[&str],
+    #[case] expected: &str,
+) {
+    let temporary = TempDir::new().expect("temporary directories should be created");
+    for name in lints_only {
+        create_lint_directory(&temporary, name);
+    }
+    for name in complete {
+        create_library_directory(&temporary, name);
+    }
+    let named = |name: &str| candidate("nightly", utf8_path(&temporary.path().join(name)));
+
+    let actual = resolve_library_path(
+        None,
+        vec![named("recorded")],
+        vec![named("build"), named("prebuilt")],
+    )
+    .expect("an existing directory should resolve");
+
+    assert_eq!(
+        actual,
+        resolved(&[&utf8_path(&temporary.path().join(expected))]),
+        "only the {expected} directory should be kept"
+    );
+}
+
+/// Verify that a current installation without the suite does not hide a
+/// recorded one that has it.
+#[test]
+fn a_current_installation_without_the_suite_yields_to_one_with_it() {
+    let temporary = TempDir::new().expect("temporary directories should be created");
+    let dirs = TempBaseDirs::new(&temporary);
+    let recorded = create_library_directory(&temporary, "recorded");
+    // `write_bootstrap` records the current installation for this toolchain.
+    let record = serde_json::json!({ "nightly-2026-05-28": recorded.as_str() });
+    write_record(&utf8_path(temporary.path()), record.to_string().as_bytes());
+    write_bootstrap(&dirs, &create_lint_directory(&temporary, "current"));
+
+    let actual = active_library_path(Some(&dirs), None).expect("the installation should resolve");
+
+    let LibraryPath::Resolved { path, .. } = actual else {
+        panic!("an installed directory should be used, got: {actual:?}");
+    };
+    assert_eq!(
+        std::env::split_paths(&path).next(),
+        Some(recorded.into_std_path_buf()),
+        "the directory with the suite should replace the current one"
+    );
+}
+
+/// Verify that a current installation without the suite is used alone when only
+/// individual lints are installed for other toolchains.
+#[test]
+fn a_current_installation_is_used_alone_when_no_directory_has_the_suite() {
+    let temporary = TempDir::new().expect("temporary directories should be created");
+    let current = create_lint_directory(&temporary, "current");
+    let other = create_lint_directory(&temporary, "other");
+    let latest = usable_directory(candidate("nightly", current.clone()));
+
+    let actual = resolve_library_path(latest, vec![candidate("stable", other)], Vec::new())
+        .expect("an existing directory should resolve");
+
+    assert_eq!(
+        actual,
+        resolved(&[&current]),
+        "an earlier installation without the suite should not join the current one"
     );
 }

@@ -6582,12 +6582,16 @@ bootstrap directory comes from the latest installation, is the one
 exports. The project's own toolchain does not change that choice.
 
 The last three sources apply only when there is no bootstrap record, or it
-cannot be read, or its directory cannot be used. `CandidateSet` then keeps the
-first usable directory for each toolchain: an absolute path to a directory that
-holds at least one Dylint library. An interrupted install can leave an empty
-directory, which must not hide a complete one. When several toolchains remain,
-it logs a warning that names the directories and `whitaker install`, because
-`--lib` will fail.
+cannot be read, or its directory cannot be used or does not hold the suite. A
+usable directory is an absolute path to a directory that holds at least one
+Dylint library: a regular file, or a link to one, with a library's name.
+`CandidateSet` then keeps one usable directory for each toolchain: the first
+that holds the suite or, if none does, the first that holds any library. An
+install of individual lints, or an interrupted one, must not hide a complete
+suite. The bootstrap directory comes first in that order, and is used alone if
+no directory holds the suite. When several toolchains remain, it logs a warning
+that names the directories and `whitaker install`, because `--lib` fails if two
+hold the suite.
 
 The result is a `LibraryPath` rather than an `Option`, so the caller can tell
 the three outcomes apart: `Explicit` (the user's setting, passed through
