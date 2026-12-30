@@ -404,7 +404,14 @@ made in this round are:
 The third-round working tree also passed `make check-fmt`, `make markdownlint`,
 `make nixie`, and `make spelling` (the latter on 175 Markdown files including
 the updated spike README); a local `cs delta bfda74f9f --output-format json`
-reported no findings after the helper split.
+reported no findings after the helper split. The hosted CodeScene check of
+`91c0c7213` then failed one critical gate on
+`process/bounded.rs::wait_with_streams` ("Bumpy Road Ahead"); commit
+`74b4dd237` split the per-iteration poll into `poll_child`. On that head
+`make spike-rewrite-check` passed, `make spike-rewrite-test` passed 320 tests
+(0 failed, 0 skipped; the count is two lower because the three determinism
+evidence tests were folded into one table-driven test), and a local
+`cs check process/bounded.rs` reports health 10.00.
 
 ## Quiet-host `make test` overhead
 
