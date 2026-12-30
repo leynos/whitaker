@@ -5,7 +5,7 @@ use super::{tests::accepted, *};
 #[test]
 fn an_accepted_report_is_accepted() {
     assert_eq!(
-        classify(CONTROL_PACKAGE, &accepted(CONTROL_PACKAGE)),
+        classify(CONTROL_PACKAGE, &accepted()),
         CompileOutcome::Accepted {
             warning_codes: vec![]
         },

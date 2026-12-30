@@ -40,23 +40,31 @@ pub(crate) fn executable() -> Utf8PathBuf { Utf8PathBuf::from(env!("CARGO_BIN_EX
 /// A fake compiler executor that answers the probe and every fixture compile.
 pub(crate) struct FakeExecutor;
 
+/// A package name passed to the fake executor.
+#[derive(Clone, Copy)]
+struct Package<'a>(&'a str);
+
+/// A profile flag list passed to the fake executor.
+#[derive(Clone, Copy)]
+struct FlagSet<'a>(&'a [String]);
+
 impl FakeExecutor {
     /// Return the canned report for `package` under `flags`.
-    fn answer(package: &str, flags: &[String]) -> CompileReport {
-        if package == CONTROL_PACKAGE {
+    fn answer(package: Package<'_>, flags: FlagSet<'_>) -> CompileReport {
+        if package.0 == CONTROL_PACKAGE {
             return accepted();
         }
-        if package == CANARY_PACKAGE {
-            return if flags.iter().any(|flag| flag == "-Zpolonius=next") {
+        if package.0 == CANARY_PACKAGE {
+            return if flags.0.iter().any(|flag| flag == "-Zpolonius=next") {
                 accepted()
             } else {
-                rejected(CANARY_CODE)
+                rejected()
             };
         }
-        let is_bor001_candidate = package == "bor001-conditional-lookup-candidate";
-        let is_polonius = flags.iter().any(|flag| flag == "-Zpolonius=next");
+        let is_bor001_candidate = package.0 == "bor001-conditional-lookup-candidate";
+        let is_polonius = flags.0.iter().any(|flag| flag == "-Zpolonius=next");
         if is_bor001_candidate && !is_polonius {
-            rejected(CANARY_CODE)
+            rejected()
         } else {
             accepted()
         }
@@ -65,7 +73,7 @@ impl FakeExecutor {
 
 impl CommandExecutor for FakeExecutor {
     fn compile(&mut self, package: &str, flags: &[String]) -> Result<CompileReport, HarnessError> {
-        Ok(Self::answer(package, flags))
+        Ok(Self::answer(Package(package), FlagSet(flags)))
     }
 
     fn compile_sources(
@@ -74,7 +82,7 @@ impl CommandExecutor for FakeExecutor {
         _sources: &spike_contract::SourceMap,
         flags: &[String],
     ) -> Result<CompileReport, HarnessError> {
-        Ok(Self::answer(package, flags))
+        Ok(Self::answer(Package(package), FlagSet(flags)))
     }
 
     fn check_formatting(
@@ -102,12 +110,12 @@ fn accepted() -> CompileReport {
     }
 }
 
-/// Return a rejected compile report carrying `code`.
-fn rejected(code: &str) -> CompileReport {
+/// Return a rejected compile report carrying `CANARY_CODE`.
+fn rejected() -> CompileReport {
     CompileReport {
         messages: vec![
             CargoMessage::Diagnostic {
-                code: Some(String::from(code)),
+                code: Some(String::from(CANARY_CODE)),
                 level: String::from("error"),
             },
             CargoMessage::BuildFinished { success: false },

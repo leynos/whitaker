@@ -63,6 +63,10 @@ impl CommandExecutor for FakeExecutor {
     }
 }
 
+/// A diagnostic code passed to [`rejected`].
+#[derive(Clone, Copy)]
+pub(super) struct Code<'a>(&'a str);
+
 /// Build a compile report from its messages and exit status.
 pub(super) fn report(exit_code: i32, messages: Vec<CargoMessage>) -> CompileReport {
     CompileReport {
@@ -71,24 +75,24 @@ pub(super) fn report(exit_code: i32, messages: Vec<CargoMessage>) -> CompileRepo
     }
 }
 
-pub(super) fn accepted(package: &str) -> CompileReport {
+pub(super) fn accepted() -> CompileReport {
     report(
         0,
         vec![
             CargoMessage::Artefact {
-                package: String::from(package),
+                package: String::from(CONTROL_PACKAGE),
             },
             CargoMessage::BuildFinished { success: true },
         ],
     )
 }
 
-pub(super) fn rejected(_package: &str, code: &str) -> CompileReport {
+pub(super) fn rejected(code: Code<'_>) -> CompileReport {
     report(
         101,
         vec![
             CargoMessage::Diagnostic {
-                code: Some(String::from(code)),
+                code: Some(String::from(code.0)),
                 level: String::from("error"),
             },
             CargoMessage::BuildFinished { success: false },
@@ -101,15 +105,9 @@ fn the_pinned_nightly_shape_selects_no_flag_for_nll() {
     // Default flags: NLL accepts the control and rejects the canary with
     // exactly E0499, which is what the planning probe measured.
     let mut executor = FakeExecutor::new(vec![
-        ((CONTROL_PACKAGE, &[][..]), accepted(CONTROL_PACKAGE)),
-        (
-            (CANARY_PACKAGE, &[][..]),
-            rejected(CANARY_PACKAGE, CANARY_CODE),
-        ),
-        (
-            (CANARY_PACKAGE, &["-Zpolonius=next"][..]),
-            accepted(CANARY_PACKAGE),
-        ),
+        ((CONTROL_PACKAGE, &[][..]), accepted()),
+        ((CANARY_PACKAGE, &[][..]), rejected(Code(CANARY_CODE))),
+        ((CANARY_PACKAGE, &["-Zpolonius=next"][..]), accepted()),
     ]);
     let result = probe(&mut executor).expect("the probe must run");
     match result {
@@ -133,20 +131,14 @@ fn a_newer_nightly_shape_selects_polonius_off_for_nll() {
     // The default is Polonius: the canary is accepted with no flags, so
     // `-Zpolonius=off` must be tried and must qualify.
     let mut executor = FakeExecutor::new(vec![
-        ((CONTROL_PACKAGE, &[][..]), accepted(CONTROL_PACKAGE)),
-        ((CANARY_PACKAGE, &[][..]), accepted(CANARY_PACKAGE)),
-        (
-            (CONTROL_PACKAGE, &["-Zpolonius=off"][..]),
-            accepted(CONTROL_PACKAGE),
-        ),
+        ((CONTROL_PACKAGE, &[][..]), accepted()),
+        ((CANARY_PACKAGE, &[][..]), accepted()),
+        ((CONTROL_PACKAGE, &["-Zpolonius=off"][..]), accepted()),
         (
             (CANARY_PACKAGE, &["-Zpolonius=off"][..]),
-            rejected(CANARY_PACKAGE, CANARY_CODE),
+            rejected(Code(CANARY_CODE)),
         ),
-        (
-            (CANARY_PACKAGE, &["-Zpolonius=next"][..]),
-            accepted(CANARY_PACKAGE),
-        ),
+        ((CANARY_PACKAGE, &["-Zpolonius=next"][..]), accepted()),
     ]);
     let result = probe(&mut executor).expect("the probe must run");
     match result {
@@ -165,7 +157,7 @@ fn a_control_rejected_by_default_makes_the_probe_unavailable() {
     // rather than let the canary pick a flag on bad evidence.
     let mut executor = FakeExecutor::new(vec![(
         (CONTROL_PACKAGE, &[][..]),
-        rejected(CONTROL_PACKAGE, "dead_code"),
+        rejected(Code("dead_code")),
     )]);
     let result = probe(&mut executor).expect("the probe must run");
     assert!(
@@ -174,45 +166,50 @@ fn a_control_rejected_by_default_makes_the_probe_unavailable() {
     );
 }
 
-#[test]
-fn a_canary_rejected_for_another_reason_makes_the_probe_unavailable() {
-    let mut executor = FakeExecutor::new(vec![
-        ((CONTROL_PACKAGE, &[][..]), accepted(CONTROL_PACKAGE)),
-        ((CANARY_PACKAGE, &[][..]), rejected(CANARY_PACKAGE, "E0308")),
-        (
-            (CONTROL_PACKAGE, &["-Zpolonius=off"][..]),
-            accepted(CONTROL_PACKAGE),
-        ),
-        (
-            (CANARY_PACKAGE, &["-Zpolonius=off"][..]),
-            rejected(CANARY_PACKAGE, "E0308"),
-        ),
-    ]);
-    let result = probe(&mut executor).expect("the probe must run");
-    assert!(
-        matches!(result, ProbeResult::Unavailable { .. }),
-        "a canary rejected with the wrong code must not select a flag, got {result:?}"
-    );
+/// A canary answer set that must leave the probe unavailable, with its reason.
+struct UnavailableCase {
+    /// The canary's error code under NLL's candidate flags.
+    nll_code: &'static str,
+    /// The canary's error code under `-Zpolonius=next`.
+    polonius_code: &'static str,
+    /// Why the probe must be unavailable.
+    message: &'static str,
 }
 
 #[test]
-fn polonius_rejecting_the_canary_makes_the_probe_unavailable() {
-    let mut executor = FakeExecutor::new(vec![
-        ((CONTROL_PACKAGE, &[][..]), accepted(CONTROL_PACKAGE)),
-        (
-            (CANARY_PACKAGE, &[][..]),
-            rejected(CANARY_PACKAGE, CANARY_CODE),
-        ),
-        (
-            (CANARY_PACKAGE, &["-Zpolonius=next"][..]),
-            rejected(CANARY_PACKAGE, CANARY_CODE),
-        ),
-    ]);
-    let result = probe(&mut executor).expect("the probe must run");
-    assert!(
-        matches!(result, ProbeResult::Unavailable { .. }),
-        "if Polonius rejects the canary the profiles do not differ, got {result:?}"
-    );
+fn an_unusable_canary_makes_the_probe_unavailable() {
+    for case in [
+        UnavailableCase {
+            nll_code: "E0308",
+            polonius_code: "E0308",
+            message: "a canary rejected with the wrong code must not select a flag",
+        },
+        UnavailableCase {
+            nll_code: CANARY_CODE,
+            polonius_code: CANARY_CODE,
+            message: "if Polonius rejects the canary the profiles do not differ",
+        },
+    ] {
+        let mut executor = FakeExecutor::new(vec![
+            ((CONTROL_PACKAGE, &[][..]), accepted()),
+            ((CANARY_PACKAGE, &[][..]), rejected(Code(case.nll_code))),
+            ((CONTROL_PACKAGE, &["-Zpolonius=off"][..]), accepted()),
+            (
+                (CANARY_PACKAGE, &["-Zpolonius=off"][..]),
+                rejected(Code(case.nll_code)),
+            ),
+            (
+                (CANARY_PACKAGE, &["-Zpolonius=next"][..]),
+                rejected(Code(case.polonius_code)),
+            ),
+        ]);
+        let result = probe(&mut executor).expect("the probe must run");
+        assert!(
+            matches!(result, ProbeResult::Unavailable { .. }),
+            "{}, got {result:?}",
+            case.message
+        );
+    }
 }
 
 #[test]
@@ -273,15 +270,9 @@ fn the_capability_probe_always_tries_no_flag_first() {
 #[test]
 fn a_toolchain_mismatch_makes_both_profiles_unavailable() {
     let mut executor = FakeExecutor::new(vec![
-        ((CONTROL_PACKAGE, &[][..]), accepted(CONTROL_PACKAGE)),
-        (
-            (CANARY_PACKAGE, &[][..]),
-            rejected(CANARY_PACKAGE, CANARY_CODE),
-        ),
-        (
-            (CANARY_PACKAGE, &["-Zpolonius=next"][..]),
-            accepted(CANARY_PACKAGE),
-        ),
+        ((CONTROL_PACKAGE, &[][..]), accepted()),
+        ((CANARY_PACKAGE, &[][..]), rejected(Code(CANARY_CODE))),
+        ((CANARY_PACKAGE, &["-Zpolonius=next"][..]), accepted()),
     ]);
     let probe = probe_with_expected(
         &mut executor,
@@ -302,15 +293,9 @@ fn a_toolchain_mismatch_makes_both_profiles_unavailable() {
 #[test]
 fn a_matching_toolchain_still_probes_both_profiles() {
     let mut executor = FakeExecutor::new(vec![
-        ((CONTROL_PACKAGE, &[][..]), accepted(CONTROL_PACKAGE)),
-        (
-            (CANARY_PACKAGE, &[][..]),
-            rejected(CANARY_PACKAGE, CANARY_CODE),
-        ),
-        (
-            (CANARY_PACKAGE, &["-Zpolonius=next"][..]),
-            accepted(CANARY_PACKAGE),
-        ),
+        ((CONTROL_PACKAGE, &[][..]), accepted()),
+        ((CANARY_PACKAGE, &[][..]), rejected(Code(CANARY_CODE))),
+        ((CANARY_PACKAGE, &["-Zpolonius=next"][..]), accepted()),
     ]);
     let probe = probe_with_expected(
         &mut executor,

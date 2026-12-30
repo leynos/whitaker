@@ -39,12 +39,24 @@ fn executable() -> camino::Utf8PathBuf {
     camino::Utf8PathBuf::from(env!("CARGO_BIN_EXE_rewrite-spike"))
 }
 
+/// A backend name passed to a determinism run.
+#[derive(Clone, Copy)]
+struct Backend<'a>(&'a str);
+
+/// A fixture name passed to a determinism run.
+#[derive(Clone, Copy)]
+struct Fixture<'a>(&'a str);
+
+/// A scratch directory name passed to a determinism run.
+#[derive(Clone, Copy)]
+struct TestName<'a>(&'a str);
+
 /// The run directory for one test's outcome files.
-fn run_directory(test: &str) -> camino::Utf8PathBuf {
+fn run_directory(test: TestName<'_>) -> camino::Utf8PathBuf {
     let base = std::env::var("CARGO_TARGET_DIR")
         .map_or_else(|_| PathBuf::from("target"), PathBuf::from)
         .join("determinism")
-        .join(test);
+        .join(test.0);
     camino::Utf8PathBuf::from_path_buf(base).expect("the run directory must be UTF-8")
 }
 
@@ -52,41 +64,39 @@ fn run_directory(test: &str) -> camino::Utf8PathBuf {
 fn tests_data_root() -> PathBuf { PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data") }
 
 /// Return the arguments that run one fixture through one backend.
-fn arguments_at(root: &std::path::Path, backend: &str, fixture: &str) -> Vec<String> {
+fn arguments_at(root: &std::path::Path, point: &RunPoint<'_>) -> Vec<String> {
     vec![
         String::from("materialize"),
         String::from("--backend"),
-        String::from(backend),
+        String::from(point.backend.0),
         String::from("--fixture-root"),
         root.to_string_lossy().into_owned(),
         String::from("--fixture"),
-        String::from(fixture),
+        String::from(point.fixture.0),
     ]
 }
 
 /// Return the arguments that run one primary fixture through one backend.
-fn arguments(backend: &str, fixture: &str) -> Vec<String> {
-    arguments_at(&fixture_root(), backend, fixture)
-}
+fn arguments(point: &RunPoint<'_>) -> Vec<String> { arguments_at(&fixture_root(), point) }
 
 /// Which backend, fixture, and scratch directory one determinism run uses.
 struct RunPoint<'a> {
     /// The backend name.
-    backend: &'a str,
+    backend: Backend<'a>,
     /// The fixture name.
-    fixture: &'a str,
+    fixture: Fixture<'a>,
     /// The scratch directory name.
-    test: &'a str,
+    test: TestName<'a>,
 }
 
 /// Run the determinism gate for one backend and fixture under `root`.
 fn determinism_at(root: &std::path::Path, point: &RunPoint<'_>, runs: usize) -> Determinism {
     let executable = executable();
-    let arguments = arguments_at(root, point.backend, point.fixture);
+    let arguments = arguments_at(root, point);
     let outcome_directory = run_directory(point.test);
     run_backend_determinism(
         &BackendRun {
-            backend: point.backend,
+            backend: point.backend.0,
             executable: &executable,
             arguments: &arguments,
             outcome_directory: &outcome_directory,
@@ -97,16 +107,8 @@ fn determinism_at(root: &std::path::Path, point: &RunPoint<'_>, runs: usize) -> 
 }
 
 /// Run the determinism gate for one primary fixture.
-fn determinism(backend: &str, fixture: &str, runs: usize, test: &str) -> Determinism {
-    determinism_at(
-        &fixture_root(),
-        &RunPoint {
-            backend,
-            fixture,
-            test,
-        },
-        runs,
-    )
+fn determinism(point: &RunPoint<'_>, runs: usize) -> Determinism {
+    determinism_at(&fixture_root(), point, runs)
 }
 
 #[test]
@@ -118,10 +120,12 @@ fn a_faithful_backend_agrees_across_100_processes() {
         "bor002-remove-reinsert",
     ] {
         let result = determinism(
-            "double-replay",
-            fixture,
+            &RunPoint {
+                backend: Backend("double-replay"),
+                fixture: Fixture(fixture),
+                test: TestName(&format!("replay-{fixture}")),
+            },
             EVIDENTIAL_RUNS,
-            &format!("replay-{fixture}"),
         );
         let bytes = result
             .reference_bytes()
@@ -145,9 +149,9 @@ fn a_faithful_backend_agrees_across_100_processes_on_the_stale_snippet_rejection
     let result = determinism_at(
         &tests_data_root(),
         &RunPoint {
-            backend: "double-replay",
-            fixture: "own001-stale-snippet",
-            test: "replay-stale-snippet",
+            backend: Backend("double-replay"),
+            fixture: Fixture("own001-stale-snippet"),
+            test: TestName("replay-stale-snippet"),
         },
         EVIDENTIAL_RUNS,
     );
@@ -170,10 +174,12 @@ fn a_faithful_backend_agrees_across_100_processes_on_the_stale_snippet_rejection
 #[test]
 fn a_hash_ordered_backend_diverges() {
     let result = determinism(
-        "double-hash-order",
-        "own001-clone-only-borrow",
+        &RunPoint {
+            backend: Backend("double-hash-order"),
+            fixture: Fixture("own001-clone-only-borrow"),
+            test: TestName("hash-order"),
+        },
         EVIDENTIAL_RUNS,
-        "hash-order",
     );
     match result {
         Determinism::Diverged {
@@ -200,10 +206,12 @@ fn a_hash_ordered_backend_is_not_reported_as_inconclusive() {
     // The distinction the gate exists to preserve: divergence is the backend's
     // fault, inconclusiveness is infrastructure's.
     let result = determinism(
-        "double-hash-order",
-        "own001-clone-only-borrow",
+        &RunPoint {
+            backend: Backend("double-hash-order"),
+            fixture: Fixture("own001-clone-only-borrow"),
+            test: TestName("hash-order-not-inconclusive"),
+        },
         EVIDENTIAL_RUNS,
-        "hash-order-not-inconclusive",
     );
     assert!(
         result.is_divergence(),
@@ -216,9 +224,9 @@ fn a_flaky_rejection_diverges() {
     let result = determinism_at(
         &tests_data_root(),
         &RunPoint {
-            backend: "double-flaky-rejection",
-            fixture: "own001-stale-snippet",
-            test: "flaky-rejection",
+            backend: Backend("double-flaky-rejection"),
+            fixture: Fixture("own001-stale-snippet"),
+            test: TestName("flaky-rejection"),
         },
         EVIDENTIAL_RUNS,
     );
@@ -228,46 +236,68 @@ fn a_flaky_rejection_diverges() {
     );
 }
 
-#[test]
-fn a_hanging_backend_is_inconclusive() {
-    let result = determinism("double-hanging", "own001-clone-only-borrow", 3, "hanging");
-    match result {
-        Determinism::Inconclusive { run, error } => {
-            assert_eq!(run, 0, "the first run must be the one that hangs");
-            assert_eq!(
-                error.diagnostic_key(),
-                "spike.harness.process.deadline",
-                "a hang must be a deadline breach, got {error}"
-            );
-        }
-        other => panic!("a hanging backend must be inconclusive, got {other:?}"),
-    }
+/// One backend that must be classified as inconclusive, with its expected key.
+struct InconclusiveCase {
+    /// The failing backend.
+    backend: Backend<'static>,
+    /// The scratch directory name.
+    test: TestName<'static>,
+    /// The diagnostic key the infrastructure fault must carry.
+    key: &'static str,
+    /// Why the key is expected.
+    reason: &'static str,
 }
 
 #[test]
-fn a_flooding_backend_is_inconclusive() {
-    // A flood is a typed cap breach, not a truncated read: the determinism
-    // classification must report it as an infrastructure fault rather than
-    // divergence.
-    let result = determinism("double-flooding", "own001-clone-only-borrow", 3, "flooding");
-    match result {
-        Determinism::Inconclusive { run, error } => {
-            assert_eq!(run, 0, "the first run must be the one that floods");
-            assert_eq!(
-                error.diagnostic_key(),
-                "spike.harness.process.cap",
-                "a flood must be a typed cap breach, got {error}"
-            );
+fn infrastructure_faults_are_inconclusive() {
+    // Hangs and floods are typed infrastructure faults, not divergence: the
+    // determinism classification must report them as inconclusive.
+    for case in [
+        InconclusiveCase {
+            backend: Backend("double-hanging"),
+            test: TestName("hanging"),
+            key: "spike.harness.process.deadline",
+            reason: "a hang must be a deadline breach",
+        },
+        InconclusiveCase {
+            backend: Backend("double-flooding"),
+            test: TestName("flooding"),
+            key: "spike.harness.process.cap",
+            reason: "a flood must be a typed cap breach",
+        },
+    ] {
+        let result = determinism(
+            &RunPoint {
+                backend: case.backend,
+                fixture: Fixture("own001-clone-only-borrow"),
+                test: case.test,
+            },
+            3,
+        );
+        match result {
+            Determinism::Inconclusive { run, error } => {
+                assert_eq!(run, 0, "the first run must be the one that fails");
+                assert_eq!(
+                    error.diagnostic_key(),
+                    case.key,
+                    "{}, got {error}",
+                    case.reason
+                );
+            }
+            other => panic!("the backend must be inconclusive, got {other:?}"),
         }
-        other => panic!("a flooding backend must be inconclusive, got {other:?}"),
     }
 }
 
 #[test]
 fn a_crashing_backend_does_not_take_the_harness_with_it() {
-    let directory = run_directory("panicking");
+    let directory = run_directory(TestName("panicking"));
     std::fs::create_dir_all(&directory).expect("the run directory must be creatable");
-    let arguments = arguments("double-panicking", "own001-clone-only-borrow");
+    let arguments = arguments(&RunPoint {
+        backend: Backend("double-panicking"),
+        fixture: Fixture("own001-clone-only-borrow"),
+        test: TestName("panicking"),
+    });
     let outcome_path = directory.join("outcome-0.json");
     let outcome = run_backend(
         BackendName::new("double-panicking"),
@@ -290,9 +320,13 @@ fn a_crashing_backend_does_not_take_the_harness_with_it() {
 fn an_exit_failure_after_writing_an_outcome_is_still_a_fault() {
     // A backend with a post-materialization error writes the right plan and
     // then fails. The exit status must count, or such a backend would pass.
-    let directory = run_directory("exit-failure");
+    let directory = run_directory(TestName("exit-failure"));
     std::fs::create_dir_all(&directory).expect("the run directory must be creatable");
-    let arguments = arguments("double-exit-failure", "own001-clone-only-borrow");
+    let arguments = arguments(&RunPoint {
+        backend: Backend("double-exit-failure"),
+        fixture: Fixture("own001-clone-only-borrow"),
+        test: TestName("exit-failure"),
+    });
     let outcome_path = directory.join("outcome-0.json");
     let outcome = run_backend(
         BackendName::new("double-exit-failure"),
@@ -310,10 +344,12 @@ fn an_exit_failure_after_writing_an_outcome_is_still_a_fault() {
         "the double must write its outcome before exiting 1, got {outcome:?}"
     );
     let classified = determinism(
-        "double-exit-failure",
-        "own001-clone-only-borrow",
+        &RunPoint {
+            backend: Backend("double-exit-failure"),
+            fixture: Fixture("own001-clone-only-borrow"),
+            test: TestName("exit-failure-classified"),
+        },
         3,
-        "exit-failure-classified",
     );
     assert!(
         matches!(classified, Determinism::Failed { .. }),

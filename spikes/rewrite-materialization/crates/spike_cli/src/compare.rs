@@ -193,20 +193,33 @@ mod tests {
         assert_eq!(options.runs, 3, "an explicit count must be used");
     }
 
-    #[test]
-    fn a_non_numeric_run_count_is_refused() {
-        assert!(
-            Options::parse(&[
-                String::from("--backend"),
-                String::from("double-replay"),
-                String::from("--report"),
-                String::from("report.json"),
-                String::from("--runs"),
-                String::from("many"),
-            ])
-            .is_err(),
-            "a non-numeric count must be refused"
-        );
+    /// One refused option case.
+    #[derive(Clone, Copy)]
+    struct Refused {
+        /// The arguments after the base options.
+        extra: &'static [&'static str],
+        /// The explanation for the failure.
+        message: &'static str,
+    }
+
+    #[rstest::rstest]
+    #[case::non_numeric_run_count(Refused {
+        extra: &["--runs", "many"],
+        message: "a non-numeric count must be refused",
+    })]
+    #[case::unknown_option(Refused {
+        extra: &["--mystery", "value"],
+        message: "an unknown option must be refused rather than silently ignored",
+    })]
+    fn malformed_options_are_refused(#[case] case: Refused) {
+        let mut arguments = vec![
+            String::from("--backend"),
+            String::from("double-replay"),
+            String::from("--report"),
+            String::from("report.json"),
+        ];
+        arguments.extend(case.extra.iter().map(|value| String::from(*value)));
+        assert!(Options::parse(&arguments).is_err(), "{}", case.message);
     }
 
     #[test]
@@ -224,22 +237,6 @@ mod tests {
             options.fixture_root,
             Some(Utf8PathBuf::from("tests/data")),
             "an explicit fixture root must be used for the comparison"
-        );
-    }
-
-    #[test]
-    fn an_unknown_option_is_refused() {
-        assert!(
-            Options::parse(&[
-                String::from("--backend"),
-                String::from("double-replay"),
-                String::from("--report"),
-                String::from("report.json"),
-                String::from("--mystery"),
-                String::from("value"),
-            ])
-            .is_err(),
-            "an unknown option must be refused rather than silently ignored"
         );
     }
 

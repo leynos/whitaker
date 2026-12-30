@@ -9,6 +9,26 @@ use crate::{
     spike_error::HarnessError,
 };
 
+/// A package name passed to the fake executor.
+#[derive(Clone, Copy)]
+struct Package<'a>(&'a str);
+
+/// A profile flag list passed to the fake executor.
+#[derive(Clone, Copy)]
+struct FlagSet<'a>(&'a [String]);
+
+/// A prefix used to count calls for one fixture.
+#[derive(Clone, Copy)]
+struct Prefix<'a>(&'a str);
+
+/// A diagnostic code passed to [`rejected`].
+#[derive(Clone, Copy)]
+struct Code<'a>(&'a str);
+
+/// A warning code passed to [`accepted_with_warning`].
+#[derive(Clone, Copy)]
+struct Warning<'a>(&'a str);
+
 /// A fake executor that returns canned compile reports by package name and
 /// records every call.
 #[derive(Default)]
@@ -31,33 +51,40 @@ impl FakeExecutor {
             answers: Vec::new(),
             calls: Vec::new(),
         };
-        executor.answer(CONTROL_PACKAGE, &[], accepted(CONTROL_PACKAGE));
-        executor.answer(CANARY_PACKAGE, &[], rejected(CANARY_PACKAGE, CANARY_CODE));
+        executor.answer(Package(CONTROL_PACKAGE), FlagSet(&[]), accepted());
         executor.answer(
-            CANARY_PACKAGE,
-            &[String::from("-Zpolonius=next")],
-            accepted(CANARY_PACKAGE),
+            Package(CANARY_PACKAGE),
+            FlagSet(&[]),
+            rejected(Code(CANARY_CODE)),
         );
+        let polonius = [String::from("-Zpolonius=next")];
+        executor.answer(Package(CANARY_PACKAGE), FlagSet(&polonius), accepted());
         executor
     }
 
     /// Add a canned report for `package` under `flags`.
-    fn answer(&mut self, package: &str, flags: &[String], report: CompileReport) {
+    fn answer(&mut self, package: Package<'_>, flags: FlagSet<'_>, report: CompileReport) {
         self.answers
-            .push((String::from(package), flags.to_vec(), report));
+            .push((String::from(package.0), flags.0.to_vec(), report));
     }
 
     /// Answer a fixture package's two profiles.
-    fn answer_fixture(&mut self, package: &str, nll: CompileReport, polonius: CompileReport) {
-        self.answer(package, &[], nll);
-        self.answer(package, &[String::from("-Zpolonius=next")], polonius);
+    fn answer_fixture(
+        &mut self,
+        package: Package<'_>,
+        nll: CompileReport,
+        polonius: CompileReport,
+    ) {
+        self.answer(package, FlagSet(&[]), nll);
+        let polonius_flags = [String::from("-Zpolonius=next")];
+        self.answer(package, FlagSet(&polonius_flags), polonius);
     }
 
     /// Return the number of calls made for a package prefix.
-    fn calls_for(&self, prefix: &str) -> usize {
+    fn calls_for(&self, prefix: Prefix<'_>) -> usize {
         self.calls
             .iter()
-            .filter(|(package, _)| package.starts_with(prefix))
+            .filter(|(package, _)| package.starts_with(prefix.0))
             .count()
     }
 }
@@ -110,12 +137,12 @@ fn report(exit_code: i32, messages: Vec<CargoMessage>) -> CompileReport {
 }
 
 /// Return an accepted report.
-fn accepted(package: &str) -> CompileReport {
+fn accepted() -> CompileReport {
     report(
         0,
         vec![
             CargoMessage::Artefact {
-                package: String::from(package),
+                package: String::from(CONTROL_PACKAGE),
             },
             CargoMessage::BuildFinished { success: true },
         ],
@@ -123,12 +150,12 @@ fn accepted(package: &str) -> CompileReport {
 }
 
 /// Return a rejected report carrying `code`.
-fn rejected(_package: &str, code: &str) -> CompileReport {
+fn rejected(code: Code<'_>) -> CompileReport {
     report(
         101,
         vec![
             CargoMessage::Diagnostic {
-                code: Some(String::from(code)),
+                code: Some(String::from(code.0)),
                 level: String::from("error"),
             },
             CargoMessage::BuildFinished { success: false },
@@ -137,16 +164,16 @@ fn rejected(_package: &str, code: &str) -> CompileReport {
 }
 
 /// Return a report with a warning and a successful finish.
-fn accepted_with_warning(package: &str, warning: &str) -> CompileReport {
+fn accepted_with_warning(warning: Warning<'_>) -> CompileReport {
     report(
         0,
         vec![
             CargoMessage::Diagnostic {
-                code: Some(String::from(warning)),
+                code: Some(String::from(warning.0)),
                 level: String::from("warning"),
             },
             CargoMessage::Artefact {
-                package: String::from(package),
+                package: String::from(CONTROL_PACKAGE),
             },
             CargoMessage::BuildFinished { success: true },
         ],
@@ -155,34 +182,23 @@ fn accepted_with_warning(package: &str, warning: &str) -> CompileReport {
 
 /// Add all four primary fixtures' expected answers to `executor`.
 fn answer_primary_fixtures(executor: &mut FakeExecutor) {
-    let accepted_both = |fake: &mut FakeExecutor, fixture: &str, after_nll: CompileReport| {
-        let before = format!("{fixture}-before");
-        let after = format!("{fixture}-after");
-        let ok = accepted(&before);
-        fake.answer_fixture(&before, ok.clone(), ok);
-        let after_polonius = accepted(&after);
-        fake.answer_fixture(&after, after_nll, after_polonius);
-    };
+    let accepted_both =
+        |fake: &mut FakeExecutor, fixture: Package<'_>, after_nll: CompileReport| {
+            let before = format!("{}-before", fixture.0);
+            let after = format!("{}-after", fixture.0);
+            let ok = accepted();
+            fake.answer_fixture(Package(&before), ok.clone(), ok);
+            let after_polonius = accepted();
+            fake.answer_fixture(Package(&after), after_nll, after_polonius);
+        };
+    accepted_both(executor, Package("own001-clone-only-borrow"), accepted());
+    accepted_both(executor, Package("own002-owned-param"), accepted());
     accepted_both(
         executor,
-        "own001-clone-only-borrow",
-        accepted("own001-clone-only-borrow-after"),
+        Package("bor001-conditional-lookup"),
+        rejected(Code("E0499")),
     );
-    accepted_both(
-        executor,
-        "own002-owned-param",
-        accepted("own002-owned-param-after"),
-    );
-    accepted_both(
-        executor,
-        "bor001-conditional-lookup",
-        rejected("bor001-conditional-lookup-after", "E0499"),
-    );
-    accepted_both(
-        executor,
-        "bor002-remove-reinsert",
-        accepted("bor002-remove-reinsert-after"),
-    );
+    accepted_both(executor, Package("bor002-remove-reinsert"), accepted());
 }
 
 /// The primary fixture directory.
@@ -217,7 +233,7 @@ fn the_fixture_run_prints_the_exact_plan_table() {
     );
     assert_eq!(run.text, expected, "the table must match the plan exactly");
     assert_eq!(
-        executor.calls_for("own001-clone-only-borrow"),
+        executor.calls_for(Prefix("own001-clone-only-borrow")),
         4,
         "each fixture side must be compiled once per profile"
     );
@@ -241,7 +257,7 @@ fn a_toolchain_mismatch_makes_both_profiles_unavailable() {
         run.text
     );
     assert_eq!(
-        executor.calls_for("own001"),
+        executor.calls_for(Prefix("own001")),
         0,
         "no fixture may compile under a mismatched toolchain"
     );
@@ -266,9 +282,9 @@ fn an_unexpected_compile_outcome_fails_the_run_naming_it() {
     let mut executor = FakeExecutor::pinned();
     answer_primary_fixtures(&mut executor);
     executor.answer_fixture(
-        "bor001-conditional-lookup-after",
-        accepted("bor001-conditional-lookup-after"),
-        accepted("bor001-conditional-lookup-after"),
+        Package("bor001-conditional-lookup-after"),
+        accepted(),
+        accepted(),
     );
     let run = run(&corpus_root(), &mut executor).expect("the fixtures must run");
     assert!(!run.passed, "a differing outcome must fail the run");
@@ -287,9 +303,9 @@ fn an_inconclusive_compile_fails_the_run() {
     let mut executor = FakeExecutor::pinned();
     answer_primary_fixtures(&mut executor);
     executor.answer_fixture(
-        "own001-clone-only-borrow-after",
+        Package("own001-clone-only-borrow-after"),
         report(101, vec![CargoMessage::BuildFinished { success: false }]),
-        accepted("own001-clone-only-borrow-after"),
+        accepted(),
     );
     let run = run(&corpus_root(), &mut executor).expect("the fixtures must run");
     assert!(!run.passed, "an inconclusive compile must fail the run");
@@ -305,9 +321,9 @@ fn a_new_warning_in_after_fails_the_run() {
     let mut executor = FakeExecutor::pinned();
     answer_primary_fixtures(&mut executor);
     executor.answer_fixture(
-        "own002-owned-param-after",
-        accepted_with_warning("own002-owned-param-after", "unused_variables"),
-        accepted("own002-owned-param-after"),
+        Package("own002-owned-param-after"),
+        accepted_with_warning(Warning("unused_variables")),
+        accepted(),
     );
     let run = run(&corpus_root(), &mut executor).expect("the fixtures must run");
     assert!(!run.passed, "a new warning must fail the run");
@@ -323,14 +339,14 @@ fn a_warning_already_present_before_is_not_new() {
     let mut executor = FakeExecutor::pinned();
     answer_primary_fixtures(&mut executor);
     executor.answer_fixture(
-        "own002-owned-param-before",
-        accepted_with_warning("own002-owned-param-before", "unused_variables"),
-        accepted("own002-owned-param-before"),
+        Package("own002-owned-param-before"),
+        accepted_with_warning(Warning("unused_variables")),
+        accepted(),
     );
     executor.answer_fixture(
-        "own002-owned-param-after",
-        accepted_with_warning("own002-owned-param-after", "unused_variables"),
-        accepted("own002-owned-param-after"),
+        Package("own002-owned-param-after"),
+        accepted_with_warning(Warning("unused_variables")),
+        accepted(),
     );
     let run = run(&corpus_root(), &mut executor).expect("the fixtures must run");
     assert!(

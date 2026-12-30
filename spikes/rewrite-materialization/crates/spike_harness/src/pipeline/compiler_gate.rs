@@ -32,34 +32,26 @@ pub(super) fn gate_compiler<E: CommandExecutor>(
         return Ok((Vec::new(), Vec::new()));
     };
     let Some(flags) = ProfileFlags::from_probe(&toolchain.result) else {
-        let cause = match &toolchain.result {
-            ProbeResult::Unavailable { cause } => cause.clone(),
-            ProbeResult::Available { .. } => String::from("the probe is unavailable"),
-        };
-        return Ok((
-            Vec::new(),
-            vec![GateOutcome::inconclusive(
-                "compiler",
-                format!("the capability probe is unavailable: {cause}"),
-            )],
-        ));
+        return Ok((Vec::new(), vec![unavailable_gate(&toolchain.result)]));
     };
     let fixture = &loaded.fixture.manifest.fixture;
     let selected = requested_profiles(compiles);
+    let baseline_package = format!("{fixture}-before");
     let baseline = compile_selected(
         executor,
         &CompileRequest {
-            package: &format!("{fixture}-before"),
+            package: &baseline_package,
             side: "before",
             sources: &loaded.before,
             flags: &flags,
         },
         &selected,
     )?;
+    let candidate_package = format!("{fixture}-candidate");
     let candidate = compile_selected(
         executor,
         &CompileRequest {
-            package: &format!("{fixture}-candidate"),
+            package: &candidate_package,
             side: "after",
             sources: applied,
             flags: &flags,
@@ -68,35 +60,55 @@ pub(super) fn gate_compiler<E: CommandExecutor>(
     )?;
     let mut recorded = baseline.clone();
     recorded.extend(candidate.iter().cloned());
-    let mut gates = Vec::new();
+    let gates = vec![
+        compiler_verdict(compiles, &recorded, selected.len()),
+        warning_verdict(&baseline, &candidate),
+    ];
+    Ok((recorded, gates))
+}
+
+/// Record the inconclusive compiler gate for an unavailable probe.
+fn unavailable_gate(result: &ProbeResult) -> GateOutcome {
+    let cause = match result {
+        ProbeResult::Unavailable { cause } => cause.clone(),
+        ProbeResult::Available { .. } => String::from("the probe is unavailable"),
+    };
+    GateOutcome::inconclusive(
+        "compiler",
+        format!("the capability probe is unavailable: {cause}"),
+    )
+}
+
+/// Return the compiler gate's verdict for the recorded outcomes.
+fn compiler_verdict(
+    compiles: &[crate::fixture::manifest::CompileExpectation],
+    recorded: &[ProfileOutcome],
+    selected: usize,
+) -> GateOutcome {
     if let Some(outcome) = recorded.iter().find(|outcome| !is_evidence(outcome)) {
-        gates.push(GateOutcome::inconclusive(
+        return GateOutcome::inconclusive(
             "compiler",
             format!(
                 "{} {} compile outcome was inconclusive",
                 outcome.side, outcome.profile
             ),
-        ));
-    } else if let Some(detail) = first_expectation_failure(compiles, &recorded) {
-        gates.push(GateOutcome::failed("compiler", detail));
-    } else {
-        gates.push(GateOutcome::passed(
-            "compiler",
-            format!(
-                "baseline and rewritten outcomes matched the manifest for {} profile(s)",
-                selected.len()
-            ),
-        ));
+        );
     }
-    if let Some(detail) = first_new_warning(&baseline, &candidate) {
-        gates.push(GateOutcome::failed("warnings", detail));
-    } else {
-        gates.push(GateOutcome::passed(
-            "warnings",
-            String::from("no new warning codes"),
-        ));
+    if let Some(detail) = first_expectation_failure(compiles, recorded) {
+        return GateOutcome::failed("compiler", detail);
     }
-    Ok((recorded, gates))
+    GateOutcome::passed(
+        "compiler",
+        format!("baseline and rewritten outcomes matched the manifest for {selected} profile(s)"),
+    )
+}
+
+/// Return the warnings gate's verdict for baseline and candidate outcomes.
+fn warning_verdict(baseline: &[ProfileOutcome], candidate: &[ProfileOutcome]) -> GateOutcome {
+    if let Some(detail) = first_new_warning(baseline, candidate) {
+        return GateOutcome::failed("warnings", detail);
+    }
+    GateOutcome::passed("warnings", String::from("no new warning codes"))
 }
 
 /// Return the profiles a manifest requests, in fixed order.

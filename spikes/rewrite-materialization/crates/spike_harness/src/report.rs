@@ -285,33 +285,41 @@ pub fn build_report(header: &ReportHeader<'_>, fixtures: Vec<FixtureReport>) -> 
 fn corpus_digest(corpus: &LoadedCorpus) -> String {
     let mut accumulated = String::new();
     for loaded in &corpus.fixtures {
-        accumulated.push_str(&loaded.fixture.manifest.fixture);
-        accumulated.push('\n');
-        accumulated.push_str("manifest\u{0}");
-        accumulated.push_str(
-            &spike_contract::Sha256Digest::of_bytes(loaded.manifest_text.as_bytes()).to_string(),
-        );
-        accumulated.push('\n');
-        for (path, text) in &loaded.before {
-            accumulated.push_str("before\u{0}");
-            accumulated.push_str(path.as_str());
-            accumulated.push('\u{0}');
-            accumulated
-                .push_str(&spike_contract::Sha256Digest::of_bytes(text.as_bytes()).to_string());
-            accumulated.push('\n');
-        }
-        if let Some(after) = &loaded.after {
-            for (path, text) in after {
-                accumulated.push_str("after\u{0}");
-                accumulated.push_str(path.as_str());
-                accumulated.push('\u{0}');
-                accumulated
-                    .push_str(&spike_contract::Sha256Digest::of_bytes(text.as_bytes()).to_string());
-                accumulated.push('\n');
-            }
-        }
+        append_fixture_digest(&mut accumulated, loaded);
     }
     spike_contract::Sha256Digest::of_bytes(accumulated.as_bytes()).to_string()
+}
+
+/// Append one fixture's manifest and source-tree digests to `accumulated`.
+fn append_fixture_digest(
+    accumulated: &mut String,
+    loaded: &crate::fixture::loader::LoadedFixtureTree,
+) {
+    accumulated.push_str(&loaded.fixture.manifest.fixture);
+    accumulated.push('\n');
+    accumulated.push_str("manifest\u{0}");
+    append_digest(accumulated, &loaded.manifest_text);
+    append_side_digest(accumulated, "before", &loaded.before);
+    if let Some(after) = &loaded.after {
+        append_side_digest(accumulated, "after", after);
+    }
+}
+
+/// Append every file of one source tree, tagged with its side name.
+fn append_side_digest(accumulated: &mut String, side: &str, sources: &spike_contract::SourceMap) {
+    for (path, text) in sources {
+        accumulated.push_str(side);
+        accumulated.push('\u{0}');
+        accumulated.push_str(path.as_str());
+        accumulated.push('\u{0}');
+        append_digest(accumulated, text);
+    }
+}
+
+/// Append one text's digest and a line separator.
+fn append_digest(accumulated: &mut String, text: &str) {
+    accumulated.push_str(&spike_contract::Sha256Digest::of_bytes(text.as_bytes()).to_string());
+    accumulated.push('\n');
 }
 
 /// Serialize `report` and write it to `path`.

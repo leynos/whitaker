@@ -20,7 +20,7 @@ mod registry;
 mod reporter;
 mod usage;
 
-use std::process::ExitCode;
+use std::{io::Write, process::ExitCode};
 
 use camino::Utf8PathBuf;
 
@@ -102,35 +102,59 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     let rest = arguments.get(1..).unwrap_or_default();
-    let runtime = if matches!(subcommand.as_str(), COMPARE | FIXTURES) {
-        match Runtime::from_environment() {
-            Ok(runtime) => Some(runtime),
-            Err(failure) => {
-                reporter.error(&failure);
-                return ExitCode::from(2);
-            }
+    let runtime = match runtime_for(subcommand) {
+        Ok(runtime) => runtime,
+        Err(failure) => {
+            reporter.error(&failure);
+            return ExitCode::from(2);
         }
-    } else {
-        None
     };
-    match subcommand.as_str() {
-        MATERIALIZE => materialize::run(rest, &mut reporter),
-        COMPARE => compare::run(rest, runtime.as_ref(), &mut reporter),
-        FIXTURES => fixtures::run(rest, runtime.as_ref(), &mut reporter),
-        BACKENDS => {
-            for name in registry::names() {
-                reporter.line(name);
-            }
-            ExitCode::SUCCESS
-        }
+    dispatch(subcommand, rest, runtime.as_ref(), &mut reporter)
+}
+
+/// Build the runtime only for subcommands that need the host environment.
+fn runtime_for(subcommand: &str) -> Result<Option<Runtime>, String> {
+    if matches!(subcommand, COMPARE | FIXTURES) {
+        Runtime::from_environment().map(Some)
+    } else {
+        Ok(None)
+    }
+}
+
+/// Dispatch one parsed subcommand to its handler.
+fn dispatch<Out: Write, Err: Write>(
+    subcommand: &str,
+    rest: &[String],
+    runtime: Option<&Runtime>,
+    reporter: &mut reporter::Reporter<Out, Err>,
+) -> ExitCode {
+    match subcommand {
+        MATERIALIZE => materialize::run(rest, reporter),
+        COMPARE => compare::run(rest, runtime, reporter),
+        FIXTURES => fixtures::run(rest, runtime, reporter),
+        BACKENDS => print_backends(reporter),
         "--help" | "-h" | "help" => {
             reporter.text(usage::top_level());
             ExitCode::SUCCESS
         }
-        other => {
-            reporter.error(&format!("no subcommand named `{other}` is registered"));
-            reporter.error_text(usage::top_level());
-            ExitCode::from(2)
-        }
+        other => unknown_subcommand(other, reporter),
     }
+}
+
+/// Print the registered backend names.
+fn print_backends<Out: Write, Err: Write>(reporter: &mut reporter::Reporter<Out, Err>) -> ExitCode {
+    for name in registry::names() {
+        reporter.line(name);
+    }
+    ExitCode::SUCCESS
+}
+
+/// Report an unregistered subcommand and its usage.
+fn unknown_subcommand<Out: Write, Err: Write>(
+    other: &str,
+    reporter: &mut reporter::Reporter<Out, Err>,
+) -> ExitCode {
+    reporter.error(&format!("no subcommand named `{other}` is registered"));
+    reporter.error_text(usage::top_level());
+    ExitCode::from(2)
 }
