@@ -99,6 +99,14 @@ pub enum HarnessError {
         /// The cap, in bytes.
         cap: usize,
     },
+    /// A failed process could not be fully cleaned up.
+    #[error("the backend `{backend}` could not be cleaned up: {message}")]
+    Cleanup {
+        /// The backend's registry name.
+        backend: String,
+        /// The original failure followed by the cleanup diagnostic.
+        message: String,
+    },
     /// A backend process exited abnormally.
     #[error("the backend `{backend}` exited abnormally: {detail}")]
     AbnormalExit {
@@ -170,6 +178,7 @@ impl HarnessError {
             Self::Spawn { .. } => "spike.harness.process.spawn",
             Self::Deadline { .. } => "spike.harness.process.deadline",
             Self::CapExceeded { .. } => "spike.harness.process.cap",
+            Self::Cleanup { .. } => "spike.harness.process.cleanup",
             Self::AbnormalExit { .. } => "spike.harness.process.abnormal_exit",
             Self::MissingOutcome { .. } => "spike.harness.process.missing_outcome",
             Self::MalformedOutcome { .. } => "spike.harness.outcome.malformed",
@@ -203,7 +212,8 @@ impl HarnessError {
 mod tests {
     use super::*;
 
-    fn every_error() -> Vec<HarnessError> {
+    /// Return the file, manifest, fixture, and rejection errors.
+    fn input_errors() -> Vec<HarnessError> {
         let path = Utf8PathBuf::from("fixtures/x/manifest.toml");
         let io = || std::io::Error::other("synthetic");
         vec![
@@ -229,6 +239,12 @@ mod tests {
                 expected: String::from("bind"),
                 found: String::from("bond"),
             },
+        ]
+    }
+
+    /// Return the process-boundary errors.
+    fn process_errors() -> Vec<HarnessError> {
+        vec![
             HarnessError::Spawn {
                 backend: String::from("double-replay"),
                 message: String::from("gone"),
@@ -241,6 +257,10 @@ mod tests {
                 backend: String::from("double-flooding"),
                 stream: "stderr",
                 cap: 64 * 1024,
+            },
+            HarnessError::Cleanup {
+                backend: String::from("double-hanging"),
+                message: String::from("the group could not be signalled"),
             },
             HarnessError::AbnormalExit {
                 backend: String::from("double-panicking"),
@@ -258,6 +278,12 @@ mod tests {
                 found: 9,
                 expected: 1,
             },
+        ]
+    }
+
+    /// Return the toolchain and compiler errors.
+    fn compiler_errors() -> Vec<HarnessError> {
+        vec![
             HarnessError::ToolchainMismatch {
                 found: String::from("0000000"),
                 expected: String::from("57d06900f"),
@@ -269,6 +295,14 @@ mod tests {
                 package: String::from("probe_lib"),
             },
         ]
+    }
+
+    /// Return one error per variant.
+    fn every_error() -> Vec<HarnessError> {
+        let mut errors = input_errors();
+        errors.extend(process_errors());
+        errors.extend(compiler_errors());
+        errors
     }
 
     #[test]

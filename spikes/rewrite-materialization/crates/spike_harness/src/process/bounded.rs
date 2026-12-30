@@ -178,8 +178,8 @@ fn wait_with_streams(
             Ok(Some(status)) => return Ok(status),
             Ok(None) => {}
             Err(failure) => {
-                terminate::terminate(child);
-                return Err(failure);
+                let cleanup = terminate::terminate(child);
+                return Err(with_cleanup(failure, cleanup));
             }
         }
         thread::sleep(POLL_INTERVAL);
@@ -213,32 +213,50 @@ fn collect_streams(
 ) -> Result<(), CommandFailure> {
     loop {
         if let Err(failure) = collector.drain_delivered() {
-            terminate::kill_group(pid);
-            return Err(failure);
+            return Err(fail_after_group_kill(failure, pid));
         }
         if collector.streams.is_complete() {
             return Ok(());
         }
         let remaining = bounds.deadline.saturating_sub(bounds.started.elapsed());
         if remaining.is_zero() {
-            terminate::kill_group(pid);
-            return Err(deadline_failure(bounds.deadline));
+            return Err(fail_after_group_kill(
+                deadline_failure(bounds.deadline),
+                pid,
+            ));
         }
         match collector.receiver.recv_timeout(remaining) {
             Ok((slot, Ok(bytes))) => collector.streams.store(slot, bytes),
-            Ok((_, Err(failure))) => {
-                terminate::kill_group(pid);
-                return Err(failure);
-            }
+            Ok((_, Err(failure))) => return Err(fail_after_group_kill(failure, pid)),
             Err(RecvTimeoutError::Timeout) => {
-                terminate::kill_group(pid);
-                return Err(deadline_failure(bounds.deadline));
+                return Err(fail_after_group_kill(
+                    deadline_failure(bounds.deadline),
+                    pid,
+                ));
             }
             Err(RecvTimeoutError::Disconnected) => {
-                terminate::kill_group(pid);
-                return Err(CommandFailure::Reader {
+                let failure = CommandFailure::Reader {
                     message: String::from("a stream reader ended without reporting"),
-                });
+                };
+                return Err(fail_after_group_kill(failure, pid));
+            }
+        }
+    }
+}
+
+/// Kill the process group after a failure and wrap any cleanup diagnostic.
+fn fail_after_group_kill(failure: CommandFailure, pid: u32) -> CommandFailure {
+    with_cleanup(failure, terminate::kill_group(pid))
+}
+
+/// Attach process-group cleanup failure detail to the original failure.
+fn with_cleanup(failure: CommandFailure, cleanup: Option<String>) -> CommandFailure {
+    match cleanup {
+        None => failure,
+        Some(detail) => {
+            let cause = failure.cause();
+            CommandFailure::Cleanup {
+                message: format!("{cause}; {detail}"),
             }
         }
     }

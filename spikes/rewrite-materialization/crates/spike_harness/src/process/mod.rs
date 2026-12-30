@@ -24,7 +24,6 @@ use std::{
     io::Read,
     path::Path,
     process::Command,
-    thread,
     time::{Duration, Instant},
 };
 
@@ -33,9 +32,11 @@ use camino::Utf8Path;
 use crate::spike_error::HarnessError;
 
 mod bounded;
+mod outcome;
 mod terminate;
 
 pub(crate) use bounded::run_command;
+use outcome::read_outcome;
 
 /// The largest outcome file the harness will read.
 pub const OUTCOME_CAP: usize = 1024 * 1024;
@@ -110,6 +111,11 @@ pub(crate) enum CommandFailure {
         /// The failure message.
         message: String,
     },
+    /// A failed command also could not be fully cleaned up.
+    Cleanup {
+        /// The original failure followed by the cleanup diagnostic.
+        message: String,
+    },
 }
 
 impl CommandFailure {
@@ -125,6 +131,7 @@ impl CommandFailure {
                 format!("the command exceeded the {cap}-byte cap on {stream}")
             }
             Self::Reader { message } => format!("cannot read the command output: {message}"),
+            Self::Cleanup { message } => message.clone(),
         }
     }
 
@@ -143,6 +150,10 @@ impl CommandFailure {
                 backend: String::from(backend.as_str()),
                 stream,
                 cap,
+            },
+            Self::Cleanup { message } => HarnessError::Cleanup {
+                backend: String::from(backend.as_str()),
+                message,
             },
         }
     }
@@ -239,103 +250,6 @@ fn build_command(executable: &Utf8Path, arguments: &[String], outcome_path: &Utf
         .env("RUST_BACKTRACE", "0")
         .env_remove("RUST_LOG");
     command
-}
-
-/// Read the outcome file, refusing a non-regular, oversized, or slow-to-read
-/// outcome.
-///
-/// A backend can leave a FIFO or symlink at the outcome path, or grow a file
-/// after it is checked. The metadata check rejects non-regular paths before
-/// opening anything, and the bounded reader rechecks the opened file and reads
-/// at most one byte past [`OUTCOME_CAP`] on a thread joined against the shared
-/// deadline.
-fn read_outcome(
-    backend: BackendName<'_>,
-    outcome_path: &Utf8Path,
-    started: Instant,
-    deadline: Duration,
-) -> Result<Option<Vec<u8>>, HarnessError> {
-    let metadata = match std::fs::symlink_metadata(outcome_path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(HarnessError::read(outcome_path, error)),
-    };
-    if !metadata.file_type().is_file() {
-        return Err(not_regular_outcome(backend));
-    }
-    if metadata.len() > OUTCOME_CAP as u64 {
-        return Err(oversized_outcome(backend));
-    }
-    let owned = outcome_path.to_owned();
-    let handle = thread::spawn(move || read_outcome_file(&owned));
-    match bounded::join_thread(handle, started, deadline) {
-        Err(message) => Err(HarnessError::Read {
-            path: outcome_path.to_owned(),
-            source: std::io::Error::other(message),
-        }),
-        Ok(None) => Err(HarnessError::Deadline {
-            backend: String::from(backend.as_str()),
-            seconds: deadline.as_secs().max(1),
-        }),
-        Ok(Some(Ok(Some(bytes)))) => Ok(Some(bytes)),
-        Ok(Some(Ok(None))) => Ok(None),
-        Ok(Some(Err(OutcomeFailure::Io(error)))) => Err(HarnessError::read(outcome_path, error)),
-        Ok(Some(Err(OutcomeFailure::CapExceeded))) => Err(oversized_outcome(backend)),
-        Ok(Some(Err(OutcomeFailure::NotRegular))) => Err(not_regular_outcome(backend)),
-    }
-}
-
-/// Why a regular outcome file could not be read.
-enum OutcomeFailure {
-    /// An I/O error from opening or reading the file.
-    Io(std::io::Error),
-    /// The file grew beyond [`OUTCOME_CAP`].
-    CapExceeded,
-    /// The opened path was not a regular file.
-    NotRegular,
-}
-
-/// Open and read a regular outcome file, enforcing [`OUTCOME_CAP`] while
-/// reading.
-fn read_outcome_file(path: &Utf8Path) -> Result<Option<Vec<u8>>, OutcomeFailure> {
-    let file = match std::fs::File::open(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(OutcomeFailure::Io(error)),
-    };
-    let metadata = file.metadata().map_err(OutcomeFailure::Io)?;
-    if !metadata.file_type().is_file() {
-        return Err(OutcomeFailure::NotRegular);
-    }
-    if metadata.len() > OUTCOME_CAP as u64 {
-        return Err(OutcomeFailure::CapExceeded);
-    }
-    let mut bytes = Vec::new();
-    let read = file
-        .take(OUTCOME_CAP as u64 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(OutcomeFailure::Io)?;
-    if read > OUTCOME_CAP {
-        return Err(OutcomeFailure::CapExceeded);
-    }
-    Ok(Some(bytes))
-}
-
-/// Return the malformed-outcome error for a non-regular outcome path.
-fn not_regular_outcome(backend: BackendName<'_>) -> HarnessError {
-    HarnessError::MalformedOutcome {
-        backend: String::from(backend.as_str()),
-        message: String::from("the outcome path is not a regular file"),
-    }
-}
-
-/// Return the cap error for an outcome file over [`OUTCOME_CAP`].
-fn oversized_outcome(backend: BackendName<'_>) -> HarnessError {
-    HarnessError::CapExceeded {
-        backend: String::from(backend.as_str()),
-        stream: "outcome file",
-        cap: OUTCOME_CAP,
-    }
 }
 
 /// Read at most `cap` bytes from `reader`, refusing more.

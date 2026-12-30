@@ -192,15 +192,17 @@ or a typed error plus its `StableDiagnostic`.
 
 The harness bounds what it will read and how long it will wait: a 1 MiB outcome
 file, 64 KiB on each stream, and a 60-second deadline. The child runs in its
-own process group; expiry kills the group, then kills and reaps the child, so a
-stalled compiler or a descendant that inherited a pipe cannot hold the run
-open. One start-referenced deadline covers spawning, waiting for the child,
-collecting its streams, and reading the outcome file. The outcome path must be
-a regular file and is read through a bounded helper thread under that same
-deadline, so a FIFO or a growing file cannot block the harness. Reader threads
-report while the parent polls, so a stream-cap breach is returned immediately
-even if the child then hangs; every breach is a typed failure, never a silent
-truncation.
+own process group; expiry signals the group through `/bin/kill` with `kill` as
+a fallback, checks each exit status, and reports a cleanup diagnostic when no
+signal program could signal the group, then kills and reaps the child. One
+start-referenced deadline covers spawning, waiting for the child, collecting
+its streams, and reading the outcome file. The outcome is opened with
+`O_NOFOLLOW | O_NONBLOCK` and the opened descriptor is validated as a regular
+file within the cap on a helper thread joined against that same deadline, so a
+symlink, FIFO, path swap, or growing file cannot redirect or block the read.
+Reader threads report while the parent polls, so a stream-cap breach is
+returned immediately even if the child then hangs; every breach is a typed
+failure, never a silent truncation.
 
 ## The compiler profiles
 

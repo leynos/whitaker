@@ -1422,6 +1422,7 @@ dependencies = [
  "camino",
  "cap-std",
  "googletest",
+ "libc",
  "pretty_assertions",
  "rstest",
  "serde",

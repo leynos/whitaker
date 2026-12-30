@@ -321,13 +321,13 @@ the category its `Tolerances` definition names (the two new files
 
 | Category      | Budget | Measured at `b2001d117` | Measured at `b2322714e` | Measured in this round | Status            |
 | ------------- | ------ | ----------------------: | ----------------------: | ---------------------: | ----------------- |
-| Files         | 120    | 141                     | 143                     | 147                    | **over by 27**    |
-| Code          | 6,000  | 18,229                  | 18,809                  | 19,458                 | **over by ~224%** |
+| Files         | 120    | 141                     | 143                     | 148                    | **over by 28**    |
+| Code          | 6,000  | 18,229                  | 18,809                  | 19,752                 | **over by ~229%** |
 | Fixture data  | 1,200  | 1,106                   | 1,106                   | 1,106                  | within budget     |
-| Configuration | 450    | 323                     | 319                     | 319                    | within budget     |
-| Documentation | 600    | 710                     | 836                     | 914                    | over by 314       |
+| Configuration | 450    | 323                     | 319                     | 323                    | within budget     |
+| Documentation | 600    | 710                     | 836                     | 974                    | over by 374       |
 
-Code by area: `spike_harness/src` 8,187, `spike_contract/src` 3,327,
+Code by area: `spike_harness/src` 8,481, `spike_contract/src` 3,327,
 `spike_cli/tests` 2,260, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
 Verus 964, `spike_cli/src` 939, `spike_contract/tests` 683,
 `spike_test_backends/src` 386, root wiring 140, `spike_harness/tests` 93.
@@ -339,8 +339,8 @@ the notes added here and the spike README updates, and was already over budget
 at the previous head. The third assessment
 (`14-1-1-execplan-b2322714e-20261230T2015Z`) confirmed the 836-line
 documentation figure and flagged the earlier 716-line entry as stale; the table
-above now records the measured `b2322714e` value and the final working-tree
-value, which includes this third-round record.
+above records the measured `b2322714e` value and the final working-tree value
+including the third- and fourth-round records.
 
 ### Third assessment repair round
 
@@ -412,6 +412,57 @@ reported no findings after the helper split. The hosted CodeScene check of
 (0 failed, 0 skipped; the count is two lower because the three determinism
 evidence tests were folded into one table-driven test), and a local
 `cs check process/bounded.rs` reports health 10.00.
+
+## Fourth assessment repair round
+
+The assessment of `91c0c7213` (`14-1-1-execplan-91c0c7213-20261230T2139Z`,
+reply comment `8235510440`) returned "Do not treat the ExecPlan as complete
+yet" with three findings: check the result of process-group signalling and fall
+back on failure, close the outcome-path check-then-open race, and address the
+hosted CodeScene failure on `wait_with_streams`. The proof assessment
+(`14-1-1-proof-91c0c7213-20261230T2139Z`, reply comment `8235546743`) again
+answered "yes, for the stated sequence model" with no proof defect. Commit
+`74b4dd237` split the poll loop into `poll_child`, clearing the Bumpy Road
+Ahead finding. Commit `b4cef21ce` addresses the remaining two findings:
+
+1. **Checked process-group signalling.** `process/terminate.rs::signal_group`
+   tries `/bin/kill` and then `kill`, checking each exit status so a program
+   that starts but fails does not suppress the fallback. When neither succeeds
+   the failure is returned as a cleanup diagnostic, which the bounded runner
+   attaches to the original failure as `CommandFailure::Cleanup` and
+   `HarnessError::Cleanup` (`spike.harness.process.cleanup`); the direct child
+   is still killed and reaped.
+   `a_failing_signal_program_falls_back_to_the_next` uses fake signal scripts
+   to prove the fallback runs and clears the warning, and
+   `an_unsuccessful_signal_is_reported` asserts the diagnostic names the group
+   and both failures.
+2. **No-follow, non-blocking outcome open.** `process/outcome.rs` opens the
+   outcome once with `O_NOFOLLOW | O_NONBLOCK` on Unix (via a target-gated
+   `libc` dependency), treats `ELOOP` as a non-regular refusal, validates the
+   opened descriptor's metadata as a regular file within `OUTCOME_CAP`, and
+   reads at most `OUTCOME_CAP + 1` bytes on a helper thread joined against the
+   shared deadline. A symlink, FIFO, or path swapped after the backend exits
+   can no longer redirect or block the read.
+   `opening_a_symlink_outcome_is_refused_without_following_it`,
+   `opening_a_fifo_outcome_does_not_block`, and
+   `a_path_swapped_to_a_symlink_is_never_followed` cover the static and racing
+   cases.
+3. **Hosted CodeScene failure.** As recorded above, `74b4dd237` split the
+   `wait_with_streams` loop; local `cs check` reports 10.00 for `bounded.rs`,
+   and the hosted CodeScene check on `524bba808` passed
+   (<https://codescene.io/projects/71836/delta/results/9131843>).
+
+| Gate                           | Result                          | Observed time |
+| :----------------------------- | :------------------------------ | ------------: |
+| `make spike-rewrite-check`     | pass                            | ~6 s          |
+| `make spike-rewrite-test`      | 325 passed, 0 failed, 0 skipped | 139.8 s       |
+| `make spike-rewrite-fixtures`  | pass; four fixtures consistent  | 7.3 s         |
+| `make verus-rewrite-edit-plan` | 18 verified, 0 errors           | ~3 s          |
+
+A local `cs delta bfda74f9f --output-format json` reports no findings on this
+round; `make check-fmt`, `make markdownlint`, and `make spelling` pass. The
+owner decision on the tolerance overrun and the quiet-host `make test`
+measurement remain open.
 
 ## Quiet-host `make test` overhead
 
