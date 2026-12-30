@@ -23,7 +23,7 @@
 use std::{
     io::Read,
     path::Path,
-    process::{Child, Command, ExitStatus, Stdio},
+    process::Command,
     thread,
     time::{Duration, Instant},
 };
@@ -31,6 +31,11 @@ use std::{
 use camino::Utf8Path;
 
 use crate::spike_error::HarnessError;
+
+mod bounded;
+mod terminate;
+
+pub(crate) use bounded::run_command;
 
 /// The largest outcome file the harness will read.
 pub const OUTCOME_CAP: usize = 1024 * 1024;
@@ -42,7 +47,7 @@ pub const STREAM_CAP: usize = 64 * 1024;
 pub const DEADLINE: Duration = Duration::from_mins(1);
 
 /// How often the runner checks whether the child has exited.
-const POLL_INTERVAL: Duration = Duration::from_millis(5);
+pub(super) const POLL_INTERVAL: Duration = Duration::from_millis(5);
 
 /// A backend's registry name, as it appears in every process diagnostic.
 ///
@@ -151,36 +156,7 @@ pub(crate) struct CommandOutcome {
     /// The capped standard error.
     pub(crate) stderr: Vec<u8>,
     /// The child's exit status.
-    pub(crate) exit_status: ExitStatus,
-}
-
-/// Run a prepared command, bounding its runtime, streams, and reaping.
-///
-/// The deadline is measured from before the child is spawned and also covers
-/// draining its streams after the direct child exits.
-pub(crate) fn run_command(
-    mut command: Command,
-    deadline: Duration,
-    stream_cap: usize,
-) -> Result<CommandOutcome, CommandFailure> {
-    let started = Instant::now();
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = command.spawn().map_err(|error| CommandFailure::Spawn {
-        message: error.to_string(),
-    })?;
-    let stdout_reader = spawn_reader("stdout", child.stdout.take(), stream_cap);
-    let stderr_reader = spawn_reader("stderr", child.stderr.take(), stream_cap);
-    let exit_status = wait_for_exit(&mut child, started, deadline)?;
-    let stderr = join_before_deadline(stderr_reader, started, deadline)?;
-    let stdout = join_before_deadline(stdout_reader, started, deadline)?;
-    Ok(CommandOutcome {
-        stdout,
-        stderr,
-        exit_status,
-    })
+    pub(crate) exit_status: std::process::ExitStatus,
 }
 
 /// Run a backend process once and return what it produced.
@@ -238,9 +214,10 @@ fn run_backend_call(
             .map_err(|error| HarnessError::write(call.outcome_path, error))?;
     }
     let command = build_command(call.executable, call.arguments, call.outcome_path);
-    let outcome = run_command(command, deadline, STREAM_CAP)
+    let started = Instant::now();
+    let outcome = bounded::run_command_from(command, started, deadline, STREAM_CAP)
         .map_err(|failure| failure.into_harness(call.backend))?;
-    let outcome_bytes = read_outcome(call.backend, call.outcome_path)?;
+    let outcome_bytes = read_outcome(call.backend, call.outcome_path, started, deadline)?;
     Ok(ProcessOutcome {
         outcome_bytes,
         exit_status: outcome.exit_status.to_string(),
@@ -264,96 +241,105 @@ fn build_command(executable: &Utf8Path, arguments: &[String], outcome_path: &Utf
     command
 }
 
-/// A stream reader handle: a thread returning its capped bytes or a failure.
-type ReaderHandle = thread::JoinHandle<Result<Vec<u8>, CommandFailure>>;
-
-/// Spawn a reader thread for `reader`, when the pipe exists.
-fn spawn_reader<R: Read + Send + 'static>(
-    stream: &'static str,
-    reader: Option<R>,
-    cap: usize,
-) -> Option<ReaderHandle> {
-    reader.map(|pipe| thread::spawn(move || read_capped(stream, pipe, cap)))
-}
-
-/// Wait for a stream reader without letting it outlive the shared deadline.
+/// Read the outcome file, refusing a non-regular, oversized, or slow-to-read
+/// outcome.
 ///
-/// Stream readers are detached on expiry; the pipe is owned by the reader
-/// until it sees end-of-file or the process exits, and the harness refuses to
-/// wait past its deadline on an inherited pipe.
-fn join_before_deadline(
-    reader: Option<ReaderHandle>,
-    started: Instant,
-    deadline: Duration,
-) -> Result<Vec<u8>, CommandFailure> {
-    let Some(handle) = reader else {
-        return Ok(Vec::new());
-    };
-    while !handle.is_finished() {
-        if started.elapsed() >= deadline {
-            return Err(CommandFailure::Deadline {
-                seconds: deadline.as_secs().max(1),
-            });
-        }
-        thread::sleep(POLL_INTERVAL);
-    }
-    handle.join().map_err(|_| CommandFailure::Reader {
-        message: String::from("the stream reader panicked"),
-    })?
-}
-
-/// Poll until the child exits or the deadline expires, then reap it.
-fn wait_for_exit(
-    child: &mut Child,
-    started: Instant,
-    deadline: Duration,
-) -> Result<ExitStatus, CommandFailure> {
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Ok(status),
-            Ok(None) if started.elapsed() >= deadline => {
-                // Killing and reaping is the only way to be sure the child is
-                // gone: a dropped `Child` leaves it running.
-                drop(child.kill());
-                drop(child.wait());
-                return Err(CommandFailure::Deadline {
-                    seconds: deadline.as_secs().max(1),
-                });
-            }
-            Ok(None) => thread::sleep(POLL_INTERVAL),
-            Err(error) => {
-                return Err(CommandFailure::Spawn {
-                    message: error.to_string(),
-                });
-            }
-        }
-    }
-}
-
-/// Read the outcome file, refusing one larger than [`OUTCOME_CAP`].
+/// A backend can leave a FIFO or symlink at the outcome path, or grow a file
+/// after it is checked. The metadata check rejects non-regular paths before
+/// opening anything, and the bounded reader rechecks the opened file and reads
+/// at most one byte past [`OUTCOME_CAP`] on a thread joined against the shared
+/// deadline.
 fn read_outcome(
     backend: BackendName<'_>,
     outcome_path: &Utf8Path,
+    started: Instant,
+    deadline: Duration,
 ) -> Result<Option<Vec<u8>>, HarnessError> {
-    if !outcome_path.exists() {
-        return Ok(None);
+    let metadata = match std::fs::symlink_metadata(outcome_path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(HarnessError::read(outcome_path, error)),
+    };
+    if !metadata.file_type().is_file() {
+        return Err(not_regular_outcome(backend));
     }
-    let metadata =
-        std::fs::metadata(outcome_path).map_err(|error| HarnessError::read(outcome_path, error))?;
     if metadata.len() > OUTCOME_CAP as u64 {
-        return Err(HarnessError::CapExceeded {
-            backend: String::from(backend.as_str()),
-            stream: "outcome file",
-            cap: OUTCOME_CAP,
-        });
+        return Err(oversized_outcome(backend));
     }
-    std::fs::read(outcome_path)
-        .map(Some)
-        .map_err(|error| HarnessError::read(outcome_path, error))
+    let owned = outcome_path.to_owned();
+    let handle = thread::spawn(move || read_outcome_file(&owned));
+    match bounded::join_thread(handle, started, deadline) {
+        Err(message) => Err(HarnessError::Read {
+            path: outcome_path.to_owned(),
+            source: std::io::Error::other(message),
+        }),
+        Ok(None) => Err(HarnessError::Deadline {
+            backend: String::from(backend.as_str()),
+            seconds: deadline.as_secs().max(1),
+        }),
+        Ok(Some(Ok(Some(bytes)))) => Ok(Some(bytes)),
+        Ok(Some(Ok(None))) => Ok(None),
+        Ok(Some(Err(OutcomeFailure::Io(error)))) => Err(HarnessError::read(outcome_path, error)),
+        Ok(Some(Err(OutcomeFailure::CapExceeded))) => Err(oversized_outcome(backend)),
+        Ok(Some(Err(OutcomeFailure::NotRegular))) => Err(not_regular_outcome(backend)),
+    }
+}
+
+/// Why a regular outcome file could not be read.
+enum OutcomeFailure {
+    /// An I/O error from opening or reading the file.
+    Io(std::io::Error),
+    /// The file grew beyond [`OUTCOME_CAP`].
+    CapExceeded,
+    /// The opened path was not a regular file.
+    NotRegular,
+}
+
+/// Open and read a regular outcome file, enforcing [`OUTCOME_CAP`] while
+/// reading.
+fn read_outcome_file(path: &Utf8Path) -> Result<Option<Vec<u8>>, OutcomeFailure> {
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(OutcomeFailure::Io(error)),
+    };
+    let metadata = file.metadata().map_err(OutcomeFailure::Io)?;
+    if !metadata.file_type().is_file() {
+        return Err(OutcomeFailure::NotRegular);
+    }
+    if metadata.len() > OUTCOME_CAP as u64 {
+        return Err(OutcomeFailure::CapExceeded);
+    }
+    let mut bytes = Vec::new();
+    let read = file
+        .take(OUTCOME_CAP as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(OutcomeFailure::Io)?;
+    if read > OUTCOME_CAP {
+        return Err(OutcomeFailure::CapExceeded);
+    }
+    Ok(Some(bytes))
+}
+
+/// Return the malformed-outcome error for a non-regular outcome path.
+fn not_regular_outcome(backend: BackendName<'_>) -> HarnessError {
+    HarnessError::MalformedOutcome {
+        backend: String::from(backend.as_str()),
+        message: String::from("the outcome path is not a regular file"),
+    }
+}
+
+/// Return the cap error for an outcome file over [`OUTCOME_CAP`].
+fn oversized_outcome(backend: BackendName<'_>) -> HarnessError {
+    HarnessError::CapExceeded {
+        backend: String::from(backend.as_str()),
+        stream: "outcome file",
+        cap: OUTCOME_CAP,
+    }
 }
 
 /// Read at most `cap` bytes from `reader`, refusing more.
-fn read_capped<R: Read>(
+pub(super) fn read_capped<R: Read>(
     stream: &'static str,
     reader: R,
     cap: usize,
@@ -374,5 +360,4 @@ fn read_capped<R: Read>(
 }
 
 #[cfg(test)]
-#[path = "process_tests.rs"]
 mod tests;

@@ -67,9 +67,18 @@ pub enum Determinism {
 
 impl Determinism {
     /// Return whether the gate passed.
+    ///
+    /// Evidential determinism requires exactly [`EVIDENTIAL_RUNS`] fresh
+    /// processes: fewer runs do not establish agreement, and more runs are a
+    /// different measurement rather than a stronger version of this one.
     #[must_use]
     pub const fn is_evidential(&self, runs: usize) -> bool {
-        matches!(self, Self::Agreed { .. }) && runs >= EVIDENTIAL_RUNS
+        match self {
+            Self::Agreed {
+                runs: agreed_runs, ..
+            } => *agreed_runs == runs && runs == EVIDENTIAL_RUNS,
+            _ => false,
+        }
     }
 
     /// Return whether the outcome is a backend divergence rather than an
@@ -363,21 +372,29 @@ mod tests {
         );
     }
 
-    #[test]
-    fn fewer_than_100_runs_is_not_evidential() {
-        let agreed = Determinism::Agreed {
-            runs: 3,
+    /// Return an agreement claiming `runs` runs.
+    fn agreed(runs: usize) -> Determinism {
+        Determinism::Agreed {
+            runs,
             reference_bytes: vec![1, 2, 3],
             exit_status: String::from("exit status: 0"),
-        };
-        assert!(
-            !agreed.is_evidential(3),
-            "a short run cannot make a backend eligible"
-        );
-        assert!(
-            agreed.is_evidential(EVIDENTIAL_RUNS),
-            "a full run is evidential"
-        );
+        }
+    }
+
+    #[test]
+    fn only_exactly_100_runs_is_evidential() {
+        for (claimed, actual, expected) in [
+            (3, 3, false),
+            (3, EVIDENTIAL_RUNS, false),
+            (EVIDENTIAL_RUNS, EVIDENTIAL_RUNS, true),
+            (EVIDENTIAL_RUNS + 1, EVIDENTIAL_RUNS + 1, false),
+        ] {
+            assert_eq!(
+                agreed(claimed).is_evidential(actual),
+                expected,
+                "{claimed} agreed runs evaluated as {actual} must be evidential={expected}"
+            );
+        }
     }
 
     #[test]

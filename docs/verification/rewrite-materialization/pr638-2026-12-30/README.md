@@ -319,25 +319,94 @@ ExecPlan file and the generated spike `Cargo.lock`, with each file assigned to
 the category its `Tolerances` definition names (the two new files
 `profile/invocation.rs` and `process_tests.rs` are included):
 
-| Category      | Budget | Measured at `b2001d117` | Measured in this round | Status            |
-| ------------- | ------ | ----------------------: | ---------------------: | ----------------- |
-| Files         | 120    | 141                     | 143                    | **over by 23**    |
-| Code          | 6,000  | 18,229                  | 18,802                 | **over by ~213%** |
-| Fixture data  | 1,200  | 1,106                   | 1,106                  | within budget     |
-| Configuration | 450    | 323                     | 319                    | within budget     |
-| Documentation | 600    | 710                     | 716                    | over by 116       |
+| Category      | Budget | Measured at `b2001d117` | Measured at `b2322714e` | Measured in this round | Status            |
+| ------------- | ------ | ----------------------: | ----------------------: | ---------------------: | ----------------- |
+| Files         | 120    | 141                     | 143                     | 147                    | **over by 27**    |
+| Code          | 6,000  | 18,229                  | 18,809                  | 19,458                 | **over by ~224%** |
+| Fixture data  | 1,200  | 1,106                   | 1,106                   | 1,106                  | within budget     |
+| Configuration | 450    | 323                     | 319                     | 319                    | within budget     |
+| Documentation | 600    | 710                     | 836                     | 914                    | over by 314       |
 
-Code by area: `spike_harness/src` 7,539, `spike_contract/src` 3,327,
+Code by area: `spike_harness/src` 8,187, `spike_contract/src` 3,327,
 `spike_cli/tests` 2,260, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
-Verus 964, `spike_cli/src` 938, `spike_contract/tests` 683,
+Verus 964, `spike_cli/src` 939, `spike_contract/tests` 683,
 `spike_test_backends/src` 386, root wiring 140, `spike_harness/tests` 93.
 Fixture data: four fixtures 682, test data 74, insta snapshots 350. The
 tolerance overruns are reported, not absorbed; as the plan requires, they
 remain an **owner decision** and are not self-approved by the implementation
-agent. Documentation grew by 126 lines in this round from the notes added here
-and the README updates, and was already over budget at the previous head.
+agent. Documentation grew by 126 lines between `b2001d117` and `b2322714e` from
+the notes added here and the spike README updates, and was already over budget
+at the previous head. The third assessment
+(`14-1-1-execplan-b2322714e-20261230T2015Z`) confirmed the 836-line
+documentation figure and flagged the earlier 716-line entry as stale; the table
+above now records the measured `b2322714e` value and the final working-tree
+value, which includes this third-round record.
 
-### Quiet-host `make test` overhead
+### Third assessment repair round
+
+The refreshed ExecPlan assessment of `b2322714e`
+(`14-1-1-execplan-b2322714e-20261230T2015Z`, reply comment `8233607531`)
+confirmed that the earlier seven findings were addressed and raised five
+further implementation findings (bounded outcome reading, process-group
+termination, immediate stream-cap reporting, retained inconclusive causes, and
+exact 100-run evidence), plus the documentation-count discrepancy and the open
+quiet-host measurement. The refreshed proof assessment
+(`14-1-1-proof-b2322714e-20261230T2015Z`, reply comment `8233688072`) repeated
+"yes, for the stated sequence model" and named no proof defect. The repairs
+made in this round are:
+
+1. **Bounded outcome-file reading.** `process/mod.rs::read_outcome` rejects a
+   non-regular outcome path through `symlink_metadata`, checks the metadata
+   length against `OUTCOME_CAP`, and reads through a helper thread with
+   `take(OUTCOME_CAP + 1)`, joined under the same start-referenced deadline as
+   the child. `a_non_regular_outcome_is_refused_without_blocking` creates a
+   FIFO with `mkfifo` and asserts a malformed-outcome refusal without blocking;
+   `an_oversized_outcome_file_is_refused` writes a 1.1 MiB outcome and asserts
+   the cap diagnostic.
+2. **Terminate timed-out compiler descendants.** The bounded runner starts the
+   child in its own process group (`CommandExt::process_group(0)`) and kills
+   the group through `/bin/kill -s KILL -- -<pid>` (falling back to `kill`) on
+   deadline, cap, or reader failure before killing and reaping the child.
+   `a_timed_out_command_terminates_its_descendants` runs
+   `/bin/sh -c "sleep 30 & echo $! > \"$1\"; wait"` with a 400 ms deadline and
+   asserts the recorded descendant pid disappears from `/proc`.
+3. **Report stream-cap breaches when they occur.** Reader threads send their
+   results over `mpsc` while the parent polls `try_wait`; the runner drains
+   delivered results before each poll, so a flood-then-hang is refused as a cap
+   breach instead of waiting for the deadline.
+   `a_stream_cap_breach_is_reported_before_a_hanging_child_times_out` writes
+   well over a 64-byte cap and sleeps for five seconds, then asserts the cap
+   refusal arrives before two seconds.
+4. **Preserve inconclusive causes.** `gate_determinism` renders an
+   inconclusive run as `run {run}: {key}: {error}`, and the formatting gate
+   moved to `pipeline/formatting.rs`, keeping the bounded runner's cause in the
+   inconclusive detail. `an_inconclusive_determinism_run_keeps_its_cause` and
+   the formatting tests under `pipeline/formatting.rs` assert the cause is
+   present and that an absent cause reads cleanly.
+5. **Reconcile determinism count with the plan.**
+   `Determinism::is_evidential` now requires
+   `agreed_runs == runs == EVIDENTIAL_RUNS` and `SpikeReport::is_eligible`
+   requires `determinism_runs == EVIDENTIAL_RUNS`. The not-evidential note and
+   `compare` error now say `exactly 100 required`; the report snapshot and
+   `compare_e2e` assertion were refreshed.
+   `only_exactly_100_runs_is_evidential`,
+   `only_exactly_100_runs_can_make_a_report_eligible`, and
+   `a_100_run_agreement_has_no_evidential_note_and_101_does` cover 3, 99, 100,
+   and 101.
+
+| Gate                           | Result                          | Observed time |
+| :----------------------------- | :------------------------------ | ------------: |
+| `make spike-rewrite-check`     | pass                            | 8.6 s         |
+| `make spike-rewrite-test`      | 322 passed, 0 failed, 0 skipped | 87.0 s        |
+| `make spike-rewrite-fixtures`  | pass; four fixtures consistent  | 7.3 s         |
+| `make verus-rewrite-edit-plan` | 18 verified, 0 errors           | ~3 s          |
+
+The third-round working tree also passed `make check-fmt`, `make markdownlint`,
+`make nixie`, and `make spelling` (the latter on 175 Markdown files including
+the updated spike README); a local `cs delta bfda74f9f --output-format json`
+reported no findings after the helper split.
+
+## Quiet-host `make test` overhead
 
 The plan's performance criterion asks for the amount the spike adds to
 `make test` on a quiet host. The host has not been quiet: the compile-admission

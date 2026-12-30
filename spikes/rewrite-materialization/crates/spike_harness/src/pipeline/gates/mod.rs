@@ -23,12 +23,10 @@ use spike_plan::{
 };
 
 use crate::{
-    determinism::Determinism,
+    determinism::{Determinism, EVIDENTIAL_RUNS},
     diff::unified_diff,
     fixture::{loader::LoadedFixtureTree, manifest::Expectation},
-    profile::CommandExecutor,
     report::GateOutcome,
-    spike_error::HarnessError,
 };
 
 /// Return the canonical ranges a manifest declares.
@@ -60,18 +58,10 @@ pub(super) fn read_outcome(bytes: &[u8]) -> Result<MaterializeOutcome, String> {
         .map_err(|fault| format!("unreadable outcome: {fault}"))
 }
 
-/// Step 5: determinism.
-pub(super) fn gate_determinism(determinism: &Determinism, runs: usize) -> GateOutcome {
+/// Format one determinism outcome as a gate result.
+fn determinism_outcome(determinism: &Determinism, runs: usize) -> GateOutcome {
     match determinism {
-        Determinism::Agreed { runs: agreed, .. } => {
-            GateOutcome::passed("determinism", format!("{agreed} runs agreed")).with_note(
-                if determinism.is_evidential(runs) {
-                    String::new()
-                } else {
-                    format!("not_evidential: {runs} runs, 100 required")
-                },
-            )
-        }
+        Determinism::Agreed { runs: agreed, .. } => determinism_agreed(determinism, *agreed, runs),
         Determinism::Diverged {
             first_run,
             diverging_run,
@@ -82,7 +72,7 @@ pub(super) fn gate_determinism(determinism: &Determinism, runs: usize) -> GateOu
         ),
         Determinism::Inconclusive { run, error } => GateOutcome::inconclusive(
             "determinism",
-            format!("run {run}: {}", error.diagnostic_key()),
+            format!("run {run}: {}: {error}", error.diagnostic_key()),
         ),
         Determinism::Failed {
             runs: failed,
@@ -92,6 +82,21 @@ pub(super) fn gate_determinism(determinism: &Determinism, runs: usize) -> GateOu
             format!("exited abnormally: {exit_status} after {failed} run(s)"),
         ),
     }
+}
+
+/// Format an agreed determinism outcome and its evidential caveat.
+fn determinism_agreed(determinism: &Determinism, agreed: usize, runs: usize) -> GateOutcome {
+    let note = if determinism.is_evidential(runs) {
+        String::new()
+    } else {
+        format!("not_evidential: {runs} runs, exactly {EVIDENTIAL_RUNS} required")
+    };
+    GateOutcome::passed("determinism", format!("{agreed} runs agreed")).with_note(note)
+}
+
+/// Step 5: determinism.
+pub(super) fn gate_determinism(determinism: &Determinism, runs: usize) -> GateOutcome {
+    determinism_outcome(determinism, runs)
 }
 
 /// Step 3: assert the rejection a fixture expects.
@@ -163,44 +168,13 @@ fn check_rejection(
         );
     }
     let capture = CaptureName::parse(expected.capture).ok();
-    let path = match expected.path {
-        Some(raw) => match WorkspaceRelativePath::new(raw) {
-            Ok(parsed) => Some(parsed),
-            Err(fault) => {
-                return GateOutcome::failed(
-                    "rejection",
-                    format!("the manifest path `{raw}` is invalid: {fault}"),
-                );
-            }
-        },
-        None => None,
+    let path = match parse_expected_path(expected.path) {
+        Ok(parsed) => parsed,
+        Err(outcome) => return outcome,
     };
-    if diagnostic.key != expected.key {
-        return GateOutcome::failed(
-            "rejection",
-            format!(
-                "rejected with `{}`, expected `{}`",
-                diagnostic.key, expected.key
-            ),
-        );
-    }
-    if diagnostic.capture != capture {
-        return GateOutcome::failed(
-            "rejection",
-            format!(
-                "rejected with capture {:?}, expected {:?}",
-                diagnostic.capture, capture
-            ),
-        );
-    }
-    if diagnostic.path != path {
-        return GateOutcome::failed(
-            "rejection",
-            format!(
-                "rejected with path {:?}, expected {:?}",
-                diagnostic.path, path
-            ),
-        );
+    if let Some(detail) = rejection_mismatch(expected, capture.as_ref(), path.as_ref(), diagnostic)
+    {
+        return GateOutcome::failed("rejection", detail);
     }
     GateOutcome::passed(
         "rejection",
@@ -213,6 +187,48 @@ fn check_rejection(
                 .map_or_else(String::new, |found| format!(" at `{found}`"))
         ),
     )
+}
+
+/// Parse the manifest's expected path, returning a failed gate when invalid.
+fn parse_expected_path(raw: Option<&str>) -> Result<Option<WorkspaceRelativePath>, GateOutcome> {
+    raw.map_or(Ok(None), |value| {
+        WorkspaceRelativePath::new(value)
+            .map(Some)
+            .map_err(|fault| {
+                GateOutcome::failed(
+                    "rejection",
+                    format!("the manifest path `{value}` is invalid: {fault}"),
+                )
+            })
+    })
+}
+
+/// Return a failure detail when `diagnostic` differs from `expected`.
+fn rejection_mismatch(
+    expected: &ExpectedRejection<'_>,
+    capture: Option<&CaptureName>,
+    path: Option<&WorkspaceRelativePath>,
+    diagnostic: &spike_contract::StableDiagnostic,
+) -> Option<String> {
+    if diagnostic.key != expected.key {
+        return Some(format!(
+            "rejected with `{}`, expected `{}`",
+            diagnostic.key, expected.key
+        ));
+    }
+    if diagnostic.capture.as_ref() != capture {
+        return Some(format!(
+            "rejected with capture {:?}, expected {:?}",
+            diagnostic.capture, capture
+        ));
+    }
+    if diagnostic.path.as_ref() != path {
+        return Some(format!(
+            "rejected with path {:?}, expected {:?}",
+            diagnostic.path, path
+        ));
+    }
+    None
 }
 
 /// Steps 4 and expected-ranges for a success fixture.
@@ -346,51 +362,5 @@ fn gate_untouched(
     )
 }
 
-/// Step 9: run the formatter over the rewritten copy.
-///
-/// Formatting-only differences are recorded in the gate detail as diagnostics
-/// and do not fail the fixture; malformed Rust is a hard failure.
-pub(super) fn gate_formatting<E: CommandExecutor>(
-    executor: &mut E,
-    fixture: &str,
-    applied: &SourceMap,
-) -> Result<Vec<GateOutcome>, HarnessError> {
-    let report = executor.check_formatting(&format!("{fixture}-format"), applied)?;
-    let Some(exit_code) = report.exit_code else {
-        return Ok(vec![GateOutcome::inconclusive(
-            "formatting",
-            String::from("the formatter could not be run"),
-        )]);
-    };
-    if exit_code == 0 {
-        return Ok(vec![GateOutcome::passed(
-            "formatting",
-            String::from("no formatting differences"),
-        )]);
-    }
-    if !report.stderr.trim().is_empty() {
-        return Ok(vec![GateOutcome::failed(
-            "formatting",
-            format!("malformed Rust: {}", first_line(&report.stderr)),
-        )]);
-    }
-    if report.stdout.trim().is_empty() {
-        return Ok(vec![GateOutcome::failed(
-            "formatting",
-            format!("the formatter exited {exit_code} without diagnostics"),
-        )]);
-    }
-    Ok(vec![
-        GateOutcome::passed(
-            "formatting",
-            format!(
-                "formatting-only differences recorded as diagnostics: {}",
-                first_line(&report.stdout)
-            ),
-        )
-        .with_note(String::from("formatting does not affect eligibility")),
-    ])
-}
-
-/// Return the first line of `text`, trimmed.
-fn first_line(text: &str) -> String { String::from(text.lines().next().unwrap_or_default().trim()) }
+#[cfg(test)]
+mod tests;

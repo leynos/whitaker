@@ -232,8 +232,8 @@ fn the_corpus_digest_changes_when_manifest_or_after_changes() {
     );
 }
 
-/// Return a report for an empty corpus at `runs` determinism runs.
-fn empty_corpus_report(runs: usize) -> SpikeReport {
+/// Return a report for `fixtures` at `runs` determinism runs.
+fn report_with_fixtures(runs: usize, fixtures: Vec<FixtureReport>) -> SpikeReport {
     let corpus = LoadedCorpus {
         fixtures: Vec::new(),
     };
@@ -245,8 +245,24 @@ fn empty_corpus_report(runs: usize) -> SpikeReport {
             toolchain_commit: "57d06900f",
             probe: &empty_probe(),
         },
-        Vec::new(),
+        fixtures,
     )
+}
+
+/// Return a report for an empty corpus at `runs` determinism runs.
+fn empty_corpus_report(runs: usize) -> SpikeReport { report_with_fixtures(runs, Vec::new()) }
+
+/// Return an otherwise eligible fixture report claiming `runs` runs.
+fn eligible_fixture(runs: usize) -> FixtureReport {
+    FixtureReport {
+        fixture: String::from("own001"),
+        confidence: SemanticConfidence::Mechanical,
+        verified_files: 1,
+        determinism_runs: runs,
+        determinism_evidential: true,
+        gates: vec![gate("determinism", Verdict::Passed)],
+        profiles: Vec::new(),
+    }
 }
 
 #[test]
@@ -256,6 +272,22 @@ fn an_empty_corpus_can_never_be_eligible() {
         assert!(
             !report.is_eligible(),
             "an empty corpus with {runs} runs must not produce eligible evidence"
+        );
+    }
+}
+
+#[test]
+fn only_exactly_100_runs_can_make_a_report_eligible() {
+    let eligible = report_with_fixtures(100, vec![eligible_fixture(100)]);
+    assert!(
+        eligible.is_eligible(),
+        "a passing fixture with exactly 100 runs must be eligible"
+    );
+    for runs in [99, 101] {
+        let report = report_with_fixtures(runs, vec![eligible_fixture(runs)]);
+        assert!(
+            !report.is_eligible(),
+            "a report with {runs} runs must not be eligible"
         );
     }
 }

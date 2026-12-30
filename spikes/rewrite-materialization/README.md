@@ -191,10 +191,16 @@ standard output, so a stray print cannot corrupt it. The result is a
 or a typed error plus its `StableDiagnostic`.
 
 The harness bounds what it will read and how long it will wait: a 1 MiB outcome
-file, 64 KiB on each stream, a 60-second deadline, and a kill-and-reap on
-expiry. One deadline covers both waiting for the child and collecting its
-streams, so a descendant that inherits a pipe cannot hold the run open. Every
-breach is a typed failure, never a silent truncation.
+file, 64 KiB on each stream, and a 60-second deadline. The child runs in its
+own process group; expiry kills the group, then kills and reaps the child, so a
+stalled compiler or a descendant that inherited a pipe cannot hold the run
+open. One start-referenced deadline covers spawning, waiting for the child,
+collecting its streams, and reading the outcome file. The outcome path must be
+a regular file and is read through a bounded helper thread under that same
+deadline, so a FIFO or a growing file cannot block the harness. Reader threads
+report while the parent polls, so a stream-cap breach is returned immediately
+even if the child then hangs; every breach is a typed failure, never a silent
+truncation.
 
 ## The compiler profiles
 
@@ -247,15 +253,18 @@ Each `compare` or `fixtures` invocation owns a fresh temporary directory under
 files, so concurrent invocations cannot remove or rewrite each other's inputs;
 a direct invocation with `CARGO_TARGET_DIR` unset defaults to
 `target/rewrite-spike`. `rewrite-spike compare` runs the ADR 0007 pipeline for
-every fixture in the corpus: snapshot integrity, fresh backend processes (100
-by default, with `--runs` for tests), rejection or plan canonicalization and
-exact range-set comparison, application and `after/` comparison with a unified
-diff on mismatch, untouched-byte checking, `cargo fmt --check` diagnostics, and
-baseline/candidate compiler outcomes under each requested profile. A short run
-is recorded as `not_evidential` and `compare` exits 1 even when every gate
-passes; an unknown backend is a usage error (exit 2). `--fixture-root` selects
-a corpus other than the primary `fixtures/` directory, which the end-to-end
-tests use for the one-fixture rejection corpus.
+every fixture in the corpus: snapshot integrity, fresh backend processes
+(exactly 100 by default and for evidential results; `--runs` is for tests),
+rejection or plan canonicalization and exact range-set comparison, application
+and `after/` comparison with a unified diff on mismatch, untouched-byte
+checking, `cargo fmt --check` diagnostics, and baseline/candidate compiler
+outcomes under each requested profile. Any run count other than 100 is recorded
+as `not_evidential` and `compare` exits 1 even when every gate passes; an
+unknown backend is a usage error (exit 2). A determinism or formatting gate
+that could not be evaluated records both the stable key and the bounded
+runner's cause. `--fixture-root` selects a corpus other than the primary
+`fixtures/` directory, which the end-to-end tests use for the one-fixture
+rejection corpus.
 
 The report records the schema version, backend name and double flag,
 determinism run count, toolchain commit, probe result, a digest over every

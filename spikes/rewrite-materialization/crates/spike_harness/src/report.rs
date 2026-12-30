@@ -235,11 +235,13 @@ impl SpikeReport {
     ///
     /// Every fixture must pass every gate and carry evidential determinism
     /// runs. The CLI uses this rather than [`Self::all_gates_passed`] so a
-    /// short `--runs` test count cannot report a passing comparison.
+    /// short or extended `--runs` test count cannot report a passing
+    /// comparison: the plan requires exactly
+    /// [`crate::determinism::EVIDENTIAL_RUNS`] fresh processes per fixture.
     #[must_use]
     pub fn is_eligible(&self) -> bool {
         !self.fixtures.is_empty()
-            && self.determinism_runs >= crate::determinism::EVIDENTIAL_RUNS
+            && self.determinism_runs == crate::determinism::EVIDENTIAL_RUNS
             && self.fixtures.iter().all(FixtureReport::is_eligible)
     }
 }

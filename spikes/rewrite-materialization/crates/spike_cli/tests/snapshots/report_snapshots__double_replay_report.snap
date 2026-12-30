@@ -27,7 +27,7 @@ expression: rendered
           "gate": "determinism",
           "verdict": "passed",
           "detail": "3 runs agreed",
-          "note": "not_evidential: 3 runs, 100 required"
+          "note": "not_evidential: 3 runs, exactly 100 required"
         },
         {
           "gate": "plan",
@@ -102,7 +102,7 @@ expression: rendered
           "gate": "determinism",
           "verdict": "passed",
           "detail": "3 runs agreed",
-          "note": "not_evidential: 3 runs, 100 required"
+          "note": "not_evidential: 3 runs, exactly 100 required"
         },
         {
           "gate": "plan",
@@ -174,7 +174,7 @@ expression: rendered
           "gate": "determinism",
           "verdict": "passed",
           "detail": "3 runs agreed",
-          "note": "not_evidential: 3 runs, 100 required"
+          "note": "not_evidential: 3 runs, exactly 100 required"
         },
         {
           "gate": "plan",
@@ -246,7 +246,7 @@ expression: rendered
           "gate": "determinism",
           "verdict": "passed",
           "detail": "3 runs agreed",
-          "note": "not_evidential: 3 runs, 100 required"
+          "note": "not_evidential: 3 runs, exactly 100 required"
         },
         {
           "gate": "plan",

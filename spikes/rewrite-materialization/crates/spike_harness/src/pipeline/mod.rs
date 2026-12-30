@@ -43,16 +43,12 @@ use crate::{
 };
 
 mod compiler_gate;
+mod formatting;
 mod gates;
 
 use compiler_gate::gate_compiler;
-use gates::{
-    apply_and_check,
-    canonical_and_expected_ranges,
-    gate_determinism,
-    gate_formatting,
-    gate_rejection,
-};
+use formatting::gate_formatting;
+use gates::{apply_and_check, canonical_and_expected_ranges, gate_determinism, gate_rejection};
 
 /// How to run one backend across a whole corpus.
 #[derive(Clone, Copy)]

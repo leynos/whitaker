@@ -103,7 +103,7 @@ fn a_faithful_backend_writes_a_passing_report_but_short_runs_are_not_evidential(
     );
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("not evidential: 3 determinism runs, 100 required"),
+        stderr.contains("not evidential: 3 determinism runs, exactly 100 required"),
         "compare must explain why a passing report is ineligible, got: {stderr}"
     );
     let report = read_report(&report_path);

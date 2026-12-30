@@ -35,7 +35,8 @@ pub fn run<Out: Write, Err: Write>(
         Ok(evaluation) => {
             if evaluation.all_gates_passed {
                 reporter.error(&format!(
-                    "rewrite-spike compare: not evidential: {} determinism runs, {} required",
+                    "rewrite-spike compare: not evidential: {} determinism runs, exactly {} \
+                     required",
                     evaluation.runs,
                     spike_harness::determinism::EVIDENTIAL_RUNS
                 ));
