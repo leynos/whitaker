@@ -20,6 +20,7 @@ fn a_successful_finish_is_enough_under_cargo_check() {
     let report = CompileReport {
         messages: vec![CargoMessage::BuildFinished { success: true }],
         exit_code: Some(0),
+        failure: None,
     };
     assert!(
         matches!(
@@ -35,6 +36,7 @@ fn a_zero_exit_without_a_successful_finish_is_inconclusive() {
     let report = CompileReport {
         messages: vec![CargoMessage::BuildFinished { success: false }],
         exit_code: Some(0),
+        failure: None,
     };
     assert!(
         matches!(
@@ -53,6 +55,7 @@ fn a_report_without_an_exit_code_is_inconclusive() {
             level: String::from("error"),
         }],
         exit_code: None,
+        failure: None,
     };
     let outcome = classify(CANARY_PACKAGE, &report);
     assert!(
@@ -79,6 +82,7 @@ fn a_failing_run_without_a_code_is_inconclusive() {
             CargoMessage::BuildFinished { success: false },
         ],
         exit_code: Some(101),
+        failure: None,
     };
     let outcome = classify(CANARY_PACKAGE, &report);
     assert!(
@@ -88,6 +92,7 @@ fn a_failing_run_without_a_code_is_inconclusive() {
     let no_code = CompileReport {
         messages: vec![CargoMessage::BuildFinished { success: false }],
         exit_code: Some(101),
+        failure: None,
     };
     assert!(
         matches!(
@@ -120,6 +125,7 @@ fn warning_codes_are_sorted_and_deduplicated() {
             CargoMessage::BuildFinished { success: true },
         ],
         exit_code: Some(0),
+        failure: None,
     };
     assert_eq!(
         classify(CONTROL_PACKAGE, &report),

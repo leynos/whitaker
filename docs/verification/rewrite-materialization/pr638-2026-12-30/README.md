@@ -13,9 +13,14 @@ tree on the branch above. The repair round was committed as `d6927f7d5`; a
 follow-up commit `1dd5ef3e3` cleared the hosted CodeScene findings by
 decomposing `main` and `corpus_digest`, splitting `gate_compiler`, merging
 duplicated tests, and wrapping string-heavy test helper arguments, after which
-the spike gates were re-run on that head. The evidence therefore describes the
-committed head that carries this record, with the caveat that the repository
-commit and tree identifiers are only meaningful after the repair commit exists.
+the spike gates were re-run on that head. A later assessment of `b2001d117`
+raised seven implementation findings (control probe under Polonius, compiler
+identity through Cargo, per-invocation isolation, empty corpus refusal,
+deadline-bounded stream collection, bounded nested compiler runs, and unused
+backend dependencies); those repairs and their gate results are recorded in
+"Assessment repair round" below. The evidence therefore describes the committed
+head that carries this record, with the caveat that the repository commit and
+tree identifiers are only meaningful after the repair commit exists.
 
 ## Seeded-fault evidence
 
@@ -235,6 +240,116 @@ fixture data, not only tests:
   the public wrapper so that the private parameter narrowing, the two
   `item.name` call sites, and the `name` call site all type-check. Manifest
   digests and the `clone_arg.0` range were updated.
+
+## Assessment repair round
+
+The ExecPlan assessment of `b2001d117`
+(`14-1-1-execplan-b2001d117-20261230T1634Z`, reply comment `8230292701`) found
+seven implementation defects and asked for a budget remeasure and a quiet-host
+`make test` overhead measurement. The proof assessment
+(`14-1-1-proof-b2001d117-20261230T1634Z`, reply comment `8230365912`) returned
+"yes, for the stated sequence model" and named no proof-specific defect. The
+repairs made in this round are:
+
+1. **Control under Polonius.** `probe` now compiles the control package under
+   `-Zpolonius=next` as well as under the selected NLL flags and requires both
+   to be accepted; a control rejection makes the probe `Unavailable` with a
+   cause naming the control.
+   `a_polonius_control_rejection_makes_the_probe_unavailable` in
+   `profile/tests.rs` accepts the canary under Polonius while rejecting the
+   control, proving the canary's acceptance alone is not enough.
+2. **Compiler identity through Cargo.** `CargoExecutor::compiler_commit` no
+   longer reads an inherited `RUSTC` executable. The composition root no longer
+   carries a `rustc` field; the executor writes the probe packages and runs
+   `cargo rustc --offline --quiet --manifest-path <control>/Cargo.toml -- -vV`
+   in the same scrubbed environment and fresh target directory as fixture
+   builds, then parses `commit-hash:`.
+   `the_toolchain_commit_comes_from_cargo_compiler_selection` in
+   `profile/executor_tests.rs` uses a fake `cargo` script and asserts the Cargo
+   arguments and parsed commit.
+3. **Per-invocation isolation.** A new `profile::Invocation` owns a
+   `tempfile::TempDir` under `<target>/runs/invocation-*`; packages, compile
+   targets, and backend outcome files are all written under it, and the CLI's
+   `compare` and `fixtures` commands each create one. The default target
+   directory for a direct invocation with `CARGO_TARGET_DIR` unset is now
+   `target/rewrite-spike` (previously `target/`). Unit tests cover disjoint
+   invocation directories and the default; `compare_e2e` exercises the CLI path.
+4. **Empty corpus refusal.** `load_corpus` returns
+   `HarnessError::Inconsistent` when no fixture directory holds a
+   `manifest.toml`; `SpikeReport::is_eligible` also requires a non-empty
+   fixture list. `an_empty_corpus_is_refused` (loader),
+   `an_empty_corpus_can_never_be_eligible` (report), and
+   `an_empty_corpus_is_refused_before_a_backend_runs` (`compare_e2e`) cover the
+   loader, eligibility, and CLI exit code 2.
+5. **Deadline-bounded stream collection.** The bounded runner now shares one
+   start-referenced deadline between waiting for the direct child and joining
+   both stream-reader threads; readers are detached at expiry rather than
+   joined indefinitely.
+   `a_descendant_holding_the_pipe_cannot_outlive_the_deadline` spawns
+   `/bin/sh -c "(sleep 3) & exit 0"` with a 150 ms deadline and asserts the run
+   returns in under two seconds with a deadline diagnostic.
+6. **Bounded nested compiler runs.** `cargo check`, `cargo fmt --check`, and
+   the compiler-identity call all go through the shared bounded runner with
+   `COMPILE_DEADLINE` (one hour). Spawn, deadline, cap, and reader failures
+   become `CompileReport::failure` and `classify` reports `Inconclusive` with
+   the cause, so a stalled compile is an inconclusive result rather than a hung
+   gate. `a_stalled_compile_becomes_an_inconclusive_deadline_outcome` uses a
+   fake `cargo` that sleeps past a 50 ms deadline.
+7. **Backend dependency list.** `spike_test_backends/Cargo.toml` now depends
+   only on `spike_contract`, removing the unused direct `serde` and `rstest`
+   entries; `Cargo.lock` was regenerated offline.
+
+Gate results for this round, run sequentially on this working tree while the
+shared compile-admission pool was full (`capacity 4, held 4, healthy`):
+
+| Gate                           | Result                          | Observed time |
+| :----------------------------- | :------------------------------ | ------------: |
+| `make spike-rewrite-check`     | pass                            | 2.5 s         |
+| `make spike-rewrite-test`      | 310 passed, 0 failed, 0 skipped | 269.6 s       |
+| `make spike-rewrite-fixtures`  | pass; four fixtures consistent  | 340 s         |
+| `make verus-rewrite-edit-plan` | 18 verified, 0 errors           | 2.7 s         |
+
+The fixture output is unchanged from the table above, including the Polonius
+control acceptance and `bor001`'s `nll=rejected{E0499} polonius-next=accepted`.
+
+### Budget remeasure at this round
+
+Measured against `git merge-base origin/main HEAD` (`bfda74f9f`), excluding the
+ExecPlan file and the generated spike `Cargo.lock`, with each file assigned to
+the category its `Tolerances` definition names (the two new files
+`profile/invocation.rs` and `process_tests.rs` are included):
+
+| Category      | Budget | Measured at `b2001d117` | Measured in this round | Status            |
+| ------------- | ------ | ----------------------: | ---------------------: | ----------------- |
+| Files         | 120    | 141                     | 143                    | **over by 23**    |
+| Code          | 6,000  | 18,229                  | 18,802                 | **over by ~213%** |
+| Fixture data  | 1,200  | 1,106                   | 1,106                  | within budget     |
+| Configuration | 450    | 323                     | 319                    | within budget     |
+| Documentation | 600    | 710                     | 716                    | over by 116       |
+
+Code by area: `spike_harness/src` 7,539, `spike_contract/src` 3,327,
+`spike_cli/tests` 2,260, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
+Verus 964, `spike_cli/src` 938, `spike_contract/tests` 683,
+`spike_test_backends/src` 386, root wiring 140, `spike_harness/tests` 93.
+Fixture data: four fixtures 682, test data 74, insta snapshots 350. The
+tolerance overruns are reported, not absorbed; as the plan requires, they
+remain an **owner decision** and are not self-approved by the implementation
+agent. Documentation grew by 126 lines in this round from the notes added here
+and the README updates, and was already over budget at the previous head.
+
+### Quiet-host `make test` overhead
+
+The plan's performance criterion asks for the amount the spike adds to
+`make test` on a quiet host. The host has not been quiet: the compile-admission
+pool has been full throughout, `uptime` reported a load average of about 13.6
+on six cores, and CI occupies the same runners. The best available measurement
+is the spike lane itself: `make spike-rewrite-test` took 269.6 s (4 m 37 s)
+warm on this round, and 112 s on `1dd5ef3e3`; both are below the five-minute
+threshold, though under queueing. On the hosted `linux-full` run `52792502526`
+the whole Linux CI job took 19 m 24 s (`linux-full` started 16:32:53Z,
+completed 16:52:17Z); the spike lane is a small fraction of that. This is not a
+quiet-host measurement, and the maintainer's quiet-host check remains open; it
+is recorded here so the gap is visible.
 
 ## Scope and non-claims
 

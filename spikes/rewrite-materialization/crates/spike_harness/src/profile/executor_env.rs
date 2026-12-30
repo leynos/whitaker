@@ -4,7 +4,7 @@
 //! Keeping these constants and helpers out of `executor.rs` keeps each file
 //! within the repository's 400-line budget without moving any behaviour.
 
-use super::{CANARY_PACKAGE, CONTROL_PACKAGE};
+use super::{CANARY_PACKAGE, CONTROL_PACKAGE, CargoMessage, CompileReport};
 
 /// Environment variables a nested compile must not inherit.
 ///
@@ -153,5 +153,59 @@ fn skip_csi(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
         if ('@'..='~').contains(&next) {
             break;
         }
+    }
+}
+
+/// Parse Cargo's JSON message stream into the messages the probe needs.
+///
+/// Parsing is tolerant: a line that is not JSON, or that carries a message
+/// kind the probe does not use, is skipped. Cargo interleaves build-script
+/// output with JSON on stdout, and a build script's noise is not evidence
+/// about the crate under test.
+pub(super) fn parse_messages(
+    stdout: &[u8],
+    exit_code: Option<i32>,
+    failure: Option<String>,
+) -> CompileReport {
+    let messages = String::from_utf8_lossy(stdout)
+        .lines()
+        .filter_map(parse_line)
+        .collect();
+    CompileReport {
+        messages,
+        exit_code,
+        failure,
+    }
+}
+
+/// Parse one line of Cargo's JSON stream.
+pub(super) fn parse_line(line: &str) -> Option<CargoMessage> {
+    let value: serde_json::Value = serde_json::from_str(line).ok()?;
+    let reason = value.get("reason")?.as_str()?;
+    match reason {
+        "compiler-artifact" => Some(CargoMessage::Artefact {
+            package: String::from(value.get("package_id")?.as_str()?.split(' ').next()?),
+        }),
+        "compiler-message" => Some(parse_diagnostic(&value)),
+        "build-finished" => Some(CargoMessage::BuildFinished {
+            success: value.get("success")?.as_bool()?,
+        }),
+        _ => None,
+    }
+}
+
+/// Extract a diagnostic's code and level from a `compiler-message`.
+pub(super) fn parse_diagnostic(value: &serde_json::Value) -> CargoMessage {
+    let message = value.get("message");
+    CargoMessage::Diagnostic {
+        code: message
+            .and_then(|diagnostic| diagnostic.get("code"))
+            .and_then(|code| code.get("code"))
+            .and_then(serde_json::Value::as_str)
+            .map(String::from),
+        level: message
+            .and_then(|diagnostic| diagnostic.get("level"))
+            .and_then(serde_json::Value::as_str)
+            .map_or_else(|| String::from("error"), String::from),
     }
 }

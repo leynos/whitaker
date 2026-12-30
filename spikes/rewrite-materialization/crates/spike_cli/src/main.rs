@@ -31,8 +31,6 @@ use camino::Utf8PathBuf;
 pub struct Runtime {
     /// The Cargo executable to run nested compiles with.
     pub cargo: Utf8PathBuf,
-    /// The compiler executable to probe with `rustc -vV`.
-    pub rustc: Utf8PathBuf,
     /// The target directory nested builds and outcome files live under.
     pub target_dir: Utf8PathBuf,
     /// The names of environment variables inherited by this process, scrubbed
@@ -42,13 +40,23 @@ pub struct Runtime {
     pub executable: Utf8PathBuf,
 }
 
+/// The target directory a direct invocation uses when none is configured.
+///
+/// The Makefile sets `CARGO_TARGET_DIR` to `<repo>/target/rewrite-spike`;
+/// this default keeps a direct invocation in the same place rather than
+/// writing into `target/` beside the root workspace's build output.
+const DEFAULT_TARGET_DIR: &str = "target/rewrite-spike";
+
+/// Return the configured target directory, or the spike default.
+fn target_directory(configured: Option<String>) -> Utf8PathBuf {
+    configured.map_or_else(|| Utf8PathBuf::from(DEFAULT_TARGET_DIR), Utf8PathBuf::from)
+}
+
 impl Runtime {
     /// Read the runtime settings from the process environment.
     fn from_environment() -> Result<Self, String> {
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| String::from("cargo"));
-        let rustc = std::env::var("RUSTC").unwrap_or_else(|_| String::from("rustc"));
-        let target_dir =
-            std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| String::from("target"));
+        let target_dir = target_directory(std::env::var("CARGO_TARGET_DIR").ok());
         let environment_names = std::env::vars_os()
             .map(|(name, _)| name.to_string_lossy().into_owned())
             .collect();
@@ -58,22 +66,33 @@ impl Runtime {
             .map_err(|raw| format!("the binary path `{}` is not UTF-8", raw.display()))?;
         Ok(Self {
             cargo: Utf8PathBuf::from(cargo),
-            rustc: Utf8PathBuf::from(rustc),
-            target_dir: Utf8PathBuf::from(target_dir),
+            target_dir,
             environment_names,
             executable,
         })
     }
 
-    /// Construct the production compiler executor under this runtime.
+    /// Create a fresh directory owned by this invocation.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the invocation directory cannot be created.
+    pub fn invocation(&self) -> Result<spike_harness::profile::Invocation, String> {
+        spike_harness::profile::Invocation::under(&self.target_dir)
+            .map_err(|error| error.to_string())
+    }
+
+    /// Construct the production compiler executor for one invocation.
     #[must_use]
-    pub fn executor(&self) -> spike_harness::profile::CargoExecutor {
+    pub fn executor(
+        &self,
+        invocation: &spike_harness::profile::Invocation,
+    ) -> spike_harness::profile::CargoExecutor {
         spike_harness::profile::CargoExecutor::new(
             self.cargo.clone(),
-            self.target_dir.join("runs"),
-            self.target_dir.join("probe-packages"),
+            invocation.root().to_owned(),
+            invocation.packages(),
         )
-        .with_rustc(self.rustc.clone())
         .with_environment_names(self.environment_names.clone())
     }
 }
@@ -157,4 +176,27 @@ fn unknown_subcommand<Out: Write, Err: Write>(
     reporter.error(&format!("no subcommand named `{other}` is registered"));
     reporter.error_text(usage::top_level());
     ExitCode::from(2)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_direct_invocation_defaults_to_the_spike_target_directory() {
+        assert_eq!(
+            target_directory(None),
+            Utf8PathBuf::from("target/rewrite-spike"),
+            "an unset CARGO_TARGET_DIR must default under target/rewrite-spike"
+        );
+    }
+
+    #[test]
+    fn a_configured_target_directory_is_honoured() {
+        assert_eq!(
+            target_directory(Some(String::from("/tmp/spike-target"))),
+            Utf8PathBuf::from("/tmp/spike-target"),
+            "an explicit target directory must be used"
+        );
+    }
 }

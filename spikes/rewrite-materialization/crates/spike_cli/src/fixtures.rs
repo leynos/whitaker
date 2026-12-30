@@ -44,7 +44,8 @@ fn fixtures<Out: Write, Err: Write>(
 ) -> Result<(), String> {
     let root = root_from(arguments)?;
     let env = runtime.ok_or_else(|| String::from("the runtime environment is unavailable"))?;
-    let mut executor = env.executor();
+    let invocation = env.invocation()?;
+    let mut executor = env.executor(&invocation);
     let report =
         spike_harness::fixture_run::run(&root, &mut executor).map_err(|error| error.to_string())?;
     reporter.text(&report.text);

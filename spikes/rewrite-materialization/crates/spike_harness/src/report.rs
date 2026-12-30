@@ -238,7 +238,8 @@ impl SpikeReport {
     /// short `--runs` test count cannot report a passing comparison.
     #[must_use]
     pub fn is_eligible(&self) -> bool {
-        self.determinism_runs >= crate::determinism::EVIDENTIAL_RUNS
+        !self.fixtures.is_empty()
+            && self.determinism_runs >= crate::determinism::EVIDENTIAL_RUNS
             && self.fixtures.iter().all(FixtureReport::is_eligible)
     }
 }

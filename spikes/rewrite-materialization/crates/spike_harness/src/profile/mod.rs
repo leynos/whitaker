@@ -23,9 +23,11 @@ use crate::spike_error::HarnessError;
 
 pub mod executor;
 mod executor_env;
+mod invocation;
 mod probe;
 
 pub use executor::CargoExecutor;
+pub use invocation::Invocation;
 pub use probe::{
     ProbeResult,
     SelectedProfile,
@@ -162,6 +164,9 @@ pub struct CompileReport {
     pub messages: Vec<CargoMessage>,
     /// The exit status, or `None` when the process could not be run.
     pub exit_code: Option<i32>,
+    /// Why no exit status was produced, when the harness bounded the run
+    /// (a spawn failure, deadline, or stream cap).
+    pub failure: Option<String>,
 }
 
 /// What one formatting check produced.
@@ -184,10 +189,14 @@ pub struct FormatReport {
 pub trait CommandExecutor {
     /// Compile `package` under `flags` and return what the compiler said.
     ///
+    /// A bounded run that cannot start, times out, or overflows a stream
+    /// returns a report with no exit code and a cause, which [`classify`]
+    /// turns into [`CompileOutcome::Inconclusive`].
+    ///
     /// # Errors
     ///
-    /// Returns [`HarnessError::Compiler`] when the compiler cannot be run at
-    /// all, which is an infrastructure fault rather than a verdict.
+    /// Returns a [`HarnessError`] when the package cannot be prepared for the
+    /// compile, which is an infrastructure fault rather than a verdict.
     fn compile(&mut self, package: &str, flags: &[String]) -> Result<CompileReport, HarnessError>;
 
     /// Write `sources` as `package` and compile it under `flags`.
@@ -244,9 +253,11 @@ pub trait CommandExecutor {
 #[must_use]
 pub fn classify(package: &str, report: &CompileReport) -> CompileOutcome {
     let Some(exit_code) = report.exit_code else {
-        return CompileOutcome::Inconclusive {
-            cause: String::from("the compiler process could not be run"),
-        };
+        let cause = report
+            .failure
+            .clone()
+            .unwrap_or_else(|| String::from("the compiler process could not be run"));
+        return CompileOutcome::Inconclusive { cause };
     };
     let warning_codes = codes_at(report, "warning");
     let error_codes = codes_at(report, "error");

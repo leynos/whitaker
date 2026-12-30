@@ -3,8 +3,13 @@
 //! Split out of the module file to keep both within the repository's file-size
 //! budget; the tests exercise the same `super::` items as before.
 
+use std::time::Duration;
+
 use super::*;
-use crate::profile::executor_env::{CANARY_SOURCE, SCRUBBED, package_manifest};
+use crate::profile::{
+    CargoMessage,
+    executor_env::{CANARY_SOURCE, SCRUBBED, package_manifest, parse_line},
+};
 
 #[test]
 fn an_artefact_message_names_its_package() {
@@ -144,4 +149,79 @@ fn the_probe_packages_declare_their_own_workspace() {
             "{name} must use the fixtures' edition"
         );
     }
+}
+
+#[cfg(unix)]
+fn executable_script(path: &Utf8Path, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(path, body).expect("the fake cargo script must be writable");
+    let mut permissions = std::fs::metadata(path)
+        .expect("the fake cargo script must be readable")
+        .permissions();
+    permissions.set_mode(0o755);
+    std::fs::set_permissions(path, permissions).expect("the fake cargo script must be executable");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stalled_compile_becomes_an_inconclusive_deadline_outcome() {
+    use crate::profile::{CompileOutcome, classify};
+    let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
+    let root = Utf8PathBuf::from_path_buf(directory.path().to_path_buf())
+        .expect("the temporary path must be UTF-8");
+    let cargo = root.join("fake-cargo");
+    executable_script(&cargo, "#!/bin/sh\nsleep 5\n");
+    let packages = root.join("packages");
+    std::fs::create_dir_all(packages.join("probe"))
+        .expect("the package directory must be creatable");
+    let mut executor = CargoExecutor::new(cargo, root.join("run"), packages)
+        .with_compile_deadline(Duration::from_millis(50));
+    let report = executor
+        .compile("probe", &[])
+        .expect("a bounded compile must return a report");
+    assert_eq!(
+        report.exit_code, None,
+        "a stalled compile must have no exit code"
+    );
+    let outcome = classify("probe", &report);
+    assert!(
+        matches!(outcome, CompileOutcome::Inconclusive { ref cause } if cause.contains("deadline")),
+        "a stalled compile must be an inconclusive deadline, got {outcome:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn the_toolchain_commit_comes_from_cargo_compiler_selection() {
+    let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
+    let root = Utf8PathBuf::from_path_buf(directory.path().to_path_buf())
+        .expect("the temporary path must be UTF-8");
+    let cargo = root.join("fake-cargo");
+    let args_path = root.join("args.txt");
+    executable_script(
+        &cargo,
+        &format!(
+            concat!(
+                "#!/bin/sh\n",
+                "printf '%s\\n' \"$@\" > '{}'\n",
+                "printf 'commit-hash: abcdef0123456789abcdef0123456789abcdef01\\n'\n",
+            ),
+            args_path
+        ),
+    );
+    let packages = root.join("packages");
+    let mut executor = CargoExecutor::new(cargo, root.join("run"), packages);
+    let commit = executor
+        .compiler_commit()
+        .expect("the compiler identity check must run");
+    assert_eq!(
+        commit,
+        Some(String::from("abcdef0123456789abcdef0123456789abcdef01")),
+        "the commit hash must come from the cargo-selected compiler"
+    );
+    let args = std::fs::read_to_string(&args_path).expect("the fake cargo must record its args");
+    assert!(
+        args.contains("rustc") && args.contains("-vV"),
+        "the identity probe must ask cargo to run the compiler with -vV, got: {args}"
+    );
 }

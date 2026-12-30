@@ -231,3 +231,31 @@ fn the_corpus_digest_changes_when_manifest_or_after_changes() {
         "a change to the after tree must change the corpus digest"
     );
 }
+
+/// Return a report for an empty corpus at `runs` determinism runs.
+fn empty_corpus_report(runs: usize) -> SpikeReport {
+    let corpus = LoadedCorpus {
+        fixtures: Vec::new(),
+    };
+    build_report(
+        &ReportHeader {
+            backend: "double-replay",
+            runs,
+            corpus: &corpus,
+            toolchain_commit: "57d06900f",
+            probe: &empty_probe(),
+        },
+        Vec::new(),
+    )
+}
+
+#[test]
+fn an_empty_corpus_can_never_be_eligible() {
+    for runs in [3, 100] {
+        let report = empty_corpus_report(runs);
+        assert!(
+            !report.is_eligible(),
+            "an empty corpus with {runs} runs must not produce eligible evidence"
+        );
+    }
+}

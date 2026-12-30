@@ -30,15 +30,31 @@ fn fixture_root() -> Utf8PathBuf {
 
 /// A report path under the build target, unique to `name`.
 fn report_path(name: &str) -> PathBuf {
-    let base = std::env::var("CARGO_TARGET_DIR")
-        .map_or_else(|_| PathBuf::from("target"), PathBuf::from)
-        .join("compare-e2e");
-    fs::create_dir_all(&base).expect("the report directory must be creatable");
+    let base = scratch_base();
     let path = base.join(format!("{name}.json"));
     if path.exists() {
         fs::remove_file(&path).expect("a stale report must be removable");
     }
     path
+}
+
+/// A scratch directory under the build target, unique to `name`.
+fn scratch_directory(name: &str) -> PathBuf {
+    let path = scratch_base().join(name);
+    if path.exists() {
+        fs::remove_dir_all(&path).expect("a stale scratch directory must be removable");
+    }
+    fs::create_dir_all(&path).expect("the scratch directory must be creatable");
+    path
+}
+
+/// The base directory for compare end-to-end scratch files.
+fn scratch_base() -> PathBuf {
+    let base = std::env::var("CARGO_TARGET_DIR")
+        .map_or_else(|_| PathBuf::from("target"), PathBuf::from)
+        .join("compare-e2e");
+    fs::create_dir_all(&base).expect("the scratch directory must be creatable");
+    base
 }
 
 /// Run `compare` with `arguments` and return its output.
@@ -183,5 +199,31 @@ fn an_unknown_backend_exits_two_and_names_the_backend() {
     assert!(
         !report_path.exists(),
         "an unknown backend must not write a report"
+    );
+}
+
+#[test]
+fn an_empty_corpus_is_refused_before_a_backend_runs() {
+    let root = scratch_directory("empty-corpus");
+    let report_path = report_path("empty-corpus-report");
+    let output = run_compare(&[
+        "--backend",
+        "double-replay",
+        "--report",
+        report_path.to_str().expect("the report path must be UTF-8"),
+        "--runs",
+        "100",
+        "--fixture-root",
+        root.to_str().expect("the corpus path must be UTF-8"),
+    ]);
+    assert_exit_code(&output, 2, "an empty corpus must be refused");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("no fixture directories"),
+        "the error must say the corpus is empty, got: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        !report_path.exists(),
+        "an empty corpus must not write a report"
     );
 }

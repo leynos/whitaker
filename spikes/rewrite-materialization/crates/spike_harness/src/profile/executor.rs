@@ -18,7 +18,7 @@
 //! result; the fixtures have no dependencies, so a fresh one costs almost
 //! nothing.
 
-use std::{collections::BTreeMap, path::Path};
+use std::{collections::BTreeMap, path::Path, time::Duration};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::{ambient_authority, fs_utf8::Dir};
@@ -26,32 +26,42 @@ use spike_contract::Sha256Digest;
 
 use crate::{
     fixture::loader::{LoadedFixtureTree, Side},
+    process::{STREAM_CAP, run_command},
     profile::{
-        CargoMessage,
+        CONTROL_PACKAGE,
         CommandExecutor,
         CompileReport,
         FormatReport,
-        executor_env::{probe_packages, sanitize_output, scrub_environment},
+        executor_env::{parse_messages, probe_packages, sanitize_output, scrub_environment},
     },
     spike_error::HarnessError,
 };
 
+/// How long one nested compiler invocation may run.
+///
+/// The value is deliberately far above a normal fixture compile, and below the
+/// 75-minute nextest allowance for the real-compiler test binary. A compile
+/// that stalls therefore becomes an `Inconclusive` deadline outcome that the
+/// harness can report, rather than a test killed by the outer timer.
+pub const COMPILE_DEADLINE: Duration = Duration::from_hours(1);
+
 /// A [`CommandExecutor`] that runs `cargo check` in a fresh target directory.
 pub struct CargoExecutor {
     cargo: Utf8PathBuf,
-    rustc: Utf8PathBuf,
     run_root: Utf8PathBuf,
     packages: Utf8PathBuf,
     environment_names: Vec<String>,
+    compile_deadline: Duration,
     cache: BTreeMap<(Vec<String>, Sha256Digest), CompileReport>,
 }
 
 impl CargoExecutor {
     /// Construct an executor.
     ///
-    /// `run_root` is a directory this invocation owns, conventionally under
-    /// `target/rewrite-spike/runs/`. `packages` is the directory holding the
-    /// control and canary packages, which the caller writes before the probe.
+    /// `run_root` is a directory this invocation owns, conventionally an
+    /// [`crate::profile::Invocation`] root under `target/rewrite-spike/runs/`. `packages` is
+    /// the directory holding the control and canary packages, which the
+    /// caller writes before the probe.
     #[must_use]
     pub fn new(
         cargo: impl Into<Utf8PathBuf>,
@@ -60,18 +70,18 @@ impl CargoExecutor {
     ) -> Self {
         Self {
             cargo: cargo.into(),
-            rustc: Utf8PathBuf::from("rustc"),
             run_root: run_root.into(),
             packages: packages.into(),
             environment_names: Vec::new(),
+            compile_deadline: COMPILE_DEADLINE,
             cache: BTreeMap::new(),
         }
     }
 
-    /// Set the compiler executable used for the toolchain identity check.
+    /// Set the deadline that bounds each nested compiler invocation.
     #[must_use]
-    pub fn with_rustc(mut self, rustc: impl Into<Utf8PathBuf>) -> Self {
-        self.rustc = rustc.into();
+    pub const fn with_compile_deadline(mut self, deadline: Duration) -> Self {
+        self.compile_deadline = deadline;
         self
     }
 
@@ -177,8 +187,7 @@ impl CommandExecutor for CargoExecutor {
     fn compile(&mut self, package: &str, flags: &[String]) -> Result<CompileReport, HarnessError> {
         let package_root = self.packages.join(package);
         let target = self.fresh_target_dir(package, flags)?;
-        let output = self.run_cargo(&package_root, &target, flags)?;
-        Ok(parse_messages(&output))
+        Ok(self.run_cargo(&package_root, &target, flags))
     }
 
     fn compile_sources(
@@ -212,30 +221,57 @@ impl CommandExecutor for CargoExecutor {
             .arg("--")
             .arg("--check");
         scrub_environment(&mut command, &self.environment_names);
-        let output = command.output().map_err(|error| HarnessError::Compiler {
-            message: format!("cannot run `{} fmt`: {error}", self.cargo),
-        })?;
-        Ok(FormatReport {
-            exit_code: output.status.code(),
-            stdout: sanitize_output(&output.stdout, root.as_str()),
-            stderr: sanitize_output(&output.stderr, root.as_str()),
-        })
+        match run_command(command, self.compile_deadline, STREAM_CAP) {
+            Ok(outcome) => Ok(FormatReport {
+                exit_code: outcome.exit_status.code(),
+                stdout: sanitize_output(&outcome.stdout, root.as_str()),
+                stderr: sanitize_output(&outcome.stderr, root.as_str()),
+            }),
+            Err(failure) => Ok(FormatReport {
+                exit_code: None,
+                stdout: String::new(),
+                stderr: failure.cause(),
+            }),
+        }
     }
 
     fn prepare_probe(&mut self) -> Result<(), HarnessError> { self.write_probe_packages() }
 
     fn compiler_commit(&mut self) -> Result<Option<String>, HarnessError> {
-        Dir::create_ambient_dir_all(&self.run_root, ambient_authority())
-            .map_err(|error| HarnessError::write(&self.run_root, error))?;
-        let mut command = std::process::Command::new(Path::new(self.rustc.as_str()));
+        // Ask the same Cargo invocation path that compiles fixtures which
+        // compiler it selects. Reading an inherited `RUSTC` would name a
+        // compiler the scrubbed fixture environment never uses.
+        self.write_probe_packages()?;
+        let target = self.fresh_target_dir("compiler-identity", &[])?;
+        let mut command = std::process::Command::new(Path::new(self.cargo.as_str()));
         command
-            .arg("-vV")
-            .current_dir(Path::new(self.run_root.as_str()));
+            .arg("rustc")
+            .arg("--offline")
+            .arg("--quiet")
+            .arg("--manifest-path")
+            .arg(
+                self.packages
+                    .join(CONTROL_PACKAGE)
+                    .join("Cargo.toml")
+                    .as_str(),
+            )
+            .arg("--")
+            .arg("-vV");
         scrub_environment(&mut command, &self.environment_names);
-        let output = command.output().map_err(|error| HarnessError::Compiler {
-            message: format!("cannot run `rustc -vV`: {error}"),
-        })?;
-        let text = String::from_utf8_lossy(&output.stdout);
+        command
+            .env("CARGO_TARGET_DIR", target.as_str())
+            .env("CARGO_NET_OFFLINE", "true");
+        let outcome =
+            run_command(command, self.compile_deadline, STREAM_CAP).map_err(|failure| {
+                HarnessError::Compiler {
+                    message: format!(
+                        "cannot run `{}` for the toolchain identity: {}",
+                        self.cargo,
+                        failure.cause()
+                    ),
+                }
+            })?;
+        let text = String::from_utf8_lossy(&outcome.stdout);
         Ok(text
             .lines()
             .find_map(|line| line.strip_prefix("commit-hash: "))
@@ -267,13 +303,13 @@ impl CargoExecutor {
         Ok(path)
     }
 
-    /// Run `cargo check` and return its combined JSON output.
+    /// Run a bounded `cargo check` and classify its JSON output.
     fn run_cargo(
         &self,
         package_root: &Utf8Path,
         target: &Utf8Path,
         flags: &[String],
-    ) -> Result<CargoOutput, HarnessError> {
+    ) -> CompileReport {
         let mut command = std::process::Command::new(Path::new(self.cargo.as_str()));
         command
             .arg("check")
@@ -290,13 +326,14 @@ impl CargoExecutor {
             .env("CARGO_TARGET_DIR", target.as_str())
             .env("CARGO_NET_OFFLINE", "true")
             .env("CARGO_ENCODED_RUSTFLAGS", flags.join("\u{1f}"));
-        let output = command.output().map_err(|error| HarnessError::Compiler {
-            message: format!("cannot run `{}`: {error}", self.cargo),
-        })?;
-        Ok(CargoOutput {
-            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-            exit_code: output.status.code(),
-        })
+        match run_command(command, self.compile_deadline, STREAM_CAP) {
+            Ok(outcome) => parse_messages(&outcome.stdout, outcome.exit_status.code(), None),
+            Err(failure) => CompileReport {
+                messages: Vec::new(),
+                exit_code: None,
+                failure: Some(failure.cause()),
+            },
+        }
     }
 }
 
@@ -314,58 +351,6 @@ fn sources_digest(sources: &spike_contract::SourceMap) -> Sha256Digest {
 
 /// Return the first 16 characters of a digest, for a directory key.
 fn short_digest(digest: &Sha256Digest) -> String { digest.to_string().chars().take(16).collect() }
-
-/// One Cargo run's combined output.
-struct CargoOutput {
-    stdout: String,
-    exit_code: Option<i32>,
-}
-
-/// Parse Cargo's JSON message stream into the messages the probe needs.
-///
-/// Parsing is tolerant: a line that is not JSON, or that carries a message
-/// kind the probe does not use, is skipped. Cargo interleaves build-script
-/// output with JSON on stdout, and a build script's noise is not evidence
-/// about the crate under test.
-fn parse_messages(output: &CargoOutput) -> CompileReport {
-    let messages = output.stdout.lines().filter_map(parse_line).collect();
-    CompileReport {
-        messages,
-        exit_code: output.exit_code,
-    }
-}
-
-/// Parse one line of Cargo's JSON stream.
-fn parse_line(line: &str) -> Option<CargoMessage> {
-    let value: serde_json::Value = serde_json::from_str(line).ok()?;
-    let reason = value.get("reason")?.as_str()?;
-    match reason {
-        "compiler-artifact" => Some(CargoMessage::Artefact {
-            package: String::from(value.get("package_id")?.as_str()?.split(' ').next()?),
-        }),
-        "compiler-message" => Some(parse_diagnostic(&value)),
-        "build-finished" => Some(CargoMessage::BuildFinished {
-            success: value.get("success")?.as_bool()?,
-        }),
-        _ => None,
-    }
-}
-
-/// Extract a diagnostic's code and level from a `compiler-message`.
-fn parse_diagnostic(value: &serde_json::Value) -> CargoMessage {
-    let message = value.get("message");
-    CargoMessage::Diagnostic {
-        code: message
-            .and_then(|diagnostic| diagnostic.get("code"))
-            .and_then(|code| code.get("code"))
-            .and_then(serde_json::Value::as_str)
-            .map(String::from),
-        level: message
-            .and_then(|diagnostic| diagnostic.get("level"))
-            .and_then(serde_json::Value::as_str)
-            .map_or_else(|| String::from("error"), String::from),
-    }
-}
 
 /// Write a file, creating its parent directories.
 fn write_file(path: &Utf8Path, contents: &str) -> Result<(), HarnessError> {

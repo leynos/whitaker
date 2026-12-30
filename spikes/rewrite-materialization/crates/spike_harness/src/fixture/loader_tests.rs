@@ -134,3 +134,19 @@ fn the_sides_name_their_directories() {
     assert_eq!(Side::Before.directory(), "before", "before");
     assert_eq!(Side::After.directory(), "after", "after");
 }
+
+#[test]
+fn an_empty_corpus_is_refused() {
+    let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
+    let root = root_of(&directory);
+    let violation = load_corpus(&root).expect_err("an empty corpus must be refused");
+    assert_eq!(
+        violation.diagnostic_key(),
+        "spike.harness.fixture.inconsistent",
+        "an empty corpus must be reported as an inconsistent fixture corpus"
+    );
+    assert!(
+        violation.to_string().contains("no fixture directories"),
+        "the refusal must say the corpus is empty, got {violation}"
+    );
+}

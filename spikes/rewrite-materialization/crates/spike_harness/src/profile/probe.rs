@@ -139,6 +139,19 @@ pub fn probe<E: CommandExecutor>(executor: &mut E) -> Result<ProbeResult, Harnes
         });
     };
     let flags = polonius_flags();
+    // Both packages must pass under the Polonius flags. A canary accepted
+    // while the control is rejected would mean the Polonius flags fail on
+    // ordinary code, so the canary's acceptance would not be evidence that
+    // the Polonius profile is usable.
+    let polonius_control = executor.compile(CONTROL_PACKAGE, &flags)?;
+    if !classify(CONTROL_PACKAGE, &polonius_control).is_accepted() {
+        return Ok(ProbeResult::Unavailable {
+            cause: format!(
+                "`-Zpolonius=next` did not accept the control: {:?}",
+                classify(CONTROL_PACKAGE, &polonius_control)
+            ),
+        });
+    }
     let canary = executor.compile(CANARY_PACKAGE, &flags)?;
     if !classify(CANARY_PACKAGE, &canary).is_accepted() {
         return Ok(ProbeResult::Unavailable {

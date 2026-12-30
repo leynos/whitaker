@@ -60,8 +60,9 @@ fn compare(arguments: &[String], runtime: Option<&Runtime>) -> Result<Evaluation
             options.backend
         ));
     }
-    let outcome_root = env.target_dir.join("outcomes");
-    let mut executor = env.executor();
+    let invocation = env.invocation()?;
+    let outcome_root = invocation.outcomes();
+    let mut executor = env.executor(&invocation);
     let report = spike_harness::pipeline::run_pipeline(
         &spike_harness::pipeline::PipelineInputs {
             backend: &options.backend,

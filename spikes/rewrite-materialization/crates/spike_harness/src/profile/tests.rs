@@ -72,6 +72,7 @@ pub(super) fn report(exit_code: i32, messages: Vec<CargoMessage>) -> CompileRepo
     CompileReport {
         messages,
         exit_code: Some(exit_code),
+        failure: None,
     }
 }
 
@@ -100,15 +101,22 @@ pub(super) fn rejected(code: Code<'_>) -> CompileReport {
     )
 }
 
+/// The standard answer set for the pinned nightly: the control is accepted
+/// under every probe flag set, and the canary differs between the profiles.
+fn pinned_answers() -> Vec<((&'static str, &'static [&'static str]), CompileReport)> {
+    vec![
+        ((CONTROL_PACKAGE, &[][..]), accepted()),
+        ((CANARY_PACKAGE, &[][..]), rejected(Code(CANARY_CODE))),
+        ((CONTROL_PACKAGE, &["-Zpolonius=next"][..]), accepted()),
+        ((CANARY_PACKAGE, &["-Zpolonius=next"][..]), accepted()),
+    ]
+}
+
 #[test]
 fn the_pinned_nightly_shape_selects_no_flag_for_nll() {
     // Default flags: NLL accepts the control and rejects the canary with
     // exactly E0499, which is what the planning probe measured.
-    let mut executor = FakeExecutor::new(vec![
-        ((CONTROL_PACKAGE, &[][..]), accepted()),
-        ((CANARY_PACKAGE, &[][..]), rejected(Code(CANARY_CODE))),
-        ((CANARY_PACKAGE, &["-Zpolonius=next"][..]), accepted()),
-    ]);
+    let mut executor = FakeExecutor::new(pinned_answers());
     let result = probe(&mut executor).expect("the probe must run");
     match result {
         ProbeResult::Available { nll, polonius } => {
@@ -138,6 +146,7 @@ fn a_newer_nightly_shape_selects_polonius_off_for_nll() {
             (CANARY_PACKAGE, &["-Zpolonius=off"][..]),
             rejected(Code(CANARY_CODE)),
         ),
+        ((CONTROL_PACKAGE, &["-Zpolonius=next"][..]), accepted()),
         ((CANARY_PACKAGE, &["-Zpolonius=next"][..]), accepted()),
     ]);
     let result = probe(&mut executor).expect("the probe must run");
@@ -198,6 +207,7 @@ fn an_unusable_canary_makes_the_probe_unavailable() {
                 (CANARY_PACKAGE, &["-Zpolonius=off"][..]),
                 rejected(Code(case.nll_code)),
             ),
+            ((CONTROL_PACKAGE, &["-Zpolonius=next"][..]), accepted()),
             (
                 (CANARY_PACKAGE, &["-Zpolonius=next"][..]),
                 rejected(Code(case.polonius_code)),
@@ -209,6 +219,31 @@ fn an_unusable_canary_makes_the_probe_unavailable() {
             "{}, got {result:?}",
             case.message
         );
+    }
+}
+
+#[test]
+fn a_polonius_control_rejection_makes_the_probe_unavailable() {
+    // The canary passes under `-Zpolonius=next` but the control does not:
+    // both packages must pass under Polonius, or the profile is unusable.
+    let mut executor = FakeExecutor::new(vec![
+        ((CONTROL_PACKAGE, &[][..]), accepted()),
+        ((CANARY_PACKAGE, &[][..]), rejected(Code(CANARY_CODE))),
+        (
+            (CONTROL_PACKAGE, &["-Zpolonius=next"][..]),
+            rejected(Code("E0308")),
+        ),
+        ((CANARY_PACKAGE, &["-Zpolonius=next"][..]), accepted()),
+    ]);
+    let result = probe(&mut executor).expect("the probe must run");
+    match result {
+        ProbeResult::Unavailable { cause } => assert!(
+            cause.contains("control"),
+            "the reason must name the control, got {cause}"
+        ),
+        ProbeResult::Available { .. } => {
+            panic!("a rejected Polonius control must make the probe unavailable")
+        }
     }
 }
 
@@ -269,11 +304,7 @@ fn the_capability_probe_always_tries_no_flag_first() {
 
 #[test]
 fn a_toolchain_mismatch_makes_both_profiles_unavailable() {
-    let mut executor = FakeExecutor::new(vec![
-        ((CONTROL_PACKAGE, &[][..]), accepted()),
-        ((CANARY_PACKAGE, &[][..]), rejected(Code(CANARY_CODE))),
-        ((CANARY_PACKAGE, &["-Zpolonius=next"][..]), accepted()),
-    ]);
+    let mut executor = FakeExecutor::new(pinned_answers());
     let probe = probe_with_expected(
         &mut executor,
         &[(String::from("own001"), String::from("deadbeef0"))],
@@ -292,11 +323,7 @@ fn a_toolchain_mismatch_makes_both_profiles_unavailable() {
 
 #[test]
 fn a_matching_toolchain_still_probes_both_profiles() {
-    let mut executor = FakeExecutor::new(vec![
-        ((CONTROL_PACKAGE, &[][..]), accepted()),
-        ((CANARY_PACKAGE, &[][..]), rejected(Code(CANARY_CODE))),
-        ((CANARY_PACKAGE, &["-Zpolonius=next"][..]), accepted()),
-    ]);
+    let mut executor = FakeExecutor::new(pinned_answers());
     let probe = probe_with_expected(
         &mut executor,
         &[(String::from("own001"), String::from("57d06900f"))],

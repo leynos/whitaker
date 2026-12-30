@@ -151,6 +151,12 @@ pub fn load_corpus(corpus_root: &Utf8Path) -> Result<LoadedCorpus, HarnessError>
         }
     }
     ids.sort();
+    if ids.is_empty() {
+        return Err(HarnessError::Inconsistent {
+            fixture: String::from(corpus_root.as_str()),
+            detail: String::from("the corpus holds no fixture directories with a `manifest.toml`"),
+        });
+    }
     let fixtures = ids
         .iter()
         .map(|id| load_fixture(corpus_root, id))

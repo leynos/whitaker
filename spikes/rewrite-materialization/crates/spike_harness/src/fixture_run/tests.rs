@@ -58,6 +58,7 @@ impl FakeExecutor {
             rejected(Code(CANARY_CODE)),
         );
         let polonius = [String::from("-Zpolonius=next")];
+        executor.answer(Package(CONTROL_PACKAGE), FlagSet(&polonius), accepted());
         executor.answer(Package(CANARY_PACKAGE), FlagSet(&polonius), accepted());
         executor
     }
@@ -133,6 +134,7 @@ fn report(exit_code: i32, messages: Vec<CargoMessage>) -> CompileReport {
     CompileReport {
         messages,
         exit_code: Some(exit_code),
+        failure: None,
     }
 }
 

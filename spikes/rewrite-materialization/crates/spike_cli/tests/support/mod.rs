@@ -107,6 +107,7 @@ fn accepted() -> CompileReport {
     CompileReport {
         messages: vec![CargoMessage::BuildFinished { success: true }],
         exit_code: Some(0),
+        failure: None,
     }
 }
 
@@ -121,5 +122,6 @@ fn rejected() -> CompileReport {
             CargoMessage::BuildFinished { success: false },
         ],
         exit_code: Some(101),
+        failure: None,
     }
 }

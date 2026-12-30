@@ -1451,8 +1451,6 @@ dependencies = [
 name = "spike_test_backends"
 version = "0.0.0"
 dependencies = [
- "rstest",
- "serde",
  "spike_contract",
 ]
 

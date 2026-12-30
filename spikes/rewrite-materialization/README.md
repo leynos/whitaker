@@ -192,7 +192,9 @@ or a typed error plus its `StableDiagnostic`.
 
 The harness bounds what it will read and how long it will wait: a 1 MiB outcome
 file, 64 KiB on each stream, a 60-second deadline, and a kill-and-reap on
-expiry. Every breach is a typed failure, never a silent truncation.
+expiry. One deadline covers both waiting for the child and collecting its
+streams, so a descendant that inherits a pipe cannot hold the run open. Every
+breach is a typed failure, never a silent truncation.
 
 ## The compiler profiles
 
@@ -203,14 +205,19 @@ is rejected; newer nightlies default to Polonius.
 
 The probe compiles a control package that every candidate flag set must accept,
 then a canary — a minimal conditional reborrow — that NLL must reject with
-exactly `E0499` and Polonius must accept. The control stops a canary rejected
-for an unrelated reason from selecting the wrong flag.
+exactly `E0499` and Polonius must accept. Both packages are compiled under the
+Polonius flags too: a control rejected by Polonius makes the probe unavailable,
+because a canary accepted while ordinary code fails would not show that the
+profile is usable. The control stops a canary rejected for an unrelated reason
+from selecting the wrong flag.
 
 A compile is accepted only when the compiler exits zero and Cargo reports a
 successful `build-finished`; `cargo check` emits no `compiler-artifact`, so the
-finish message is the witness that the crate was type-checked. A deadline hit,
-a spawn failure, or a missing finish is `Inconclusive`, which fails the run but
-is never reported as a rejection.
+finish message is the witness that the crate was type-checked. Nested
+`cargo check` and `cargo fmt --check` runs share the bounded process runner,
+with a one-hour compile deadline. A deadline hit, a spawn failure, or a missing
+finish is `Inconclusive`, which fails the run but is never reported as a
+rejection.
 
 ## Adding a backend (14.1.2)
 
@@ -235,11 +242,15 @@ test, and the fixture pipeline.
 
 ## Validation pipeline and report
 
-`rewrite-spike compare` runs the ADR 0007 pipeline for every fixture in the
-corpus: snapshot integrity, fresh backend processes (100 by default, with
-`--runs` for tests), rejection or plan canonicalization and exact range-set
-comparison, application and `after/` comparison with a unified diff on
-mismatch, untouched-byte checking, `cargo fmt --check` diagnostics, and
+Each `compare` or `fixtures` invocation owns a fresh temporary directory under
+`<target-dir>/runs/invocation-*` for its packages, compile targets, and outcome
+files, so concurrent invocations cannot remove or rewrite each other's inputs;
+a direct invocation with `CARGO_TARGET_DIR` unset defaults to
+`target/rewrite-spike`. `rewrite-spike compare` runs the ADR 0007 pipeline for
+every fixture in the corpus: snapshot integrity, fresh backend processes (100
+by default, with `--runs` for tests), rejection or plan canonicalization and
+exact range-set comparison, application and `after/` comparison with a unified
+diff on mismatch, untouched-byte checking, `cargo fmt --check` diagnostics, and
 baseline/candidate compiler outcomes under each requested profile. A short run
 is recorded as `not_evidential` and `compare` exits 1 even when every gate
 passes; an unknown backend is a usage error (exit 2). `--fixture-root` selects

@@ -1,9 +1,9 @@
-//! The bounded backend process runner.
+//! Bounded child-process execution shared by backend runs and compiler calls.
 //!
 //! A backend is a separate executable, so a panic, a hang, or a flood of
 //! output cannot take the harness with it. That protection is only real if the
 //! harness bounds what it will read and how long it will wait, so this module
-//! enforces three caps and one deadline:
+//! enforces three caps and one deadline for a backend:
 //!
 //! - the outcome file at [`OUTCOME_CAP`] bytes;
 //! - each of standard output and standard error at [`STREAM_CAP`] bytes; and
@@ -13,15 +13,17 @@
 //! truncated outcome is not a smaller outcome, it is a different one, and the
 //! determinism gate compares bytes.
 //!
-//! The streams are drained on their own threads while the parent polls. A
-//! child that writes more than a pipe buffer would otherwise block for ever
-//! waiting for a reader, and the deadline would report a hang that was really
-//! a deadlock of the harness's own making.
+//! The lower-level `run_command` helper is also used for nested Cargo
+//! compiles, so a stalled compiler is bounded by the same deadline and stream
+//! collection discipline as a backend. The streams are drained on their own
+//! threads while the parent polls. A child that writes more than a pipe buffer
+//! would otherwise block for ever waiting for a reader, and the deadline would
+//! report a hang that was really a deadlock of the harness's own making.
 
 use std::{
     io::Read,
     path::Path,
-    process::{Child, Command, Stdio},
+    process::{Child, Command, ExitStatus, Stdio},
     thread,
     time::{Duration, Instant},
 };
@@ -78,6 +80,109 @@ impl ProcessOutcome {
     pub fn succeeded(&self) -> bool { self.exit_code == Some(0) }
 }
 
+/// Why a bounded command did not finish normally.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum CommandFailure {
+    /// The child could not be started.
+    Spawn {
+        /// The operating system's message.
+        message: String,
+    },
+    /// The command exceeded its deadline.
+    Deadline {
+        /// The deadline, in seconds.
+        seconds: u64,
+    },
+    /// A stream exceeded its cap.
+    CapExceeded {
+        /// Which stream.
+        stream: &'static str,
+        /// The cap, in bytes.
+        cap: usize,
+    },
+    /// A stream reader failed or panicked.
+    Reader {
+        /// The failure message.
+        message: String,
+    },
+}
+
+impl CommandFailure {
+    /// Render this failure as a human-readable cause.
+    #[must_use]
+    pub(crate) fn cause(&self) -> String {
+        match self {
+            Self::Spawn { message } => format!("the command could not be started: {message}"),
+            Self::Deadline { seconds } => {
+                format!("the command did not finish within the {seconds}-second deadline")
+            }
+            Self::CapExceeded { stream, cap } => {
+                format!("the command exceeded the {cap}-byte cap on {stream}")
+            }
+            Self::Reader { message } => format!("cannot read the command output: {message}"),
+        }
+    }
+
+    /// Map a command failure onto the backend-shaped harness error.
+    fn into_harness(self, backend: BackendName<'_>) -> HarnessError {
+        match self {
+            Self::Spawn { message } | Self::Reader { message } => HarnessError::Spawn {
+                backend: String::from(backend.as_str()),
+                message,
+            },
+            Self::Deadline { seconds } => HarnessError::Deadline {
+                backend: String::from(backend.as_str()),
+                seconds,
+            },
+            Self::CapExceeded { stream, cap } => HarnessError::CapExceeded {
+                backend: String::from(backend.as_str()),
+                stream,
+                cap,
+            },
+        }
+    }
+}
+
+/// What a bounded command produced.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CommandOutcome {
+    /// The capped standard output.
+    pub(crate) stdout: Vec<u8>,
+    /// The capped standard error.
+    pub(crate) stderr: Vec<u8>,
+    /// The child's exit status.
+    pub(crate) exit_status: ExitStatus,
+}
+
+/// Run a prepared command, bounding its runtime, streams, and reaping.
+///
+/// The deadline is measured from before the child is spawned and also covers
+/// draining its streams after the direct child exits.
+pub(crate) fn run_command(
+    mut command: Command,
+    deadline: Duration,
+    stream_cap: usize,
+) -> Result<CommandOutcome, CommandFailure> {
+    let started = Instant::now();
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().map_err(|error| CommandFailure::Spawn {
+        message: error.to_string(),
+    })?;
+    let stdout_reader = spawn_reader("stdout", child.stdout.take(), stream_cap);
+    let stderr_reader = spawn_reader("stderr", child.stderr.take(), stream_cap);
+    let exit_status = wait_for_exit(&mut child, started, deadline)?;
+    let stderr = join_before_deadline(stderr_reader, started, deadline)?;
+    let stdout = join_before_deadline(stdout_reader, started, deadline)?;
+    Ok(CommandOutcome {
+        stdout,
+        stderr,
+        exit_status,
+    })
+}
+
 /// Run a backend process once and return what it produced.
 ///
 /// The command is fully specified by the caller: the harness never guesses an
@@ -97,73 +202,57 @@ pub fn run_backend(
     arguments: &[String],
     outcome_path: &Utf8Path,
 ) -> Result<ProcessOutcome, HarnessError> {
-    if outcome_path.exists() {
-        std::fs::remove_file(outcome_path)
-            .map_err(|error| HarnessError::write(outcome_path, error))?;
+    run_backend_call(
+        &BackendCall {
+            backend,
+            executable,
+            arguments,
+            outcome_path,
+        },
+        DEADLINE,
+    )
+}
+
+/// One backend invocation's complete command specification.
+pub(crate) struct BackendCall<'a> {
+    /// The registry name used in diagnostics.
+    pub(crate) backend: BackendName<'a>,
+    /// The backend executable.
+    pub(crate) executable: &'a Utf8Path,
+    /// The arguments passed verbatim.
+    pub(crate) arguments: &'a [String],
+    /// Where the backend writes its outcome file.
+    pub(crate) outcome_path: &'a Utf8Path,
+}
+
+/// Run a backend process once with an explicit deadline.
+///
+/// The production entry point uses [`DEADLINE`]; tests use the same path with
+/// a short deadline to prove that stream collection is bounded too.
+fn run_backend_call(
+    call: &BackendCall<'_>,
+    deadline: Duration,
+) -> Result<ProcessOutcome, HarnessError> {
+    if call.outcome_path.exists() {
+        std::fs::remove_file(call.outcome_path)
+            .map_err(|error| HarnessError::write(call.outcome_path, error))?;
     }
-    let mut child = spawn(backend, executable, arguments, outcome_path)?;
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
-    let stdout_name = String::from(backend.as_str());
-    let stdout_reader = stdout.map(|pipe| {
-        thread::spawn(move || {
-            read_capped(
-                BackendName::new(stdout_name.as_str()),
-                "stdout",
-                pipe,
-                STREAM_CAP,
-            )
-        })
-    });
-    let stderr_name = String::from(backend.as_str());
-    let stderr_reader = stderr.map(|pipe| {
-        thread::spawn(move || {
-            read_capped(
-                BackendName::new(stderr_name.as_str()),
-                "stderr",
-                pipe,
-                STREAM_CAP,
-            )
-        })
-    });
-    wait_for_exit(backend, &mut child)?;
-    let exit_status = child.wait().map_err(|error| HarnessError::Spawn {
-        backend: String::from(backend.as_str()),
-        message: error.to_string(),
-    })?;
-    let stderr_text = join_reader(backend, stderr_reader)?;
-    join_reader(backend, stdout_reader)?;
-    let outcome_bytes = read_outcome(backend, outcome_path)?;
+    let command = build_command(call.executable, call.arguments, call.outcome_path);
+    let outcome = run_command(command, deadline, STREAM_CAP)
+        .map_err(|failure| failure.into_harness(call.backend))?;
+    let outcome_bytes = read_outcome(call.backend, call.outcome_path)?;
     Ok(ProcessOutcome {
         outcome_bytes,
-        exit_status: exit_status.to_string(),
-        exit_code: exit_status.code(),
-        stderr: String::from_utf8_lossy(&stderr_text).into_owned(),
+        exit_status: outcome.exit_status.to_string(),
+        exit_code: outcome.exit_status.code(),
+        stderr: String::from_utf8_lossy(&outcome.stderr).into_owned(),
     })
 }
 
-/// Wait for a stream reader, turning a panic into a typed failure.
-fn join_reader(
-    backend: BackendName<'_>,
-    reader: Option<thread::JoinHandle<Result<Vec<u8>, HarnessError>>>,
-) -> Result<Vec<u8>, HarnessError> {
-    let Some(handle) = reader else {
-        return Ok(Vec::new());
-    };
-    handle.join().map_err(|_| HarnessError::Spawn {
-        backend: String::from(backend.as_str()),
-        message: String::from("the stream reader panicked"),
-    })?
-}
-
-/// Start the child with its output captured and its environment scrubbed.
-fn spawn(
-    backend: BackendName<'_>,
-    executable: &Utf8Path,
-    arguments: &[String],
-    outcome_path: &Utf8Path,
-) -> Result<Child, HarnessError> {
-    Command::new(Path::new(executable.as_str()))
+/// Build the backend command with its environment scrubbed.
+fn build_command(executable: &Utf8Path, arguments: &[String], outcome_path: &Utf8Path) -> Command {
+    let mut command = Command::new(Path::new(executable.as_str()));
+    command
         .args(arguments)
         .arg("--outcome")
         .arg(outcome_path.as_str())
@@ -171,37 +260,69 @@ fn spawn(
         // make its output depend on the caller's environment, which the
         // determinism gate would then read as a divergence.
         .env("RUST_BACKTRACE", "0")
-        .env_remove("RUST_LOG")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| HarnessError::Spawn {
-            backend: String::from(backend.as_str()),
-            message: error.to_string(),
-        })
+        .env_remove("RUST_LOG");
+    command
+}
+
+/// A stream reader handle: a thread returning its capped bytes or a failure.
+type ReaderHandle = thread::JoinHandle<Result<Vec<u8>, CommandFailure>>;
+
+/// Spawn a reader thread for `reader`, when the pipe exists.
+fn spawn_reader<R: Read + Send + 'static>(
+    stream: &'static str,
+    reader: Option<R>,
+    cap: usize,
+) -> Option<ReaderHandle> {
+    reader.map(|pipe| thread::spawn(move || read_capped(stream, pipe, cap)))
+}
+
+/// Wait for a stream reader without letting it outlive the shared deadline.
+///
+/// Stream readers are detached on expiry; the pipe is owned by the reader
+/// until it sees end-of-file or the process exits, and the harness refuses to
+/// wait past its deadline on an inherited pipe.
+fn join_before_deadline(
+    reader: Option<ReaderHandle>,
+    started: Instant,
+    deadline: Duration,
+) -> Result<Vec<u8>, CommandFailure> {
+    let Some(handle) = reader else {
+        return Ok(Vec::new());
+    };
+    while !handle.is_finished() {
+        if started.elapsed() >= deadline {
+            return Err(CommandFailure::Deadline {
+                seconds: deadline.as_secs().max(1),
+            });
+        }
+        thread::sleep(POLL_INTERVAL);
+    }
+    handle.join().map_err(|_| CommandFailure::Reader {
+        message: String::from("the stream reader panicked"),
+    })?
 }
 
 /// Poll until the child exits or the deadline expires, then reap it.
-fn wait_for_exit(backend: BackendName<'_>, child: &mut Child) -> Result<(), HarnessError> {
-    let started = Instant::now();
+fn wait_for_exit(
+    child: &mut Child,
+    started: Instant,
+    deadline: Duration,
+) -> Result<ExitStatus, CommandFailure> {
     loop {
         match child.try_wait() {
-            Ok(Some(_)) => return Ok(()),
-            Ok(None) if started.elapsed() >= DEADLINE => {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) if started.elapsed() >= deadline => {
                 // Killing and reaping is the only way to be sure the child is
                 // gone: a dropped `Child` leaves it running.
                 drop(child.kill());
                 drop(child.wait());
-                return Err(HarnessError::Deadline {
-                    backend: String::from(backend.as_str()),
-                    seconds: DEADLINE.as_secs(),
+                return Err(CommandFailure::Deadline {
+                    seconds: deadline.as_secs().max(1),
                 });
             }
             Ok(None) => thread::sleep(POLL_INTERVAL),
             Err(error) => {
-                return Err(HarnessError::Spawn {
-                    backend: String::from(backend.as_str()),
+                return Err(CommandFailure::Spawn {
                     message: error.to_string(),
                 });
             }
@@ -233,103 +354,25 @@ fn read_outcome(
 
 /// Read at most `cap` bytes from `reader`, refusing more.
 fn read_capped<R: Read>(
-    backend: BackendName<'_>,
     stream: &'static str,
     reader: R,
     cap: usize,
-) -> Result<Vec<u8>, HarnessError> {
+) -> Result<Vec<u8>, CommandFailure> {
     let mut buffer = Vec::new();
     // `take` bounds the read; the extra byte distinguishes "exactly the cap"
     // from "more than the cap" without reading an unbounded stream.
     let read = reader
         .take(cap as u64 + 1)
         .read_to_end(&mut buffer)
-        .map_err(|error| HarnessError::Spawn {
-            backend: String::from(backend.as_str()),
+        .map_err(|error| CommandFailure::Reader {
             message: error.to_string(),
         })?;
     if read > cap {
-        return Err(HarnessError::CapExceeded {
-            backend: String::from(backend.as_str()),
-            stream,
-            cap,
-        });
+        return Err(CommandFailure::CapExceeded { stream, cap });
     }
     Ok(buffer)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_stream_exactly_at_the_cap_is_accepted() {
-        let input = vec![b'x'; 64];
-        let accepted = read_capped(
-            BackendName::new("double-replay"),
-            "stdout",
-            input.as_slice(),
-            64,
-        )
-        .expect("a stream at the cap must be accepted");
-        assert_eq!(accepted, input, "the accepted bytes must be the input's");
-    }
-
-    #[test]
-    fn a_stream_one_byte_over_the_cap_is_refused() {
-        let input = vec![b'x'; 65];
-        let violation = read_capped(
-            BackendName::new("double-flooding"),
-            "stderr",
-            input.as_slice(),
-            64,
-        )
-        .expect_err("a stream over the cap must be refused");
-        assert_eq!(
-            violation.diagnostic_key(),
-            "spike.harness.process.cap",
-            "the refusal must be a cap breach"
-        );
-        assert!(
-            violation.to_string().contains("stderr"),
-            "the refusal must name the stream, got {violation}"
-        );
-    }
-
-    #[test]
-    fn a_finished_child_is_reaped_without_waiting_for_the_deadline() {
-        let mut child = Command::new("true")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("`true` must be startable");
-        let started = Instant::now();
-        wait_for_exit(BackendName::new("double-replay"), &mut child)
-            .expect("a fast child must be reaped");
-        assert!(
-            started.elapsed() < DEADLINE,
-            "the poll loop must notice an exit before the deadline"
-        );
-    }
-
-    #[test]
-    fn a_child_that_cannot_start_names_the_backend() {
-        let violation = run_backend(
-            BackendName::new("double-missing"),
-            Utf8Path::new("/nonexistent/rewrite-spike"),
-            &[],
-            Utf8Path::new("/tmp/unused-outcome.json"),
-        )
-        .expect_err("a missing executable must be reported");
-        assert_eq!(
-            violation.diagnostic_key(),
-            "spike.harness.process.spawn",
-            "the refusal must be a spawn failure"
-        );
-        assert!(
-            violation.to_string().contains("double-missing"),
-            "the refusal must name the backend, got {violation}"
-        );
-    }
-}
+#[path = "process_tests.rs"]
+mod tests;
