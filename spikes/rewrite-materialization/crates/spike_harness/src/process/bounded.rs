@@ -174,24 +174,34 @@ fn wait_with_streams(
     bounds: Bounds,
 ) -> Result<ExitStatus, CommandFailure> {
     loop {
-        if let Err(failure) = collector.drain_delivered() {
-            terminate::terminate(child);
-            return Err(failure);
-        }
-        match child.try_wait() {
+        match poll_child(child, collector, bounds) {
             Ok(Some(status)) => return Ok(status),
-            Ok(None) if bounds.started.elapsed() >= bounds.deadline => {
+            Ok(None) => {}
+            Err(failure) => {
                 terminate::terminate(child);
-                return Err(deadline_failure(bounds.deadline));
-            }
-            Ok(None) => thread::sleep(POLL_INTERVAL),
-            Err(error) => {
-                terminate::terminate(child);
-                return Err(CommandFailure::Spawn {
-                    message: error.to_string(),
-                });
+                return Err(failure);
             }
         }
+        thread::sleep(POLL_INTERVAL);
+    }
+}
+
+/// Perform one poll: check delivered streams, then the child, then the deadline.
+fn poll_child(
+    child: &mut Child,
+    collector: &mut Collector<'_>,
+    bounds: Bounds,
+) -> Result<Option<ExitStatus>, CommandFailure> {
+    collector.drain_delivered()?;
+    match child.try_wait() {
+        Ok(Some(status)) => Ok(Some(status)),
+        Ok(None) if bounds.started.elapsed() >= bounds.deadline => {
+            Err(deadline_failure(bounds.deadline))
+        }
+        Ok(None) => Ok(None),
+        Err(error) => Err(CommandFailure::Spawn {
+            message: error.to_string(),
+        }),
     }
 }
 
