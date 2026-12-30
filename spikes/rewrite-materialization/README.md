@@ -123,12 +123,13 @@ library's node kinds.
 
 1. Intent structure: the recipe is supported; at least one file is declared and
    none twice; capture names are unique and each role's indices dense; every
-   capture path is declared and agrees with its file entry; one compiler
-   identity is used throughout; each role's count and expected syntax match the
-   schema; no capture sits at a macro call site the recipe has not opted into.
-2. Each capture in intent order: provenance is acceptable, the path exists, the
-   file digest matches, the range is in bounds and on character boundaries, and
-   the snippet digest matches.
+   capture path is declared; every capture's file digest agrees with its file
+   entry; one compiler identity is used throughout; each role's count and
+   expected syntax match the schema.
+2. Each capture in intent order: provenance is acceptable (macro-expansion-only
+   is always rejected; an editable macro call site is rejected unless the
+   recipe opts in), the path exists, the file digest matches, the range is in
+   bounds and on character boundaries, and the snippet digest matches.
 
 Nothing slices or hashes a range until the range has been validated, which is
 what makes `InvalidCaptureRange` reachable instead of a panic.
@@ -142,6 +143,10 @@ The kernel sorts files by path and each file's edits by
 - no edit replaces its range with identical bytes (a no-op);
 - starts strictly increase; and
 - each edit's end is at or before the next edit's start.
+
+The first violation is reported by canonical index; at each index the edit's
+own range is checked first, then its pair with the next edit, then its no-op
+rule.
 
 Two rules are additions to [RFC 0007][rfc-0007] §6.2, chosen so that output
 never depends on emission order:
@@ -217,6 +222,42 @@ is never reported as a rejection.
 5. Run `make spike-rewrite-check` and `make spike-rewrite-fixtures`.
 
 Nothing in `spike_harness` changes.
+
+## Proof correspondence
+
+The Verus model under `verus/rewrite_edit_plan.rs` proves sequence-level
+identities for adjacent-pair disjointness, forward application, and the offset
+map. Its correspondence to `spike_plan` is by source inspection and matching
+structure, not a compiler-verified refinement: the proof does not join the
+production implementation, establish validator completeness, or fix error
+precedence. Those claims rest on the `proptest` oracles, the bounded exhaustive
+test, and the fixture pipeline.
+
+## Validation pipeline and report
+
+`rewrite-spike compare` runs the ADR 0007 pipeline for every fixture in the
+corpus: snapshot integrity, fresh backend processes (100 by default, with
+`--runs` for tests), rejection or plan canonicalization and exact range-set
+comparison, application and `after/` comparison with a unified diff on
+mismatch, untouched-byte checking, `cargo fmt --check` diagnostics, and
+baseline/candidate compiler outcomes under each requested profile. A short run
+is recorded as `not_evidential` and `compare` exits 1 even when every gate
+passes; an unknown backend is a usage error (exit 2). `--fixture-root` selects
+a corpus other than the primary `fixtures/` directory, which the end-to-end
+tests use for the one-fixture rejection corpus.
+
+The report records the schema version, backend name and double flag,
+determinism run count, toolchain commit, probe result, a digest over every
+manifest and both source trees, per-fixture gates and profile outcomes, and the
+empty reserved `dependencies` and `metrics` objects. It contains no absolute
+path, host triple, or timestamp.
+
+The `rewrite-spike fixtures` command first checks the corpus, then the
+toolchain commit against every manifest, then probes the profiles, and only
+then compiles each success fixture's `before/` and `after/` under both
+profiles. A toolchain mismatch makes both profiles unavailable and no fixture
+compiles; an expectation mismatch, an inconclusive compile, or a new warning
+fails the run rather than printing a passing table.
 
 ## Semantic notes recorded for review
 

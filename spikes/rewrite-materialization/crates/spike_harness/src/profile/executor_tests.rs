@@ -4,6 +4,7 @@
 //! budget; the tests exercise the same `super::` items as before.
 
 use super::*;
+use crate::profile::executor_env::{CANARY_SOURCE, SCRUBBED, package_manifest};
 
 #[test]
 fn an_artefact_message_names_its_package() {

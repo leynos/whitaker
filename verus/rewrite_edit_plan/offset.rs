@@ -16,6 +16,10 @@ use super::model::{
 use super::wellformed::{lemma_tail_len, lemma_well_formed_subrange};
 
 /// The bytes outside a gap map to their shifted positions in the output.
+///
+/// For every untouched position strictly inside the body, the mapped offset
+/// is strictly inside the output and holds the same byte. The end position
+/// maps to the output's end.
 pub proof fn lemma_offset_map_general(
     body: Seq<u8>,
     edits: Seq<Edit>,
@@ -34,7 +38,9 @@ pub proof fn lemma_offset_map_general(
             let output = forward_apply(body, edits, cursor);
             &&& 0 <= offset
             &&& offset <= output.len()
-            &&& (offset < output.len() ==> output[offset] == body[position as int])
+            &&& (position < body.len() ==> offset < output.len()
+                && output[offset] == body[position as int])
+            &&& (position == body.len() ==> offset == output.len())
         }),
     decreases edits.len()
 {
@@ -44,8 +50,12 @@ pub proof fn lemma_offset_map_general(
         assert(shift_before(edits, position) == 0);
         assert(output =~= body.subrange(cursor as int, body.len() as int));
         assert(0 <= offset && offset <= output.len());
-        if offset < output.len() {
+        if position < body.len() {
+            assert(offset < output.len());
             assert(output[offset] == body[position as int]);
+        }
+        if position == body.len() {
+            assert(offset == output.len());
         }
     } else {
         let first = edits[0];
@@ -94,10 +104,15 @@ pub proof fn lemma_offset_map_general(
             assert((gap + repl).len() == gap.len() + repl.len());
             assert(output.len() == gap.len() + repl.len() + tail.len());
             assert(offset <= output.len());
-            if offset < output.len() {
+            if position < body.len() {
                 assert(inner < tail.len());
+                assert(offset < output.len());
                 assert(output[offset] == tail[inner]);
                 assert(tail[inner] == body[position as int]);
+            }
+            if position == body.len() {
+                assert(inner == tail.len());
+                assert(offset == output.len());
             }
         }
     }
@@ -105,6 +120,10 @@ pub proof fn lemma_offset_map_general(
 
 /// `L-OFFSET-MAP`: a byte outside the edited ranges appears shifted by the
 /// accumulated displacement of the edits before it.
+///
+/// For a position strictly inside the body, the mapped offset is strictly
+/// inside the output and holds the same byte. The body's end maps to the
+/// output's end.
 pub proof fn lemma_offset_map(body: Seq<u8>, edits: Seq<Edit>, position: nat)
     requires
         well_formed(body, edits),
@@ -118,7 +137,9 @@ pub proof fn lemma_offset_map(body: Seq<u8>, edits: Seq<Edit>, position: nat)
             let output = forward_apply_all(body, edits);
             &&& 0 <= offset
             &&& offset <= output.len()
-            &&& (offset < output.len() ==> output[offset] == body[position as int])
+            &&& (position < body.len() ==> offset < output.len()
+                && output[offset] == body[position as int])
+            &&& (position == body.len() ==> offset == output.len())
         }),
 {
     assert forall|index: int| 0 <= index < edits.len() implies
@@ -128,25 +149,27 @@ pub proof fn lemma_offset_map(body: Seq<u8>, edits: Seq<Edit>, position: nat)
     lemma_offset_map_general(body, edits, 0, position);
 }
 
-/// The witness: a concrete plan over `"abcdef"` with a replacement, an
-/// insertion, and a pair of touching edits, whose application is known.
+/// The witness: a concrete plan over `"abcdef"` with a replacement, a
+/// zero-width insertion touching that replacement's end, and a further
+/// replacement, whose application is known.
 pub proof fn lemma_documented_witness()
     ensures
         ({
             let body = seq![97u8, 98u8, 99u8, 100u8, 101u8, 102u8];
             let edits = seq![
                 Edit { start: 0nat, end: 1nat, replacement: seq![88u8] },
-                Edit { start: 2nat, end: 2nat, replacement: seq![124u8] },
+                Edit { start: 1nat, end: 1nat, replacement: seq![124u8] },
                 Edit { start: 3nat, end: 5nat, replacement: seq![89u8, 90u8] },
             ];
             well_formed(body, edits)
-                && spec_apply(body, edits) =~= seq![88u8, 98u8, 124u8, 99u8, 89u8, 90u8, 102u8]
+                && edits[0].end == edits[1].start
+                && spec_apply(body, edits) =~= seq![88u8, 124u8, 98u8, 99u8, 89u8, 90u8, 102u8]
         }),
 {
     let body = seq![97u8, 98u8, 99u8, 100u8, 101u8, 102u8];
     let edits = seq![
         Edit { start: 0nat, end: 1nat, replacement: seq![88u8] },
-        Edit { start: 2nat, end: 2nat, replacement: seq![124u8] },
+        Edit { start: 1nat, end: 1nat, replacement: seq![124u8] },
         Edit { start: 3nat, end: 5nat, replacement: seq![89u8, 90u8] },
     ];
     assert forall|index: int| 0 <= index < edits.len() implies
@@ -163,11 +186,11 @@ pub proof fn lemma_documented_witness()
                 assert(slice_of(body, 0, 1)[0] == edits[0].replacement[0]);
             }
         } else if index == 1 {
-            assert(edits[1].start == 2nat && edits[1].end == 2nat);
-            assert(slice_of(body, 2, 2) =~= Seq::<u8>::empty()) by (compute);
+            assert(edits[1].start == 1nat && edits[1].end == 1nat);
+            assert(slice_of(body, 1, 1) =~= Seq::<u8>::empty()) by (compute);
             assert(edits[1].replacement =~= seq![124u8]) by (compute);
-            if slice_of(body, 2, 2) == edits[1].replacement {
-                assert(slice_of(body, 2, 2).len() == edits[1].replacement.len());
+            if slice_of(body, 1, 1) == edits[1].replacement {
+                assert(slice_of(body, 1, 1).len() == edits[1].replacement.len());
             }
         } else if index == 2 {
             assert(edits[2].start == 3nat && edits[2].end == 5nat);
@@ -185,12 +208,12 @@ pub proof fn lemma_documented_witness()
     by {
         if i == 0 && j == 1 {
             assert(edits[0].start == 0nat && edits[0].end == 1nat);
-            assert(edits[1].start == 2nat);
+            assert(edits[1].start == 1nat && edits[1].end == 1nat);
         } else if i == 0 && j == 2 {
             assert(edits[0].start == 0nat && edits[0].end == 1nat);
             assert(edits[2].start == 3nat);
         } else if i == 1 && j == 2 {
-            assert(edits[1].start == 2nat && edits[1].end == 2nat);
+            assert(edits[1].start == 1nat && edits[1].end == 1nat);
             assert(edits[2].start == 3nat);
         } else {
             assert(false);
@@ -210,9 +233,13 @@ pub proof fn lemma_documented_witness()
     });
     assert(prefix_before(body, last_edit(edits)) =~= seq![97u8, 98u8, 99u8]);
     assert(suffix_after(body, last_edit(edits)) =~= seq![102u8]);
+    assert(edits_before_last(edits) =~= seq![
+        Edit { start: 0nat, end: 1nat, replacement: seq![88u8] },
+        Edit { start: 1nat, end: 1nat, replacement: seq![124u8] },
+    ]);
     assert(spec_apply(prefix_before(body, last_edit(edits)), edits_before_last(edits))
-        =~= seq![88u8, 98u8, 124u8, 99u8]);
-    assert(spec_apply(body, edits) =~= seq![88u8, 98u8, 124u8, 99u8, 89u8, 90u8, 102u8]);
+        =~= seq![88u8, 124u8, 98u8, 99u8]);
+    assert(spec_apply(body, edits) =~= seq![88u8, 124u8, 98u8, 99u8, 89u8, 90u8, 102u8]);
 }
 
 

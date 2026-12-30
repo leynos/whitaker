@@ -80,22 +80,25 @@ impl<'s> PreparedIntent<'s> {
 /// 1. Intent structure:
 ///    1. the recipe kind is one this spike supports;
 ///    2. at least one file is declared, and no path is declared twice;
-///    3. every capture name is unique;
+///    3. every capture name is well formed, unique, and its role's indices run from zero with no
+///       gaps;
 ///    4. every capture path is declared;
-///    5. each capture's file digest equals its file entry's digest;
-///    6. each capture's file digest matches every other capture's;
-///    7. one compiler identity is used throughout;
-///    8. every role supplies its declared count and expected syntax;
-///    9. no capture sits at a macro call site the recipe has not opted into.
+///    5. each capture's file digest equals its file entry's digest, and each capture's file digest
+///       matches every other capture's;
+///    6. one compiler identity is used throughout;
+///    7. every role supplies its declared count and expected syntax.
 /// 2. Then, for each capture in intent order:
-///    1. its expansion provenance is acceptable;
+///    1. its expansion provenance is acceptable: macro-expansion-only is always rejected, and an
+///       editable macro call site is rejected unless the recipe opts in;
 ///    2. its path exists in `sources`;
 ///    3. the file's digest matches the capture's;
 ///    4. its range is in bounds and on character boundaries;
 ///    5. the bytes at its range hash to its snippet digest.
 ///
-/// Nothing slices or hashes a range until step 2.4 has passed, which is what
-/// makes [`crate::range::RangeFault`] reachable instead of a panic.
+/// Structure rule 4 is checked over every capture before rule 5 begins, so an
+/// undeclared path on a later capture outranks a stale digest on an earlier
+/// one. Nothing slices or hashes a range until step 2.4 has passed, which is
+/// what makes [`crate::range::RangeFault`] reachable instead of a panic.
 ///
 /// # Errors
 ///
@@ -108,7 +111,7 @@ pub fn prepare_intent<'s>(
         kind: intent.recipe.kind.clone(),
     })?;
     validate_structure(intent, &schema)?;
-    let captures = validate_captures(sources, intent)?;
+    let captures = validate_captures(sources, intent, &schema)?;
     Ok(PreparedIntent {
         intent,
         schema,
@@ -175,11 +178,22 @@ fn is_dense(indices: &mut [u16]) -> bool {
     indices.iter().copied().eq(0..expected_end)
 }
 
-/// Check that each capture's path is declared and agrees with its file entry.
+/// Check that every capture's path is declared, then that each agrees with its
+/// file entry's digest.
+///
+/// The two passes encode rule 1.4 before rule 1.5: an undeclared path anywhere
+/// in the intent outranks a digest mismatch on an earlier capture.
 fn check_capture_paths(intent: &SpikeIntent) -> Result<(), SpikeError> {
+    if intent
+        .captures
+        .iter()
+        .any(|capture| intent.file(&capture.path).is_none())
+    {
+        return Err(malformed(IntentFault::UndeclaredPath));
+    }
     for capture in &intent.captures {
         let Some(declared) = intent.file(&capture.path) else {
-            return Err(malformed(IntentFault::UndeclaredPath));
+            continue;
         };
         if declared.base_file_sha256 != capture.base_file_sha256 {
             return Err(malformed(IntentFault::FileDigestMismatch));
@@ -213,13 +227,6 @@ fn check_roles(intent: &SpikeIntent, schema: &RecipeSchema) -> Result<(), SpikeE
         if role.expected != capture.expected_syntax {
             return Err(malformed(IntentFault::RoleSyntaxMismatch));
         }
-        if capture.expansion == ExpansionProvenance::EditableMacroCallSite
-            && !schema.allows_macro_call_site
-        {
-            return Err(SpikeError::MacroCallSiteNotAllowed {
-                capture: capture.name.clone(),
-            });
-        }
         let count = counts.entry(capture.name.role()).or_insert(0);
         *count = count.saturating_add(1);
     }
@@ -236,11 +243,12 @@ fn check_roles(intent: &SpikeIntent, schema: &RecipeSchema) -> Result<(), SpikeE
 fn validate_captures<'s>(
     sources: &'s SourceMap,
     intent: &'s SpikeIntent,
+    schema: &RecipeSchema,
 ) -> Result<Vec<ValidatedCapture<'s>>, SpikeError> {
     intent
         .captures
         .iter()
-        .map(|capture| validate_capture(sources, capture))
+        .map(|capture| validate_capture(sources, capture, schema))
         .collect()
 }
 
@@ -248,11 +256,20 @@ fn validate_captures<'s>(
 fn validate_capture<'s>(
     sources: &'s SourceMap,
     capture: &'s SemanticCapture,
+    schema: &RecipeSchema,
 ) -> Result<ValidatedCapture<'s>, SpikeError> {
-    if capture.expansion == ExpansionProvenance::MacroExpansionOnly {
-        return Err(SpikeError::MacroExpansionOnly {
-            capture: capture.name.clone(),
-        });
+    match capture.expansion {
+        ExpansionProvenance::MacroExpansionOnly => {
+            return Err(SpikeError::MacroExpansionOnly {
+                capture: capture.name.clone(),
+            });
+        }
+        ExpansionProvenance::EditableMacroCallSite if !schema.allows_macro_call_site => {
+            return Err(SpikeError::MacroCallSiteNotAllowed {
+                capture: capture.name.clone(),
+            });
+        }
+        ExpansionProvenance::SourceAuthored | ExpansionProvenance::EditableMacroCallSite => {}
     }
     let Some(source) = sources.get(&capture.path) else {
         return Err(SpikeError::MissingSource {

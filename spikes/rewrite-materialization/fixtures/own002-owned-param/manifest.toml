@@ -12,9 +12,9 @@ signature_change = "private"
 
 [files]
 "Cargo.toml" = "4bd6b3efffa353c7f9eb577028cf019a80402827035e5575b0146e6367e28662"
-"src/alpha.rs" = "2c2c700c1fa2d52496cc8bcfe46a105d9cc7306bd32dedbde400f48b6b8c1af4"
+"src/alpha.rs" = "30e6ea7c31aa86536d94c2a105b58a5c17dbf3e3ed7fe9b65f3c9fcc2d41b68f"
 "src/beta.rs" = "5d5b8a889a8e5a119420397c9b01f4b1b7289fcce75ad8610241dec091af4f20"
-"src/lib.rs" = "31115ae970846e8342c0f86b6e04128ea52db9a76ade52b2d4d864236f818d3c"
+"src/lib.rs" = "097b33fc7f04f828baac45d54163e4f4b6727ef7109ed2ba623bfa5fd531ee0e"
 
 [[captures]]
 name = "param_type"
@@ -30,7 +30,7 @@ name = "clone_arg.0"
 path = "src/alpha.rs"
 node_identity = { kind = "expression", owner_def_path = "crate::alpha::total", syntax_fingerprint = "method(name,clone,[])" }
 expansion = "source_authored"
-range = [265, 277]
+range = [267, 279]
 text = "name.clone()"
 expected_syntax = "method_call_expression"
 
@@ -63,7 +63,7 @@ original = "String"
 
 [[expect.edits]]
 path = "src/alpha.rs"
-range = [265, 277]
+range = [267, 279]
 replacement = "&name"
 original = "name.clone()"
 

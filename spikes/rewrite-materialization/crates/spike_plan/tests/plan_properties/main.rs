@@ -12,4 +12,5 @@
 
 mod concrete;
 mod generators;
+mod no_panic;
 mod properties;

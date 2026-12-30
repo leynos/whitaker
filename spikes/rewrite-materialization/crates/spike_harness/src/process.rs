@@ -97,6 +97,10 @@ pub fn run_backend(
     arguments: &[String],
     outcome_path: &Utf8Path,
 ) -> Result<ProcessOutcome, HarnessError> {
+    if outcome_path.exists() {
+        std::fs::remove_file(outcome_path)
+            .map_err(|error| HarnessError::write(outcome_path, error))?;
+    }
     let mut child = spawn(backend, executable, arguments, outcome_path)?;
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();

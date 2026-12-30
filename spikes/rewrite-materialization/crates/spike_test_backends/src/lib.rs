@@ -16,3 +16,12 @@
 mod doubles;
 
 pub use doubles::{ReplayPlan, all, with_replay, with_replay_named};
+
+/// The backend name whose process writes its outcome and then exits one.
+///
+/// The materialization command owns the process boundary, so it asks this
+/// predicate after writing the outcome whether the double requests a
+/// post-write failure. Keeping the predicate in the test-backend package
+/// leaves the production contract and the harness unaware of test doubles.
+#[must_use]
+pub fn exits_after_write(backend: &str) -> bool { backend == "double-exit-failure" }

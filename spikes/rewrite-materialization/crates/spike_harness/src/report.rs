@@ -31,7 +31,7 @@ pub struct GateOutcome {
     pub verdict: Verdict,
     /// What was observed.
     pub detail: String,
-    /// A note, such as "not evidential", when one applies.
+    /// A note, such as `not_evidential`, when one applies.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
 }
@@ -101,6 +101,49 @@ pub struct ProfileOutcome {
     /// The error codes, which are empty unless the outcome is a rejection.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub codes: Vec<String>,
+    /// The warning codes, sorted and de-duplicated.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warning_codes: Vec<String>,
+    /// Why an outcome was inconclusive, when it was.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub cause: String,
+}
+
+/// What the capability probe found, recorded in every report.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProbeSummary {
+    /// Whether both profiles were distinguishable.
+    pub available: bool,
+    /// Why not, when they were not.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub cause: String,
+    /// The NLL profile's flags, empty on the pinned nightly.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nll_flags: Vec<String>,
+    /// The Polonius profile's flags.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub polonius_flags: Vec<String>,
+}
+
+impl ProbeSummary {
+    /// Summarize a probe result.
+    #[must_use]
+    pub fn from_result(result: &crate::profile::ProbeResult) -> Self {
+        match result {
+            crate::profile::ProbeResult::Available { nll, polonius } => Self {
+                available: true,
+                cause: String::new(),
+                nll_flags: nll.flags.clone(),
+                polonius_flags: polonius.flags.clone(),
+            },
+            crate::profile::ProbeResult::Unavailable { cause } => Self {
+                available: false,
+                cause: cause.clone(),
+                nll_flags: Vec::new(),
+                polonius_flags: Vec::new(),
+            },
+        }
+    }
 }
 
 /// One fixture's results.
@@ -132,6 +175,14 @@ impl FixtureReport {
     pub fn first_failure(&self) -> Option<&GateOutcome> {
         self.gates.iter().find(|gate| !gate.is_passed())
     }
+
+    /// Return whether this fixture is eligible evidence for a backend.
+    ///
+    /// A short determinism run is recorded as a passed gate with a
+    /// `not_evidential` note so tests can use three runs, but it can never
+    /// make a backend eligible (decision `D11`).
+    #[must_use]
+    pub fn is_eligible(&self) -> bool { self.determinism_evidential && self.all_gates_passed() }
 }
 
 /// The whole run's report.
@@ -145,6 +196,11 @@ pub struct SpikeReport {
     pub is_test_double: bool,
     /// The determinism run count the pipeline used.
     pub determinism_runs: usize,
+    /// The compiler commit hash the run was made under, when known.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub toolchain_commit: String,
+    /// The capability probe's result.
+    pub probe: ProbeSummary,
     /// A digest over every manifest and source file, so two reports can be
     /// shown to describe the same corpus.
     pub corpus_digest: String,
@@ -174,44 +230,85 @@ impl SpikeReport {
                 .map(|gate| (fixture.fixture.as_str(), gate))
         })
     }
+
+    /// Return whether the report can make the backend eligible.
+    ///
+    /// Every fixture must pass every gate and carry evidential determinism
+    /// runs. The CLI uses this rather than [`Self::all_gates_passed`] so a
+    /// short `--runs` test count cannot report a passing comparison.
+    #[must_use]
+    pub fn is_eligible(&self) -> bool {
+        self.determinism_runs >= crate::determinism::EVIDENTIAL_RUNS
+            && self.fixtures.iter().all(FixtureReport::is_eligible)
+    }
+}
+
+/// The run-wide fields a report carries besides its per-fixture entries.
+pub struct ReportHeader<'a> {
+    /// The backend's registry name.
+    pub backend: &'a str,
+    /// The determinism run count the pipeline used.
+    pub runs: usize,
+    /// The loaded corpus the report describes.
+    pub corpus: &'a LoadedCorpus,
+    /// The compiler commit hash the run was made under, when known.
+    pub toolchain_commit: &'a str,
+    /// The capability probe's result.
+    pub probe: &'a ProbeSummary,
 }
 
 /// Build the report for a completed run.
 #[must_use]
-pub fn build_report(
-    backend: &str,
-    runs: usize,
-    corpus: &LoadedCorpus,
-    fixtures: Vec<FixtureReport>,
-) -> SpikeReport {
+pub fn build_report(header: &ReportHeader<'_>, fixtures: Vec<FixtureReport>) -> SpikeReport {
     SpikeReport {
         schema_version: SCHEMA_VERSION,
-        backend: String::from(backend),
-        is_test_double: spike_contract::is_test_double(backend),
-        determinism_runs: runs,
-        corpus_digest: corpus_digest(corpus),
+        backend: String::from(header.backend),
+        is_test_double: spike_contract::is_test_double(header.backend),
+        determinism_runs: header.runs,
+        toolchain_commit: String::from(header.toolchain_commit),
+        probe: header.probe.clone(),
+        corpus_digest: corpus_digest(header.corpus),
         fixtures,
         dependencies: serde_json::Value::Object(serde_json::Map::new()),
         metrics: serde_json::Value::Object(serde_json::Map::new()),
     }
 }
 
-/// Return a digest over every manifest field and source byte in `corpus`.
+/// Return a digest over everything in `corpus`: every fixture's raw manifest
+/// text and every source file in both `before/` and `after/`.
 ///
 /// It is built by walking the corpus in path order and hashing each file's
 /// digest into one accumulator, so it is a pure function of the corpus and
-/// independent of the host it was computed on.
+/// independent of the host it was computed on. Hashing the manifest's raw text
+/// rather than its parsed fields means an edit to any manifest value changes
+/// the digest even if the parsed intent does not.
 fn corpus_digest(corpus: &LoadedCorpus) -> String {
     let mut accumulated = String::new();
     for loaded in &corpus.fixtures {
         accumulated.push_str(&loaded.fixture.manifest.fixture);
         accumulated.push('\n');
+        accumulated.push_str("manifest\u{0}");
+        accumulated.push_str(
+            &spike_contract::Sha256Digest::of_bytes(loaded.manifest_text.as_bytes()).to_string(),
+        );
+        accumulated.push('\n');
         for (path, text) in &loaded.before {
+            accumulated.push_str("before\u{0}");
             accumulated.push_str(path.as_str());
             accumulated.push('\u{0}');
             accumulated
                 .push_str(&spike_contract::Sha256Digest::of_bytes(text.as_bytes()).to_string());
             accumulated.push('\n');
+        }
+        if let Some(after) = &loaded.after {
+            for (path, text) in after {
+                accumulated.push_str("after\u{0}");
+                accumulated.push_str(path.as_str());
+                accumulated.push('\u{0}');
+                accumulated
+                    .push_str(&spike_contract::Sha256Digest::of_bytes(text.as_bytes()).to_string());
+                accumulated.push('\n');
+            }
         }
     }
     spike_contract::Sha256Digest::of_bytes(accumulated.as_bytes()).to_string()
@@ -242,132 +339,5 @@ pub fn write(path: &Utf8Path, report: &SpikeReport) -> Result<(), HarnessError> 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::fixture::loader::load_corpus;
-
-    fn gate(name: &str, verdict: Verdict) -> GateOutcome {
-        GateOutcome::new(name, verdict, "detail")
-    }
-
-    #[test]
-    fn a_fixture_fails_on_its_first_non_passing_gate() {
-        let fixture = FixtureReport {
-            fixture: String::from("own001"),
-            confidence: SemanticConfidence::ReviewRequired,
-            verified_files: 1,
-            determinism_runs: 3,
-            determinism_evidential: false,
-            gates: vec![
-                gate("determinism", Verdict::Passed),
-                gate("plan", Verdict::Failed),
-                gate("rewritten", Verdict::Passed),
-            ],
-            profiles: Vec::new(),
-        };
-        assert!(
-            !fixture.all_gates_passed(),
-            "a failed gate must fail the fixture"
-        );
-        assert_eq!(
-            fixture.first_failure().map(|gate| gate.gate.as_str()),
-            Some("plan"),
-            "the first failure must be named"
-        );
-    }
-
-    #[test]
-    fn an_inconclusive_gate_also_fails_the_fixture() {
-        // An inconclusive gate is not a pass: a backend is never eligible on
-        // evidence that was never produced.
-        let fixture = FixtureReport {
-            fixture: String::from("own001"),
-            confidence: SemanticConfidence::Mechanical,
-            verified_files: 1,
-            determinism_runs: 100,
-            determinism_evidential: true,
-            gates: vec![gate("determinism", Verdict::Inconclusive)],
-            profiles: Vec::new(),
-        };
-        assert!(
-            !fixture.all_gates_passed(),
-            "an inconclusive gate must not pass the fixture"
-        );
-    }
-
-    #[test]
-    fn the_report_records_a_test_double_by_its_name() {
-        let corpus = LoadedCorpus {
-            fixtures: Vec::new(),
-        };
-        let report = build_report("double-replay", 3, &corpus, Vec::new());
-        assert!(
-            report.is_test_double,
-            "a `double-` name must be recorded as a double"
-        );
-        let real = build_report("ast-grep", 3, &corpus, Vec::new());
-        assert!(
-            !real.is_test_double,
-            "a real backend name must not be recorded as a double"
-        );
-    }
-
-    #[test]
-    fn the_schema_version_is_recorded() {
-        let corpus = LoadedCorpus {
-            fixtures: Vec::new(),
-        };
-        let report = build_report("double-replay", 3, &corpus, Vec::new());
-        assert_eq!(
-            report.schema_version, SCHEMA_VERSION,
-            "the report must record its schema version"
-        );
-    }
-
-    #[test]
-    fn the_reserved_sections_serialize_as_empty_objects() {
-        let corpus = LoadedCorpus {
-            fixtures: Vec::new(),
-        };
-        let report = build_report("double-replay", 3, &corpus, Vec::new());
-        let json = serde_json::to_string(&report).expect("the report must serialize");
-        assert!(
-            json.contains("\"dependencies\":{}"),
-            "the reserved dependencies section must be an empty object, got {json}"
-        );
-        assert!(
-            json.contains("\"metrics\":{}"),
-            "the reserved metrics section must be an empty object"
-        );
-    }
-
-    #[test]
-    fn a_report_carries_no_absolute_path_or_time() {
-        // The guarantee that makes two reports comparable across hosts.
-        let corpus = LoadedCorpus {
-            fixtures: Vec::new(),
-        };
-        let report = build_report("double-replay", 3, &corpus, Vec::new());
-        let json = serde_json::to_string(&report).expect("the report must serialize");
-        assert!(
-            !json.contains("\"/"),
-            "an absolute POSIX path must not appear, got {json}"
-        );
-        assert!(
-            !json.contains("time"),
-            "a wall-clock field must not appear, got {json}"
-        );
-    }
-
-    #[test]
-    fn the_corpus_digest_is_a_pure_function_of_the_corpus() {
-        let corpus = load_corpus(camino::Utf8Path::new("fixtures")).unwrap_or(LoadedCorpus {
-            fixtures: Vec::new(),
-        });
-        assert_eq!(
-            corpus_digest(&corpus),
-            corpus_digest(&corpus),
-            "the digest must be stable"
-        );
-    }
-}
+#[path = "report_tests.rs"]
+mod tests;

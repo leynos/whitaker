@@ -13,7 +13,7 @@ fn render_label(label: &str) -> usize {
 
 /// Renders one label from the `alpha` module.
 pub fn alpha_total(name: &str) -> usize {
-    alpha::total(name)
+    alpha::total(name.to_owned())
 }
 
 /// Renders the labels from the `beta` module.

@@ -247,11 +247,49 @@ fn a_structure_fault_outranks_every_capture_fault() {
     // Phase one must complete before phase two begins, so structure wins.
     let mut intent = valid_intent();
     capture_at_mut(&mut intent, 0).snippet_sha256 = digest_of("wrong");
-    capture_at_mut(&mut intent, 1).expansion = ExpansionProvenance::EditableMacroCallSite;
+    capture_at_mut(&mut intent, 1).expected_syntax = ExpectedSyntax::Expression;
     assert_eq!(
         error_for(&intent).diagnostic_key(),
-        "spike.capture.macro.call_site_not_allowed",
+        "spike.intent.role.syntax_mismatch",
         "an intent-structure fault must outrank a capture-content fault"
+    );
+}
+
+#[test]
+fn a_later_undeclared_path_outranks_an_earlier_stale_digest() {
+    // Rule 1.4 (every path declared) completes over the whole intent before
+    // rule 1.5 (file digests agree) begins, so the later undeclared path wins
+    // over the earlier mismatch.
+    let mut intent = valid_intent();
+    capture_at_mut(&mut intent, 0).base_file_sha256 = digest_of("different");
+    capture_at_mut(&mut intent, 1).path = path("src/other.rs");
+    assert_eq!(
+        error_for(&intent).diagnostic_key(),
+        "spike.intent.capture.undeclared_path",
+        "an undeclared path must outrank a file-digest mismatch"
+    );
+}
+
+#[test]
+fn a_macro_call_site_is_a_per_capture_provenance_fault() {
+    // Provenance is phase two, in intent order: a later macro call site does
+    // not pre-empt an earlier stale snippet, while a macro call site on the
+    // first capture outranks a stale snippet on that same capture.
+    let mut later = valid_intent();
+    capture_at_mut(&mut later, 0).snippet_sha256 = digest_of("wrong");
+    capture_at_mut(&mut later, 1).expansion = ExpansionProvenance::EditableMacroCallSite;
+    assert_eq!(
+        error_for(&later).diagnostic_key(),
+        "spike.capture.stale.snippet",
+        "the earliest capture's content fault wins when provenance is per capture"
+    );
+    let mut same = valid_intent();
+    capture_at_mut(&mut same, 0).snippet_sha256 = digest_of("wrong");
+    capture_at_mut(&mut same, 0).expansion = ExpansionProvenance::EditableMacroCallSite;
+    assert_eq!(
+        error_for(&same).diagnostic_key(),
+        "spike.capture.macro.call_site_not_allowed",
+        "provenance on a capture outranks that capture's snippet digest"
     );
 }
 

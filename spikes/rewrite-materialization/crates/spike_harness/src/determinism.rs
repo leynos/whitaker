@@ -56,6 +56,13 @@ pub enum Determinism {
         /// What went wrong.
         error: HarnessError,
     },
+    /// Every run agreed, but on a failure exit status.
+    Failed {
+        /// How many runs exited non-zero with the same bytes.
+        runs: usize,
+        /// The agreed exit status, which is not success.
+        exit_status: String,
+    },
 }
 
 impl Determinism {
@@ -70,6 +77,10 @@ impl Determinism {
     #[must_use]
     pub const fn is_divergence(&self) -> bool { matches!(self, Self::Diverged { .. }) }
 
+    /// Return whether every run agreed on a failing exit status.
+    #[must_use]
+    pub const fn is_failure(&self) -> bool { matches!(self, Self::Failed { .. }) }
+
     /// Return the agreed outcome bytes, when every run agreed.
     #[must_use]
     pub fn reference_bytes(&self) -> Option<&[u8]> {
@@ -77,7 +88,7 @@ impl Determinism {
             Self::Agreed {
                 reference_bytes, ..
             } => Some(reference_bytes),
-            Self::Diverged { .. } | Self::Inconclusive { .. } => None,
+            Self::Diverged { .. } | Self::Failed { .. } | Self::Inconclusive { .. } => None,
         }
     }
 
@@ -86,7 +97,7 @@ impl Determinism {
     pub fn exit_status(&self) -> Option<&str> {
         match self {
             Self::Agreed { exit_status, .. } => Some(exit_status),
-            Self::Diverged { .. } | Self::Inconclusive { .. } => None,
+            Self::Diverged { .. } | Self::Failed { .. } | Self::Inconclusive { .. } => None,
         }
     }
 }
@@ -111,6 +122,12 @@ where
             // runs would only add more of the same infrastructure noise.
             Err(error) => return Determinism::Inconclusive { run, error },
         };
+        if !outcome.succeeded() {
+            return Determinism::Failed {
+                runs: run.saturating_add(1),
+                exit_status: outcome.exit_status,
+            };
+        }
         let Some(bytes) = outcome.outcome_bytes else {
             return Determinism::Inconclusive {
                 run,
@@ -200,6 +217,12 @@ pub fn run_backend_determinism(
         .map_err(|error| HarnessError::write(run.outcome_directory, error))?;
     Ok(run_determinism(runs, |index| {
         let path = run.outcome_directory.join(format!("outcome-{index}.json"));
+        // Clear any outcome left by an earlier invocation before starting the
+        // child, so a backend that writes nothing cannot be scored on a stale
+        // file from a different backend.
+        if path.exists() {
+            std::fs::remove_file(&path).map_err(|error| HarnessError::write(&path, error))?;
+        }
         run_backend(
             BackendName::new(run.backend),
             run.executable,
@@ -302,6 +325,25 @@ mod tests {
         assert!(
             !result.is_divergence(),
             "an infrastructure fault must never be reported as divergence"
+        );
+    }
+
+    #[test]
+    fn a_non_zero_exit_is_a_failure_not_an_agreement() {
+        let failed = ProcessOutcome {
+            outcome_bytes: Some(b"plan".to_vec()),
+            exit_status: String::from("exit status: 1"),
+            exit_code: Some(1),
+            stderr: String::new(),
+        };
+        let result = run_determinism(3, |_| Ok(failed.clone()));
+        assert!(
+            matches!(result, Determinism::Failed { runs: 1, .. }),
+            "a failing exit status must be a failure, got {result:?}"
+        );
+        assert!(
+            result.reference_bytes().is_none() && !result.is_evidential(100),
+            "a failure exposes no plan and is never evidential"
         );
     }
 

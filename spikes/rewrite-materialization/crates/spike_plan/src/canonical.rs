@@ -207,37 +207,58 @@ fn compare_edits(left: &TextEdit, right: &TextEdit) -> std::cmp::Ordering {
 /// This is the adjacency check the `L-ADJACENT-IMPLIES-PAIRWISE` lemma
 /// justifies: starts strictly increase, so checking each adjacent pair is
 /// enough to establish pairwise disjointness.
+///
+/// Violations are reported by canonical index: at index `i` the edit's own
+/// range and boundaries are checked, then its pair with edit `i + 1`, then
+/// its no-op rule. The fixed order stops a later edit's own fault from
+/// masking an earlier pair conflict, or a pair with the next edit from being
+/// hidden by a no-op at this index.
 fn check_edits(
     path: &WorkspaceRelativePath,
     edits: &[TextEdit],
     source: &str,
 ) -> Result<(), PlanViolation> {
     for (index, edit) in edits.iter().enumerate() {
-        check_edit(path, index, edit, source)?;
-    }
-    for (index, pair) in edits.windows(2).enumerate() {
-        let (Some(first), Some(second)) = (pair.first(), pair.get(1)) else {
-            continue;
-        };
-        check_adjacent(path, index, first, second)?;
+        check_range(path, index, edit, source)?;
+        if let Some(next) = edits.get(index + 1) {
+            check_adjacent(path, index, edit, next)?;
+        }
+        check_no_op(path, index, edit, source)?;
     }
     Ok(())
 }
 
-/// Validate one edit's range, boundaries, and non-no-op rule.
-fn check_edit(
+/// Validate one edit's range and UTF-8 boundaries.
+fn check_range(
     path: &WorkspaceRelativePath,
     index: usize,
     edit: &TextEdit,
     source: &str,
 ) -> Result<(), PlanViolation> {
-    let invalid = |fault| PlanViolation::InvalidRange {
-        path: path.clone(),
-        index,
-        fault,
-    };
-    edit.range.validate_in(source).map_err(invalid)?;
-    let replaced = edit.range.slice(source).map_err(invalid)?;
+    edit.range
+        .validate_in(source)
+        .map_err(|fault| PlanViolation::InvalidRange {
+            path: path.clone(),
+            index,
+            fault,
+        })
+}
+
+/// Reject an edit whose replacement equals the bytes it replaces.
+fn check_no_op(
+    path: &WorkspaceRelativePath,
+    index: usize,
+    edit: &TextEdit,
+    source: &str,
+) -> Result<(), PlanViolation> {
+    let replaced = edit
+        .range
+        .slice(source)
+        .map_err(|fault| PlanViolation::InvalidRange {
+            path: path.clone(),
+            index,
+            fault,
+        })?;
     if replaced == edit.replacement {
         return Err(PlanViolation::NoOpEdit {
             path: path.clone(),

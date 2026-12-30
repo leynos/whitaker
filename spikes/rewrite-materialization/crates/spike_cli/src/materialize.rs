@@ -48,20 +48,27 @@ fn materialize(arguments: &[String]) -> Result<(), String> {
     // a double cannot reach the manifest itself.
     let replay = replay_for(&loaded.fixture.manifest);
     let backend = registry::backend_with_replay(&options.backend, &replay)
-        .ok_or_else(|| format!("no backend named `{}` is registered", options.backend))?;
+        .ok_or_else(|| format!("no backend named {} is registered", options.backend))?;
     let sources = restrict_to_declared(&loaded.before, &loaded.fixture.intent);
     let outcome = match backend.materialize(&sources, &loaded.fixture.intent) {
         Ok(plan) => MaterializeOutcome::Planned {
             outcome_schema_version: OUTCOME_SCHEMA_VERSION,
             raw_plan: plan,
         },
-        Err(error) => MaterializeOutcome::Rejected {
-            outcome_schema_version: OUTCOME_SCHEMA_VERSION,
-            error: error.to_string(),
-            diagnostic: error.stable_diagnostic(),
-        },
+        Err(error) => {
+            let diagnostic = error.stable_diagnostic();
+            MaterializeOutcome::Rejected {
+                outcome_schema_version: OUTCOME_SCHEMA_VERSION,
+                error,
+                diagnostic,
+            }
+        }
     };
-    write_outcome(&options.outcome, &outcome)
+    write_outcome(&options.outcome, &outcome)?;
+    if spike_test_backends::exits_after_write(&options.backend) {
+        std::process::exit(1);
+    }
+    Ok(())
 }
 
 /// Build the expected plan a fixture's manifest declares.

@@ -8,6 +8,7 @@ use super::fixtures::{
     capture_at_mut,
     digest_of,
     error_for,
+    file_at_mut,
     name,
     prefix_digest,
     valid_intent,
@@ -17,6 +18,7 @@ use super::fixtures::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum InjectedFault {
     StaleSnippet,
+    StaleFile,
     ReversedRange,
     MacroExpansion,
     UndeclaredRole,
@@ -28,6 +30,7 @@ impl InjectedFault {
     const fn key(self) -> &'static str {
         match self {
             Self::StaleSnippet => "spike.capture.stale.snippet",
+            Self::StaleFile => "spike.capture.stale.file",
             Self::ReversedRange => "spike.capture.range.invalid",
             Self::MacroExpansion => "spike.capture.macro.expansion_only",
             Self::UndeclaredRole => "spike.intent.capture.undeclared_role",
@@ -41,10 +44,12 @@ impl InjectedFault {
             // Structure faults are phase one.
             Self::DuplicateName => 0,
             Self::UndeclaredRole => 1,
-            // Capture faults are phase two, in intent order and then by kind.
+            // Capture faults are phase two, in the documented order:
+            // provenance, file digest, range, snippet digest.
             Self::MacroExpansion => 2,
-            Self::ReversedRange => 3,
-            Self::StaleSnippet => 4,
+            Self::StaleFile => 3,
+            Self::ReversedRange => 4,
+            Self::StaleSnippet => 5,
         }
     }
 
@@ -52,6 +57,16 @@ impl InjectedFault {
     fn apply(self, intent: &mut SpikeIntent) {
         match self {
             Self::StaleSnippet => capture_at_mut(intent, 0).snippet_sha256 = digest_of("wrong"),
+            Self::StaleFile => {
+                // Keep the intent self-consistent so only the source
+                // comparison fails, then put the same stale digest on every
+                // capture so no capture can pass the file check early.
+                let stale = digest_of("a different source");
+                file_at_mut(intent, 0).base_file_sha256 = stale;
+                for capture in &mut intent.captures {
+                    capture.base_file_sha256 = stale;
+                }
+            }
             Self::ReversedRange => capture_at_mut(intent, 0).range = ByteRange::new(9, 2),
             Self::MacroExpansion => {
                 capture_at_mut(intent, 0).expansion = ExpansionProvenance::MacroExpansionOnly;
@@ -78,6 +93,7 @@ impl InjectedFault {
 pub(super) fn fault_set() -> impl Strategy<Value = Vec<InjectedFault>> {
     let all = [
         InjectedFault::StaleSnippet,
+        InjectedFault::StaleFile,
         InjectedFault::ReversedRange,
         InjectedFault::MacroExpansion,
         InjectedFault::UndeclaredRole,
@@ -127,7 +143,21 @@ fn the_property_covers_every_fault_class() {
     }
     assert_eq!(
         seen.len(),
-        5,
+        6,
         "every fault class must be generated at least once, saw {seen:?}"
+    );
+}
+
+#[test]
+fn a_stale_file_digest_outranks_a_reversed_range() {
+    // The file-digest check precedes range validation. A swap of the two
+    // checks must fail on this case, which carries both faults.
+    let mut intent = valid_intent();
+    InjectedFault::StaleFile.apply(&mut intent);
+    InjectedFault::ReversedRange.apply(&mut intent);
+    assert_eq!(
+        error_for(&intent).diagnostic_key(),
+        "spike.capture.stale.file",
+        "the file digest must be checked before the range"
     );
 }

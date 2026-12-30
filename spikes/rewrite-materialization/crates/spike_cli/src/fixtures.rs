@@ -16,7 +16,7 @@ use std::{io::Write, process::ExitCode};
 
 use camino::{Utf8Path, Utf8PathBuf};
 
-use crate::reporter::Reporter;
+use crate::{Runtime, reporter::Reporter};
 
 /// The subcommand's exit code when an expectation did not hold.
 const FAILED: u8 = 1;
@@ -24,9 +24,10 @@ const FAILED: u8 = 1;
 /// Run the subcommand with `arguments` and return the process exit code.
 pub fn run<Out: Write, Err: Write>(
     arguments: &[String],
+    runtime: Option<&Runtime>,
     reporter: &mut Reporter<Out, Err>,
 ) -> ExitCode {
-    match fixtures(arguments, reporter) {
+    match fixtures(arguments, runtime, reporter) {
         Ok(()) => ExitCode::SUCCESS,
         Err(failure) => {
             reporter.error(&format!("rewrite-spike fixtures: {failure}"));
@@ -38,10 +39,14 @@ pub fn run<Out: Write, Err: Write>(
 /// Execute the corpus and compiler checks.
 fn fixtures<Out: Write, Err: Write>(
     arguments: &[String],
+    runtime: Option<&Runtime>,
     reporter: &mut Reporter<Out, Err>,
 ) -> Result<(), String> {
     let root = root_from(arguments)?;
-    let report = spike_harness::fixture_run::run(&root).map_err(|error| error.to_string())?;
+    let env = runtime.ok_or_else(|| String::from("the runtime environment is unavailable"))?;
+    let mut executor = env.executor();
+    let report =
+        spike_harness::fixture_run::run(&root, &mut executor).map_err(|error| error.to_string())?;
     reporter.text(&report.text);
     if report.passed {
         Ok(())

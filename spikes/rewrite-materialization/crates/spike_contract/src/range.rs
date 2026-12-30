@@ -26,7 +26,8 @@ pub struct ByteRange {
 }
 
 /// Why a range is not usable against a particular source string.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum RangeFault {
     /// `start > end`.

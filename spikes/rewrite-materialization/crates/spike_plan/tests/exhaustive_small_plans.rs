@@ -170,22 +170,44 @@ fn every_plan_of_up_to_three_edits_agrees_with_the_oracle() {
     );
 }
 
+/// Apply `edits` end to start with string splicing: the independent oracle for
+/// application, matching RFC 0007 §10.2's formulation.
+fn apply_end_to_start(edits: &[TextEdit]) -> String {
+    let mut sorted = edits.to_vec();
+    sorted.sort_by_key(|edit| (edit.range.start, edit.range.end));
+    let mut output = String::from(BODY);
+    for edit in sorted.iter().rev() {
+        output.replace_range(edit.range.start..edit.range.end, &edit.replacement);
+    }
+    output
+}
+
 #[test]
 fn every_accepted_plan_applies_and_preserves_untouched_bytes() {
     // The exhaustive bound also closes the gap between the model's
     // `spec_apply` and the compiled forward cursor: for every accepted plan
-    // in the enumeration, application must succeed and the frame check must
-    // agree.
+    // in the enumeration, application must succeed, match the independent
+    // end-to-start oracle, and pass the frame check.
     let edits = every_edit();
+    let lists = lists_of(3, edits.len());
     let mut checked = 0usize;
-    for chosen in &edits {
-        let plan = plan_of(std::slice::from_ref(chosen));
+    for list in &lists {
+        let chosen: Vec<TextEdit> = list
+            .iter()
+            .filter_map(|index| edits.get(*index).cloned())
+            .collect();
+        let plan = plan_of(&chosen);
         let Ok(canonical) = canonicalize_plan(&plan, &declared(), &sources()) else {
             continue;
         };
         let applied =
             apply_canonical_plan(&canonical, &sources()).expect("an accepted plan must apply");
         let rewritten = applied.get(&path()).cloned().unwrap_or_default();
+        let expected = apply_end_to_start(&chosen);
+        assert_eq!(
+            rewritten, expected,
+            "plan {chosen:?} must match the end-to-start oracle"
+        );
         for file in &canonical.files {
             assert_eq!(
                 untouched_bytes_preserved(BODY, &rewritten, file),
@@ -197,7 +219,8 @@ fn every_accepted_plan_applies_and_preserves_untouched_bytes() {
     }
     assert!(
         checked > 0,
-        "at least one single-edit plan must be accepted, or the frame check is unexercised"
+        "at least one accepted plan must be checked, or the application and frame checks are \
+         unexercised"
     );
 }
 

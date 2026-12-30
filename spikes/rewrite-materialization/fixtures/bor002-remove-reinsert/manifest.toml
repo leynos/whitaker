@@ -12,14 +12,14 @@ signature_change = "none"
 
 [files]
 "Cargo.toml" = "5c6633931814b58adfa7c67953bd321ee506c5403d19596bb1d07cc0a9fb5d0f"
-"src/lib.rs" = "c83172f1e99cce06ffcd3f3faf5993ed922fb8c85a12198a716f5f831f68a876"
+"src/lib.rs" = "238c85ff1513e8f57fb9cb3a76c4c97d1de3eac21db33380f821419dc457e32c"
 
 [[captures]]
 name = "extraction"
 path = "src/lib.rs"
 node_identity = { kind = "expression", owner_def_path = "crate::apply_increment", syntax_fingerprint = "let(mut(counter),method(call(counters,remove,[key]),ok_or,[path(CounterError::Missing)]))" }
 expansion = "source_authored"
-range = [690, 764]
+range = [694, 768]
 text = "    let mut counter = counters.remove(key).ok_or(CounterError::Missing)?;\n"
 expected_syntax = "let_statement"
 
@@ -28,7 +28,7 @@ name = "mutation"
 path = "src/lib.rs"
 node_identity = { kind = "expression", owner_def_path = "crate::apply_increment", syntax_fingerprint = "assign(field(counter,hits),method(field(counter,hits),saturating_add,[increment]))" }
 expansion = "source_authored"
-range = [822, 881]
+range = [826, 885]
 text = "    counter.hits = counter.hits.saturating_add(increment);\n"
 expected_syntax = "expression_statement"
 
@@ -37,7 +37,7 @@ name = "reinsertion"
 path = "src/lib.rs"
 node_identity = { kind = "expression", owner_def_path = "crate::apply_increment", syntax_fingerprint = "call(counters,insert,[method(key,to_owned,[]),counter])" }
 expansion = "source_authored"
-range = [881, 927]
+range = [885, 931]
 text = "    counters.insert(key.to_owned(), counter);\n"
 expected_syntax = "expression_statement"
 
@@ -46,13 +46,13 @@ kind = "success"
 
 [[expect.edits]]
 path = "src/lib.rs"
-range = [690, 764]
+range = [694, 768]
 replacement = "    let counter = counters.get_mut(key).ok_or(CounterError::Missing)?;\n"
 original = "    let mut counter = counters.remove(key).ok_or(CounterError::Missing)?;\n"
 
 [[expect.edits]]
 path = "src/lib.rs"
-range = [881, 927]
+range = [885, 931]
 replacement = ""
 original = "    counters.insert(key.to_owned(), counter);\n"
 

@@ -22,6 +22,62 @@ mod usage;
 
 use std::process::ExitCode;
 
+use camino::Utf8PathBuf;
+
+/// The environment-derived paths and names the subcommands need.
+///
+/// Reading the environment happens once here, in the composition root. Every
+/// other spike module receives its inputs as arguments.
+pub struct Runtime {
+    /// The Cargo executable to run nested compiles with.
+    pub cargo: Utf8PathBuf,
+    /// The compiler executable to probe with `rustc -vV`.
+    pub rustc: Utf8PathBuf,
+    /// The target directory nested builds and outcome files live under.
+    pub target_dir: Utf8PathBuf,
+    /// The names of environment variables inherited by this process, scrubbed
+    /// from nested compiler runs when they carry a Cargo prefix.
+    pub environment_names: Vec<String>,
+    /// The running `rewrite-spike` binary, spawned as a backend process.
+    pub executable: Utf8PathBuf,
+}
+
+impl Runtime {
+    /// Read the runtime settings from the process environment.
+    fn from_environment() -> Result<Self, String> {
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| String::from("cargo"));
+        let rustc = std::env::var("RUSTC").unwrap_or_else(|_| String::from("rustc"));
+        let target_dir =
+            std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| String::from("target"));
+        let environment_names = std::env::vars_os()
+            .map(|(name, _)| name.to_string_lossy().into_owned())
+            .collect();
+        let current = std::env::current_exe()
+            .map_err(|error| format!("cannot locate the running binary: {error}"))?;
+        let executable = Utf8PathBuf::from_path_buf(current)
+            .map_err(|raw| format!("the binary path `{}` is not UTF-8", raw.display()))?;
+        Ok(Self {
+            cargo: Utf8PathBuf::from(cargo),
+            rustc: Utf8PathBuf::from(rustc),
+            target_dir: Utf8PathBuf::from(target_dir),
+            environment_names,
+            executable,
+        })
+    }
+
+    /// Construct the production compiler executor under this runtime.
+    #[must_use]
+    pub fn executor(&self) -> spike_harness::profile::CargoExecutor {
+        spike_harness::profile::CargoExecutor::new(
+            self.cargo.clone(),
+            self.target_dir.join("runs"),
+            self.target_dir.join("probe-packages"),
+        )
+        .with_rustc(self.rustc.clone())
+        .with_environment_names(self.environment_names.clone())
+    }
+}
+
 /// The subcommand name that runs one backend once.
 pub const MATERIALIZE: &str = "materialize";
 
@@ -46,10 +102,21 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     let rest = arguments.get(1..).unwrap_or_default();
+    let runtime = if matches!(subcommand.as_str(), COMPARE | FIXTURES) {
+        match Runtime::from_environment() {
+            Ok(runtime) => Some(runtime),
+            Err(failure) => {
+                reporter.error(&failure);
+                return ExitCode::from(2);
+            }
+        }
+    } else {
+        None
+    };
     match subcommand.as_str() {
         MATERIALIZE => materialize::run(rest, &mut reporter),
-        COMPARE => compare::run(rest, &mut reporter),
-        FIXTURES => fixtures::run(rest, &mut reporter),
+        COMPARE => compare::run(rest, runtime.as_ref(), &mut reporter),
+        FIXTURES => fixtures::run(rest, runtime.as_ref(), &mut reporter),
         BACKENDS => {
             for name in registry::names() {
                 reporter.line(name);

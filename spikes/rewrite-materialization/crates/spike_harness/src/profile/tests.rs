@@ -36,17 +36,42 @@ impl CommandExecutor for FakeExecutor {
                 message: format!("no canned answer for {package} with {flags:?}"),
             })
     }
+
+    fn compile_sources(
+        &mut self,
+        package: &str,
+        _sources: &spike_contract::SourceMap,
+        flags: &[String],
+    ) -> Result<CompileReport, HarnessError> {
+        self.compile(package, flags)
+    }
+
+    fn check_formatting(
+        &mut self,
+        package: &str,
+        _sources: &spike_contract::SourceMap,
+    ) -> Result<FormatReport, HarnessError> {
+        Err(HarnessError::Compiler {
+            message: format!("no canned formatting answer for {package}"),
+        })
+    }
+
+    fn compiler_commit(&mut self) -> Result<Option<String>, HarnessError> {
+        Ok(Some(String::from(
+            "57d06900fd7d9ee06d3a7f323bb77f17ab3cfaf8",
+        )))
+    }
 }
 
 /// Build a compile report from its messages and exit status.
-fn report(exit_code: i32, messages: Vec<CargoMessage>) -> CompileReport {
+pub(super) fn report(exit_code: i32, messages: Vec<CargoMessage>) -> CompileReport {
     CompileReport {
         messages,
         exit_code: Some(exit_code),
     }
 }
 
-fn accepted(package: &str) -> CompileReport {
+pub(super) fn accepted(package: &str) -> CompileReport {
     report(
         0,
         vec![
@@ -58,7 +83,7 @@ fn accepted(package: &str) -> CompileReport {
     )
 }
 
-fn rejected(_package: &str, code: &str) -> CompileReport {
+pub(super) fn rejected(_package: &str, code: &str) -> CompileReport {
     report(
         101,
         vec![
@@ -69,134 +94,6 @@ fn rejected(_package: &str, code: &str) -> CompileReport {
             CargoMessage::BuildFinished { success: false },
         ],
     )
-}
-
-#[test]
-fn an_accepted_report_is_accepted() {
-    assert_eq!(
-        classify(CONTROL_PACKAGE, &accepted(CONTROL_PACKAGE)),
-        CompileOutcome::Accepted {
-            warning_codes: vec![]
-        },
-        "a successful build with an artefact must be accepted"
-    );
-}
-
-#[test]
-fn a_successful_finish_is_enough_under_cargo_check() {
-    // `cargo check` emits no `compiler-artifact`; the finish message plus a
-    // zero exit status is the whole witness that the crate type-checked.
-    let report = CompileReport {
-        messages: vec![CargoMessage::BuildFinished { success: true }],
-        exit_code: Some(0),
-    };
-    assert!(
-        matches!(
-            classify(CONTROL_PACKAGE, &report),
-            CompileOutcome::Accepted { .. }
-        ),
-        "a successful finish must be accepted under cargo check"
-    );
-}
-
-#[test]
-fn a_zero_exit_without_a_successful_finish_is_inconclusive() {
-    let report = CompileReport {
-        messages: vec![CargoMessage::BuildFinished { success: false }],
-        exit_code: Some(0),
-    };
-    assert!(
-        matches!(
-            classify(CONTROL_PACKAGE, &report),
-            CompileOutcome::Inconclusive { .. }
-        ),
-        "a run with no successful finish must be inconclusive"
-    );
-}
-
-#[test]
-fn a_report_without_an_exit_code_is_inconclusive() {
-    let report = CompileReport {
-        messages: vec![CargoMessage::Diagnostic {
-            code: Some(String::from("E0499")),
-            level: String::from("error"),
-        }],
-        exit_code: None,
-    };
-    let outcome = classify(CANARY_PACKAGE, &report);
-    assert!(
-        matches!(outcome, CompileOutcome::Inconclusive { .. }),
-        "a run that never started must not be a rejection, got {outcome:?}"
-    );
-    assert!(
-        !outcome.codes().contains(&String::from("E0499")),
-        "an inconclusive run must report no codes"
-    );
-}
-
-#[test]
-fn a_failing_run_without_a_code_is_inconclusive() {
-    // A leaked `-D warnings` fails the build with lint codes, not with a
-    // borrow-checker error. Reporting that as a rejection would let a
-    // broken environment masquerade as a compiler verdict.
-    let report = CompileReport {
-        messages: vec![
-            CargoMessage::Diagnostic {
-                code: Some(String::from("dead_code")),
-                level: String::from("error"),
-            },
-            CargoMessage::BuildFinished { success: false },
-        ],
-        exit_code: Some(101),
-    };
-    let outcome = classify(CANARY_PACKAGE, &report);
-    assert!(
-        matches!(outcome, CompileOutcome::Rejected { .. }),
-        "a lint-coded failure is still a rejection, got {outcome:?}"
-    );
-    let no_code = CompileReport {
-        messages: vec![CargoMessage::BuildFinished { success: false }],
-        exit_code: Some(101),
-    };
-    assert!(
-        matches!(
-            classify(CANARY_PACKAGE, &no_code),
-            CompileOutcome::Inconclusive { .. }
-        ),
-        "a failure with no code must be inconclusive"
-    );
-}
-
-#[test]
-fn warning_codes_are_sorted_and_deduplicated() {
-    let report = CompileReport {
-        messages: vec![
-            CargoMessage::Diagnostic {
-                code: Some(String::from("unused_variables")),
-                level: String::from("warning"),
-            },
-            CargoMessage::Diagnostic {
-                code: Some(String::from("dead_code")),
-                level: String::from("warning"),
-            },
-            CargoMessage::Diagnostic {
-                code: Some(String::from("dead_code")),
-                level: String::from("warning"),
-            },
-            CargoMessage::Artefact {
-                package: String::from(CONTROL_PACKAGE),
-            },
-            CargoMessage::BuildFinished { success: true },
-        ],
-        exit_code: Some(0),
-    };
-    assert_eq!(
-        classify(CONTROL_PACKAGE, &report),
-        CompileOutcome::Accepted {
-            warning_codes: vec![String::from("dead_code"), String::from("unused_variables")]
-        },
-        "warning codes must be sorted and free of duplicates"
-    );
 }
 
 #[test]
@@ -370,5 +267,58 @@ fn the_capability_probe_always_tries_no_flag_first() {
     assert!(
         nll_flag_candidates().first().is_some_and(Vec::is_empty),
         "the first candidate must be no flag at all"
+    );
+}
+
+#[test]
+fn a_toolchain_mismatch_makes_both_profiles_unavailable() {
+    let mut executor = FakeExecutor::new(vec![
+        ((CONTROL_PACKAGE, &[][..]), accepted(CONTROL_PACKAGE)),
+        (
+            (CANARY_PACKAGE, &[][..]),
+            rejected(CANARY_PACKAGE, CANARY_CODE),
+        ),
+        (
+            (CANARY_PACKAGE, &["-Zpolonius=next"][..]),
+            accepted(CANARY_PACKAGE),
+        ),
+    ]);
+    let probe = probe_with_expected(
+        &mut executor,
+        &[(String::from("own001"), String::from("deadbeef0"))],
+    )
+    .expect("the toolchain probe must run");
+    assert!(
+        matches!(probe.result, ProbeResult::Unavailable { .. }),
+        "a commit mismatch must make the profiles unavailable, got {probe:?}"
+    );
+    assert!(
+        probe.result.profile(ProfileName::Nll).is_none()
+            && probe.result.profile(ProfileName::PoloniusNext).is_none(),
+        "both profiles must be unavailable on a mismatch"
+    );
+}
+
+#[test]
+fn a_matching_toolchain_still_probes_both_profiles() {
+    let mut executor = FakeExecutor::new(vec![
+        ((CONTROL_PACKAGE, &[][..]), accepted(CONTROL_PACKAGE)),
+        (
+            (CANARY_PACKAGE, &[][..]),
+            rejected(CANARY_PACKAGE, CANARY_CODE),
+        ),
+        (
+            (CANARY_PACKAGE, &["-Zpolonius=next"][..]),
+            accepted(CANARY_PACKAGE),
+        ),
+    ]);
+    let probe = probe_with_expected(
+        &mut executor,
+        &[(String::from("own001"), String::from("57d06900f"))],
+    )
+    .expect("the toolchain probe must run");
+    assert!(
+        matches!(probe.result, ProbeResult::Available { .. }),
+        "a matching commit must let both profiles be selected, got {probe:?}"
     );
 }

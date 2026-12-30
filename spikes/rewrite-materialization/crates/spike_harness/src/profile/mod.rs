@@ -17,13 +17,24 @@
 //! Everything here is pure. The compiler is reached through the
 //! [`CommandExecutor`] seam, so this module's logic is testable without one.
 
-use spike_contract::CheckerRequirement;
+use spike_contract::{CheckerRequirement, SourceMap};
 
 use crate::spike_error::HarnessError;
 
 pub mod executor;
+mod executor_env;
+mod probe;
 
 pub use executor::CargoExecutor;
+pub use probe::{
+    ProbeResult,
+    SelectedProfile,
+    ToolchainProbe,
+    nll_flag_candidates,
+    polonius_flags,
+    probe,
+    probe_with_expected,
+};
 
 /// The control package's name.
 pub const CONTROL_PACKAGE: &str = "spike_control";
@@ -153,11 +164,23 @@ pub struct CompileReport {
     pub exit_code: Option<i32>,
 }
 
+/// What one formatting check produced.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FormatReport {
+    /// The process's exit code, or `None` when it could not run.
+    pub exit_code: Option<i32>,
+    /// Standard output, with absolute paths made fixture-relative.
+    pub stdout: String,
+    /// Standard error, with absolute paths made fixture-relative.
+    pub stderr: String,
+}
+
 /// The seam through which the profile runner reaches a compiler.
 ///
-/// Production supplies an adapter that runs `cargo check`; a test supplies
-/// canned reports. The trait is deliberately tiny: one method, one package,
-/// one flag set.
+/// Production supplies an adapter that runs `cargo check` and `cargo fmt`;
+/// a test supplies canned reports. Keeping the compiler, the source-package
+/// compile, the formatting check, and the toolchain identity behind one trait
+/// lets a fake exercise every pipeline stage without a real compiler.
 pub trait CommandExecutor {
     /// Compile `package` under `flags` and return what the compiler said.
     ///
@@ -166,64 +189,50 @@ pub trait CommandExecutor {
     /// Returns [`HarnessError::Compiler`] when the compiler cannot be run at
     /// all, which is an infrastructure fault rather than a verdict.
     fn compile(&mut self, package: &str, flags: &[String]) -> Result<CompileReport, HarnessError>;
-}
 
-/// A profile the probe selected, with the flags that select it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SelectedProfile {
-    /// Which profile.
-    pub name: ProfileName,
-    /// The `-Z` flags that select it. Empty for NLL on a nightly where the
-    /// default is already NLL.
-    pub flags: Vec<String>,
-}
+    /// Write `sources` as `package` and compile it under `flags`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`HarnessError`] when the package cannot be written or the
+    /// compiler cannot be run.
+    fn compile_sources(
+        &mut self,
+        package: &str,
+        sources: &SourceMap,
+        flags: &[String],
+    ) -> Result<CompileReport, HarnessError>;
 
-/// The probe's result for both profiles.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ProbeResult {
-    /// Both profiles are distinguishable on this host.
-    Available {
-        /// The NLL profile and its flags.
-        nll: SelectedProfile,
-        /// The Polonius profile and its flags.
-        polonius: SelectedProfile,
-    },
-    /// At least one profile could not be distinguished.
-    Unavailable {
-        /// Why, naming the profile that failed and the evidence.
-        cause: String,
-    },
-}
+    /// Run `cargo fmt --check` over `sources` written as `package`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`HarnessError`] when the package cannot be written or the
+    /// formatter cannot be run.
+    fn check_formatting(
+        &mut self,
+        package: &str,
+        sources: &SourceMap,
+    ) -> Result<FormatReport, HarnessError>;
 
-impl ProbeResult {
-    /// Return the selected profile for `name`, when the probe succeeded.
-    #[must_use]
-    pub const fn profile(&self, name: ProfileName) -> Option<&SelectedProfile> {
-        match self {
-            Self::Available { nll, polonius } => match name {
-                ProfileName::Nll => Some(nll),
-                ProfileName::PoloniusNext => Some(polonius),
-            },
-            Self::Unavailable { .. } => None,
-        }
-    }
-}
+    /// Return the compiler's commit hash from `rustc -vV`, when readable.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HarnessError::Compiler`] when the compiler probe cannot be
+    /// started.
+    fn compiler_commit(&mut self) -> Result<Option<String>, HarnessError>;
 
-/// The candidate NLL flag sets, in preference order.
-///
-/// "No flag" comes first because that is the pinned nightly's shape; a newer
-/// nightly rejects nothing but simply defaults to Polonius, so `-Zpolonius=off`
-/// is the fallback. Ordering matters for the report: the probe records which
-/// one it chose so a toolchain bump is visible as a change in the flags rather
-/// than only as a changed outcome.
-#[must_use]
-pub fn nll_flag_candidates() -> Vec<Vec<String>> {
-    vec![Vec::new(), vec![String::from("-Zpolonius=off")]]
+    /// Write any packages the capability probe compiles.
+    ///
+    /// Production writes the control and canary packages; a fake executor has
+    /// nothing to write.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HarnessError::Write`] for an unwritable path.
+    fn prepare_probe(&mut self) -> Result<(), HarnessError> { Ok(()) }
 }
-
-/// The Polonius flag set.
-#[must_use]
-pub fn polonius_flags() -> Vec<String> { vec![String::from("-Zpolonius=next")] }
 
 /// Classify a compile report into an outcome.
 ///
@@ -292,71 +301,10 @@ fn codes_at(report: &CompileReport, level: &str) -> Vec<String> {
     codes
 }
 
-/// Probe the host's compiler and select both profiles' flags.
-///
-/// # Errors
-///
-/// Returns [`HarnessError::Compiler`] only when the compiler cannot be run at
-/// all. A compiler that runs but distinguishes no candidate is
-/// [`ProbeResult::Unavailable`], because that is a property of the toolchain
-/// rather than an infrastructure fault.
-pub fn probe<E: CommandExecutor>(executor: &mut E) -> Result<ProbeResult, HarnessError> {
-    let control = executor.compile(CONTROL_PACKAGE, &[])?;
-    if !classify(CONTROL_PACKAGE, &control).is_accepted() {
-        return Ok(ProbeResult::Unavailable {
-            cause: format!(
-                "the control package was not accepted under the default flags: {:?}",
-                classify(CONTROL_PACKAGE, &control)
-            ),
-        });
-    }
-    let Some(nll) = select_nll(executor)? else {
-        return Ok(ProbeResult::Unavailable {
-            cause: String::from(
-                "no candidate flag set made NLL accept the control and reject the canary with \
-                 E0499",
-            ),
-        });
-    };
-    let flags = polonius_flags();
-    let canary = executor.compile(CANARY_PACKAGE, &flags)?;
-    if !classify(CANARY_PACKAGE, &canary).is_accepted() {
-        return Ok(ProbeResult::Unavailable {
-            cause: format!(
-                "`-Zpolonius=next` did not accept the canary: {:?}",
-                classify(CANARY_PACKAGE, &canary)
-            ),
-        });
-    }
-    Ok(ProbeResult::Available {
-        nll,
-        polonius: SelectedProfile {
-            name: ProfileName::PoloniusNext,
-            flags,
-        },
-    })
-}
-
-/// Try each NLL flag candidate and return the first that qualifies.
-fn select_nll<E: CommandExecutor>(
-    executor: &mut E,
-) -> Result<Option<SelectedProfile>, HarnessError> {
-    for flags in nll_flag_candidates() {
-        let control = executor.compile(CONTROL_PACKAGE, &flags)?;
-        if !classify(CONTROL_PACKAGE, &control).is_accepted() {
-            continue;
-        }
-        let canary = executor.compile(CANARY_PACKAGE, &flags)?;
-        let outcome = classify(CANARY_PACKAGE, &canary);
-        if outcome.codes() == [String::from(CANARY_CODE)] {
-            return Ok(Some(SelectedProfile {
-                name: ProfileName::Nll,
-                flags,
-            }));
-        }
-    }
-    Ok(None)
-}
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;
 
 #[cfg(test)]
-mod tests;
+#[path = "classification_tests.rs"]
+mod classification_tests;

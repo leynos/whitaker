@@ -6,6 +6,13 @@
 //! outcomes the fixture pipeline reads. Those remain covered by the `proptest`
 //! oracles, the bounded exhaustive test, and the compiler-backed fixture runs.
 //!
+//! The correspondence to production is by source inspection and matching
+//! structure, *not* a compiler-verified refinement: no linker or refinement
+//! proof joins `spike_plan`'s implementation to these functions. The proof
+//! therefore establishes the disjointness, application, and offset identities
+//! for the model only; it does not establish that the production validator is
+//! complete or that its error precedence matches the model.
+//!
 //! Three claims are proved:
 //!
 //! - `L-ADJACENT-IMPLIES-PAIRWISE`: checking adjacent pairs of a start-sorted

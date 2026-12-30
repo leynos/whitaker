@@ -12,19 +12,36 @@ use std::{io::Write, process::ExitCode};
 
 use camino::Utf8PathBuf;
 
-use crate::{registry, reporter::Reporter};
+use crate::{Runtime, registry, reporter::Reporter};
 
 /// The subcommand's default run count, which is the evidential one.
 const DEFAULT_RUNS: usize = spike_harness::determinism::EVIDENTIAL_RUNS;
 
+/// What the comparison decided, for the exit-code policy.
+struct Evaluation {
+    eligible: bool,
+    all_gates_passed: bool,
+    runs: usize,
+}
+
 /// Run the subcommand with `arguments` and return the process exit code.
 pub fn run<Out: Write, Err: Write>(
     arguments: &[String],
+    runtime: Option<&Runtime>,
     reporter: &mut Reporter<Out, Err>,
 ) -> ExitCode {
-    match compare(arguments) {
-        Ok(true) => ExitCode::SUCCESS,
-        Ok(false) => ExitCode::from(1),
+    match compare(arguments, runtime) {
+        Ok(evaluation) if evaluation.eligible => ExitCode::SUCCESS,
+        Ok(evaluation) => {
+            if evaluation.all_gates_passed {
+                reporter.error(&format!(
+                    "rewrite-spike compare: not evidential: {} determinism runs, {} required",
+                    evaluation.runs,
+                    spike_harness::determinism::EVIDENTIAL_RUNS
+                ));
+            }
+            ExitCode::from(1)
+        }
         Err(failure) => {
             reporter.error(&format!("rewrite-spike compare: {failure}"));
             ExitCode::from(2)
@@ -32,26 +49,37 @@ pub fn run<Out: Write, Err: Write>(
     }
 }
 
-/// Execute the comparison and report whether every gate passed.
-fn compare(arguments: &[String]) -> Result<bool, String> {
+/// Execute the comparison and report whether it is eligible evidence.
+fn compare(arguments: &[String], runtime: Option<&Runtime>) -> Result<Evaluation, String> {
     let options = Options::parse(arguments)?;
-    let fixture_root = fixture_root()?;
+    let env = runtime.ok_or_else(|| String::from("the runtime environment is unavailable"))?;
+    let fixture_root = options.fixture_root.clone().map_or_else(fixture_root, Ok)?;
     if registry::backend(&options.backend).is_none() {
         return Err(format!(
-            "no backend named `{}` is registered",
+            "no backend named {} is registered",
             options.backend
         ));
     }
+    let outcome_root = env.target_dir.join("outcomes");
+    let mut executor = env.executor();
     let report = spike_harness::pipeline::run_pipeline(
-        &options.backend,
-        &fixture_root,
-        options.runs,
-        executable()?.as_path(),
+        &spike_harness::pipeline::PipelineInputs {
+            backend: &options.backend,
+            fixture_root: &fixture_root,
+            runs: options.runs,
+            executable: &env.executable,
+            outcome_root: &outcome_root,
+        },
+        &mut executor,
     )
     .map_err(|error| error.to_string())?;
     spike_harness::report::write(&options.report, &report)
         .map_err(|error| format!("cannot write `{}`: {error}", options.report))?;
-    Ok(report.all_gates_passed())
+    Ok(Evaluation {
+        eligible: report.is_eligible(),
+        all_gates_passed: report.all_gates_passed(),
+        runs: options.runs,
+    })
 }
 
 /// Return the fixture root relative to the Cargo manifest the binary ran from.
@@ -69,28 +97,23 @@ fn fixture_root() -> Result<Utf8PathBuf, String> {
     Ok(root)
 }
 
-/// Return this binary's own path, for spawning backend processes.
-fn executable() -> Result<Utf8PathBuf, String> {
-    let path = std::env::current_exe()
-        .map_err(|error| format!("cannot locate the running binary: {error}"))?;
-    Utf8PathBuf::from_path_buf(path)
-        .map_err(|raw| format!("the binary path `{}` is not UTF-8", raw.display()))
-}
-
 /// The parsed command line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Options {
     backend: String,
     report: Utf8PathBuf,
     runs: usize,
+    fixture_root: Option<Utf8PathBuf>,
 }
 
 impl Options {
-    /// Parse `--backend`, `--report`, and the optional `--runs`.
+    /// Parse `--backend`, `--report`, the optional `--runs`, and
+    /// `--fixture-root`.
     fn parse(arguments: &[String]) -> Result<Self, String> {
         let mut backend = None;
         let mut report = None;
         let mut runs = DEFAULT_RUNS;
+        let mut fixture_root = None;
         let mut iterator = arguments.iter();
         while let Some(flag) = iterator.next() {
             let Some(value) = iterator.next() else {
@@ -104,6 +127,7 @@ impl Options {
                         .parse()
                         .map_err(|_| format!("`--runs {value}` is not a number"))?;
                 }
+                "--fixture-root" => fixture_root = Some(Utf8PathBuf::from(value)),
                 other => return Err(format!("unknown option `{other}`")),
             }
         }
@@ -111,6 +135,7 @@ impl Options {
             backend: backend.ok_or("`--backend` is required")?,
             report: report.ok_or("`--report` is required")?,
             runs,
+            fixture_root,
         })
     }
 }
@@ -181,6 +206,40 @@ mod tests {
             ])
             .is_err(),
             "a non-numeric count must be refused"
+        );
+    }
+
+    #[test]
+    fn an_explicit_fixture_root_is_honoured() {
+        let options = Options::parse(&[
+            String::from("--backend"),
+            String::from("double-replay"),
+            String::from("--report"),
+            String::from("report.json"),
+            String::from("--fixture-root"),
+            String::from("tests/data"),
+        ])
+        .expect("the options must parse");
+        assert_eq!(
+            options.fixture_root,
+            Some(Utf8PathBuf::from("tests/data")),
+            "an explicit fixture root must be used for the comparison"
+        );
+    }
+
+    #[test]
+    fn an_unknown_option_is_refused() {
+        assert!(
+            Options::parse(&[
+                String::from("--backend"),
+                String::from("double-replay"),
+                String::from("--report"),
+                String::from("report.json"),
+                String::from("--mystery"),
+                String::from("value"),
+            ])
+            .is_err(),
+            "an unknown option must be refused rather than silently ignored"
         );
     }
 

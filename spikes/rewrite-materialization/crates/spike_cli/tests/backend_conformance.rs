@@ -7,7 +7,9 @@
 //!
 //! The scenarios run with a small run count. The 100-process determinism gate
 //! runs only in `determinism.rs`, because it is the one test that needs real
-//! process boundaries rather than several runs of one process.
+//! process boundaries rather than several runs of one process. The compiler
+//! stage is driven by the shared fake executor, because the only real-compiler
+//! test binary is `fixture_corpus.rs`.
 
 #![expect(
     unused_braces,
@@ -22,25 +24,18 @@ use std::cell::RefCell;
 
 use rstest::fixture;
 use rstest_bdd_macros::{given, scenario, then, when};
-use spike_harness::{pipeline::run_pipeline, report::SpikeReport};
+use spike_harness::{
+    pipeline::{PipelineInputs, run_pipeline},
+    report::SpikeReport,
+};
 
-/// The spike's fixture directory.
-fn fixture_root() -> camino::Utf8PathBuf {
-    camino::Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(camino::Utf8Path::parent)
-        .expect("the CLI package sits two levels below the spike root")
-        .join("fixtures")
-}
+mod support;
+
+use support::{FakeExecutor, executable, fixture_root};
 
 /// The test-only fixture directory, which holds rejection fixtures.
 fn tests_data_root() -> camino::Utf8PathBuf {
     camino::Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data")
-}
-
-/// The `rewrite-spike` binary Cargo built for these tests.
-fn executable() -> camino::Utf8PathBuf {
-    camino::Utf8PathBuf::from(env!("CARGO_BIN_EXE_rewrite-spike"))
 }
 
 #[fixture]
@@ -66,8 +61,23 @@ impl ConformanceWorld {
             _ => fixture_root(),
         };
 
-        let report =
-            run_pipeline(&self.backend, &root, 3, &executable()).expect("the pipeline must run");
+        let target = std::env::var("CARGO_TARGET_DIR").map_or_else(
+            |_| camino::Utf8PathBuf::from("target"),
+            camino::Utf8PathBuf::from,
+        );
+        let outcome_root = target.join("outcomes-conformance").join(&self.backend);
+        let executable = executable();
+        let report = run_pipeline(
+            &PipelineInputs {
+                backend: &self.backend,
+                fixture_root: &root,
+                runs: 3,
+                executable: &executable,
+                outcome_root: &outcome_root,
+            },
+            &mut FakeExecutor,
+        )
+        .expect("the pipeline must run");
         *self.report.borrow_mut() = Some(report);
     }
 
@@ -167,15 +177,83 @@ fn then_rejection_passes(world: &ConformanceWorld, key: String, capture: String)
         fixture.all_gates_passed(),
         "the fixture must pass, got {gates:?}"
     );
-    let matched = fixture
-        .gates
-        .iter()
-        .any(|gate| gate.gate == "rejection" && gate.detail.contains(&key));
+    let matched = fixture.gates.iter().any(|gate| {
+        gate.gate == "rejection"
+            && gate.detail.contains(&key)
+            && gate.detail.contains(&format!("capture `{capture}`"))
+    });
     assert!(
         matched,
-        "the rejection gate must report `{key}`, got {gates:?}"
+        "the rejection gate must report `{key}` for capture `{capture}`, got {gates:?}"
     );
-    let _ = capture;
+}
+
+#[then("the pipeline stopped after comparing outcomes")]
+fn then_rejection_stopped(world: &ConformanceWorld) {
+    let fixture = world.fixture_report();
+    let names: Vec<&str> = fixture
+        .gates
+        .iter()
+        .map(|gate| gate.gate.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        ["determinism", "rejection"],
+        "a rejection fixture must stop after the rejection gate"
+    );
+    assert!(
+        fixture.profiles.is_empty(),
+        "a rejection fixture must not record compiler profiles"
+    );
+}
+
+#[then("no rewritten source was produced")]
+fn then_no_rewritten(world: &ConformanceWorld) {
+    let fixture = world.fixture_report();
+    let names: Vec<&str> = fixture
+        .gates
+        .iter()
+        .map(|gate| gate.gate.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        ["determinism", "plan", "expected-ranges"],
+        "a failed range-set check must stop before application"
+    );
+    assert!(
+        fixture.gates.iter().all(|gate| !matches!(
+            gate.gate.as_str(),
+            "rewritten" | "untouched-bytes" | "formatting" | "compiler" | "warnings"
+        )),
+        "a failed range-set check must produce no rewritten-source or compiler gates"
+    );
+}
+
+#[then("the backend reports that it received exactly the four declared files")]
+fn then_source_auditor_files(world: &ConformanceWorld) {
+    let fixture = world.fixture_report();
+    let detail = fixture.first_failure().map(|gate| gate.detail.clone());
+    assert!(
+        detail.as_deref().is_some_and(|found| {
+            found.contains("Cargo.toml")
+                && found.contains("src/alpha.rs")
+                && found.contains("src/beta.rs")
+                && found.contains("src/lib.rs")
+                && !found.contains("README")
+        }),
+        "the source auditor must name just the declared files, got {detail:?}"
+    );
+}
+
+#[then("the harness itself exits normally")]
+fn then_harness_exits_normally(world: &ConformanceWorld) {
+    let report = world.report();
+    assert!(
+        report.fixtures.iter().any(|fixture| fixture
+            .first_failure()
+            .is_some_and(|gate| gate.gate == "determinism")),
+        "the crashing backend must be reported as a determinism process failure"
+    );
 }
 
 /// Assert the fixture's first failure detail contains `needle`.
@@ -193,21 +271,61 @@ fn assert_first_failure_contains(world: &ConformanceWorld, needle: &str, context
 #[then("the fixture fails because a plan was produced where a rejection was expected")]
 fn then_plan_where_rejection_expected(world: &ConformanceWorld) {
     assert_first_failure_contains(world, "plan was produced", "for producing a plan");
+    assert_rejection_gate_ran(world);
 }
 
 #[then("the fixture fails because the diagnostic key differs from the manifest")]
 fn then_key_differs(world: &ConformanceWorld) {
-    assert_first_failure_contains(world, "expected", "for a differing key");
+    let fixture = world.fixture_report();
+    let detail = fixture.first_failure().map(|gate| gate.detail.clone());
+    assert!(
+        detail.as_deref().is_some_and(|found| {
+            found.contains("expected `spike.capture.stale.snippet`")
+                && found.contains("rejected with `spike.capture.stale.file`")
+        }),
+        "the diagnostic key must differ from the manifest, got {detail:?}"
+    );
 }
 
 #[then("the fixture fails because the edit-range set differs from the manifest")]
 fn then_range_set_differs(world: &ConformanceWorld) {
-    assert_first_failure_contains(world, "range set differed", "on the range set");
+    let fixture = world.fixture_report();
+    let detail = fixture.first_failure().map(|gate| gate.detail.clone());
+    assert!(
+        detail.as_deref().is_some_and(|found| {
+            found.contains("range set differed")
+                && found.contains("src/lib.rs")
+                && !found.contains("Cargo.toml")
+        }),
+        "the range-set failure must name the differing file, got {detail:?}"
+    );
+}
+
+/// Assert the rejection gate was the one that failed, not a later stage.
+fn assert_rejection_gate_ran(world: &ConformanceWorld) {
+    let fixture = world.fixture_report();
+    let names: Vec<&str> = fixture
+        .gates
+        .iter()
+        .map(|gate| gate.gate.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        ["determinism", "rejection"],
+        "a rejection mismatch must stop at the rejection gate and record no later gates"
+    );
 }
 
 #[then("the fixture fails with a shared-start conflict between two edits in one file")]
 fn then_shared_start(world: &ConformanceWorld) {
-    assert_first_failure_contains(world, "share start offset", "on a shared-start plan");
+    let fixture = world.fixture_report();
+    let detail = fixture.first_failure().map(|gate| gate.detail.clone());
+    assert!(
+        detail.as_deref().is_some_and(|found| {
+            found.contains("share start offset") && found.contains("spike.plan.edit.shared_start")
+        }),
+        "a shared-start plan must fail with the typed key and the offsets, got {detail:?}"
+    );
 }
 
 #[then("the fixture fails because the backend process exited abnormally")]
@@ -246,4 +364,7 @@ fn scenario_widening_rejected(world: ConformanceWorld) { let _ = world; }
 fn scenario_overlap_detected(world: ConformanceWorld) { let _ = world; }
 
 #[scenario(path = "tests/features/backend_conformance.feature", index = 6)]
+fn scenario_source_auditor(world: ConformanceWorld) { let _ = world; }
+
+#[scenario(path = "tests/features/backend_conformance.feature", index = 7)]
 fn scenario_crash_reported(world: ConformanceWorld) { let _ = world; }

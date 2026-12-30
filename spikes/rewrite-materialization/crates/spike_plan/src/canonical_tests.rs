@@ -191,6 +191,49 @@ fn refused_shapes(#[case] case: RefusedCase) {
     );
 }
 
+/// One ordering case: a raw edit list and the key of the first violation.
+struct OrderingCase {
+    edits: Vec<TextEdit>,
+    expected_key: &'static str,
+}
+
+#[rstest]
+#[case::earlier_overlap_outranks_later_noop(OrderingCase {
+    edits: vec![
+        TextEdit::new(ByteRange::new(0, 4), "X"),
+        TextEdit::new(ByteRange::new(2, 6), "Y"),
+        TextEdit::new(ByteRange::new(7, 8), "h"),
+    ],
+    expected_key: "spike.plan.edit.overlap",
+})]
+#[case::at_one_index_pair_outranks_noop(OrderingCase {
+    edits: vec![
+        TextEdit::new(ByteRange::new(1, 2), "X"),
+        TextEdit::new(ByteRange::new(3, 3), ""),
+        TextEdit::new(ByteRange::new(3, 5), "Y"),
+    ],
+    expected_key: "spike.plan.edit.shared_start",
+})]
+#[case::at_one_index_range_outranks_pair(OrderingCase {
+    edits: vec![
+        TextEdit::new(ByteRange::new(0, 1), "X"),
+        TextEdit::new(ByteRange::new(4, 2), "Y"),
+        TextEdit::new(ByteRange::new(4, 6), "Z"),
+    ],
+    expected_key: "spike.plan.range.invalid",
+})]
+fn the_first_violation_follows_canonical_index_and_rule_order(#[case] case: OrderingCase) {
+    let fixture = Fixture { source: "abcdefgh" };
+    let violation = fixture
+        .canonicalize(case.edits)
+        .expect_err("the plan must be refused");
+    assert_eq!(
+        violation.diagnostic_key(),
+        case.expected_key,
+        "the first violation must follow canonical index and rule order: {violation}"
+    );
+}
+
 #[test]
 fn an_empty_plan_with_no_file_entries_is_accepted() {
     // `D4` forbids a file entry with no edits, but a plan that edits
@@ -207,75 +250,59 @@ fn an_empty_plan_with_no_file_entries_is_accepted() {
     );
 }
 
-#[test]
-fn a_duplicate_file_is_refused() {
-    let plan = TextEditPlan::new(vec![
-        FileEdits::new(
-            path("src/lib.rs"),
-            vec![TextEdit::new(ByteRange::new(0, 1), "X")],
+/// One file-list violation case.
+#[derive(Clone, Copy)]
+enum FileCase {
+    Duplicate,
+    EmptyEdits,
+    Undeclared,
+    SourceMissing,
+}
+
+#[rstest]
+#[case::duplicate(FileCase::Duplicate, "spike.plan.file.duplicate")]
+#[case::empty_edits(FileCase::EmptyEdits, "spike.plan.file.empty_edits")]
+#[case::undeclared(FileCase::Undeclared, "spike.plan.file.undeclared")]
+#[case::source_missing(FileCase::SourceMissing, "spike.plan.file.source_missing")]
+fn a_file_list_violation_is_refused(#[case] case: FileCase, #[case] expected_key: &str) {
+    let edit = |path_text: &str, start: usize, end: usize, replacement: &str| {
+        (
+            path(path_text),
+            TextEdit::new(ByteRange::new(start, end), replacement),
+        )
+    };
+    let fixture = Fixture { source: "abcdef" };
+    let outcome = match case {
+        FileCase::Duplicate => fixture.canonicalize_plan(&TextEditPlan::new(vec![
+            FileEdits::new(path("src/lib.rs"), vec![edit("src/lib.rs", 0, 1, "X").1]),
+            FileEdits::new(path("src/lib.rs"), vec![edit("src/lib.rs", 2, 3, "Y").1]),
+        ])),
+        FileCase::EmptyEdits => {
+            fixture.canonicalize_plan(&TextEditPlan::new(vec![FileEdits::new(
+                path("src/lib.rs"),
+                vec![],
+            )]))
+        }
+        FileCase::Undeclared => {
+            fixture.canonicalize_plan(&TextEditPlan::new(vec![FileEdits::new(
+                path("src/other.rs"),
+                vec![edit("src/other.rs", 0, 1, "X").1],
+            )]))
+        }
+        FileCase::SourceMissing => canonicalize_plan(
+            &TextEditPlan::new(vec![FileEdits::new(
+                path("src/lib.rs"),
+                vec![edit("src/lib.rs", 0, 1, "X").1],
+            )]),
+            &Fixture::declared(),
+            &SourceMap::new(),
         ),
-        FileEdits::new(
-            path("src/lib.rs"),
-            vec![TextEdit::new(ByteRange::new(2, 3), "Y")],
-        ),
-    ]);
-    let fixture = Fixture { source: "abcdef" };
-    let violation = fixture
-        .canonicalize_plan(&plan)
-        .expect_err("a repeated file must be refused");
+    };
+    let violation = outcome.expect_err("the file list must be refused");
     assert_eq!(
         violation.diagnostic_key(),
-        "spike.plan.file.duplicate",
-        "a repeated file must name itself"
-    );
-}
-
-#[test]
-fn an_empty_file_entry_is_refused() {
-    let plan = TextEditPlan::new(vec![FileEdits::new(path("src/lib.rs"), vec![])]);
-    let fixture = Fixture { source: "abcdef" };
-    let violation = fixture
-        .canonicalize_plan(&plan)
-        .expect_err("an empty file entry must be refused");
-    assert_eq!(
-        violation.diagnostic_key(),
-        "spike.plan.file.empty_edits",
-        "an empty entry must name itself"
-    );
-}
-
-#[test]
-fn an_undeclared_file_is_refused() {
-    let plan = TextEditPlan::new(vec![FileEdits::new(
-        path("src/other.rs"),
-        vec![TextEdit::new(ByteRange::new(0, 1), "X")],
-    )]);
-    let fixture = Fixture { source: "abcdef" };
-    let violation = fixture
-        .canonicalize_plan(&plan)
-        .expect_err("an undeclared file must be refused");
-    assert_eq!(
-        violation,
-        PlanViolation::UndeclaredFile {
-            path: path("src/other.rs")
-        },
-        "the undeclared path must be named"
-    );
-}
-
-#[test]
-fn a_file_without_a_source_is_refused() {
-    let plan = TextEditPlan::new(vec![FileEdits::new(
-        path("src/lib.rs"),
-        vec![TextEdit::new(ByteRange::new(0, 1), "X")],
-    )]);
-    let empty = SourceMap::new();
-    let violation = canonicalize_plan(&plan, &Fixture::declared(), &empty)
-        .expect_err("a missing source must be refused");
-    assert_eq!(
-        violation.diagnostic_key(),
-        "spike.plan.file.source_missing",
-        "a missing source must name itself"
+        expected_key,
+        "the file-list violation must name itself: {violation}"
     );
 }
 
@@ -317,7 +344,7 @@ fn canonical_order_is_independent_of_input_order() {
 }
 
 #[test]
-fn the_range_set_excludes_replacements() {
+fn the_range_set_and_digest_describe_the_canonical_plan() {
     let fixture = Fixture { source: "abcdef" };
     let plan = fixture
         .canonicalize(vec![TextEdit::new(
@@ -325,20 +352,11 @@ fn the_range_set_excludes_replacements() {
             "a much longer replacement",
         )])
         .expect("the shape must be accepted");
-    let ranges = edit_range_set(&plan);
     assert_eq!(
-        ranges.get(&path("src/lib.rs")),
+        edit_range_set(&plan).get(&path("src/lib.rs")),
         Some(&vec![ByteRange::new(0, 2)]),
         "the range set must carry ranges only"
     );
-}
-
-#[test]
-fn the_digest_records_the_canonicalized_source() {
-    let fixture = Fixture { source: "abcdef" };
-    let plan = fixture
-        .canonicalize(vec![TextEdit::new(ByteRange::new(0, 1), "X")])
-        .expect("the shape must be accepted");
     assert_eq!(
         plan.files.first().map(|file| file.base_file_sha256),
         Some(Sha256Digest::of_bytes(b"abcdef")),

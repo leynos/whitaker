@@ -13,12 +13,15 @@
 //! [`MaterializeOutcome`] serializes through [`MaterializeOutcomeWire`], a
 //! flat struct, because a fieldless enum variant tag is easy to get wrong and
 //! a flat record is easy to read in a diff. `error` is the rendered
-//! [`crate::error::SpikeError`]; `diagnostic_key` is repeated beside it so a
-//! reader can group rejections without re-deriving the key from a message.
+//! [`crate::error::SpikeError`] itself, so the harness verifies the typed error
+//! rather than a rendered message; `diagnostic` is the bounded data beside it.
 
 use serde::{Deserialize, Serialize};
 
-use crate::{error::StableDiagnostic, plan::TextEditPlan};
+use crate::{
+    error::{SpikeError, StableDiagnostic},
+    plan::TextEditPlan,
+};
 
 /// What a backend process produced.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,8 +37,8 @@ pub enum MaterializeOutcome {
     Rejected {
         /// The schema version of this payload.
         outcome_schema_version: u16,
-        /// The typed error, rendered.
-        error: String,
+        /// The typed error the backend returned.
+        error: SpikeError,
         /// The bounded data a report records.
         diagnostic: StableDiagnostic,
     },
@@ -51,9 +54,9 @@ pub struct MaterializeOutcomeWire {
     /// The raw plan, present exactly when `kind` is `planned`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raw_plan: Option<TextEditPlan>,
-    /// The rendered error, present exactly when `kind` is `rejected`.
+    /// The typed error, present exactly when `kind` is `rejected`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
+    pub error: Option<SpikeError>,
     /// The bounded diagnostic, present exactly when `kind` is `rejected`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diagnostic: Option<StableDiagnostic>,
@@ -210,7 +213,10 @@ mod tests {
     fn rejected() -> MaterializeOutcome {
         MaterializeOutcome::Rejected {
             outcome_schema_version: OUTCOME_SCHEMA_VERSION,
-            error: String::from("capture `binding` has a stale Snippet digest"),
+            error: SpikeError::StaleCapture {
+                capture: CaptureName::parse("binding").expect("valid"),
+                kind: crate::error::StaleKind::Snippet,
+            },
             diagnostic: StableDiagnostic::new(
                 "spike.capture.stale.snippet",
                 Some(CaptureName::parse("binding").expect("valid")),
@@ -263,7 +269,10 @@ mod tests {
     #[test]
     fn a_planned_outcome_with_rejection_fields_is_refused() {
         let mut wire = planned().to_wire();
-        wire.error = Some(String::from("also an error"));
+        wire.error = Some(SpikeError::StaleCapture {
+            capture: CaptureName::parse("binding").expect("valid"),
+            kind: crate::error::StaleKind::Snippet,
+        });
         assert_eq!(
             wire.into_outcome(),
             Err(OutcomeFault::PlannedWithRejection),

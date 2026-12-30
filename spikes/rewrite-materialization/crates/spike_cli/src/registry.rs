@@ -44,6 +44,7 @@ mod tests {
     /// the registry makes a dropped double a test failure rather than a
     /// silently smaller conformance suite.
     const REQUIRED_DOUBLES: &[&str] = &[
+        "double-exit-failure",
         "double-flaky-rejection",
         "double-flooding",
         "double-hanging",

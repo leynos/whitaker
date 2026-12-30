@@ -13,7 +13,9 @@
 //! It contains no fixture-specific code. Every fixture fact arrives through a
 //! manifest or a file.
 
+pub mod compiler;
 pub mod determinism;
+pub mod diff;
 pub mod fixture;
 pub mod fixture_run;
 pub mod pipeline;

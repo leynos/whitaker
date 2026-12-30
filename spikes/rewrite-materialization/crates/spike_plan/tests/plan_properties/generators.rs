@@ -78,6 +78,7 @@ pub(super) fn body_strategy() -> impl Strategy<Value = String> {
             Just(String::from(" ")),
             Just(String::from("é")),
             Just(String::from("日")),
+            Just(String::from("🦀")),
             Just(String::from("\n")),
         ],
         0..=16,
@@ -88,9 +89,20 @@ pub(super) fn body_strategy() -> impl Strategy<Value = String> {
 /// One edit over a body of `length` bytes, biased toward the interesting cases.
 pub(super) fn edit_strategy(length: usize) -> impl Strategy<Value = GeneratedEdit> {
     let bound = length.saturating_add(2);
-    let offsets = (0..=bound).prop_map(move |offset| offset.min(bound));
-    // `(start, delta, replacement)` keeps the offsets at or under the bound
-    // while still reaching out-of-bounds and reversed cases.
+    let offsets = prop_oneof![
+        15 => (0..=bound).prop_map(move |offset| offset.min(bound)),
+        // The no-panic domain also covers offsets near the machine limit,
+        // where `String::get` and arithmetic must fail as typed errors rather
+        // than panicking or wrapping. The low weight keeps the interesting
+        // in-bounds shapes frequent enough to exercise every class.
+        1 => prop_oneof![
+            Just(usize::MAX),
+            Just(usize::MAX - 1),
+            Just(length.saturating_add(4)),
+        ],
+    ];
+    // `(start, delta, replacement)` reaches out-of-bounds, reversed, and
+    // machine-limit cases while keeping generated offsets deterministic.
     (
         offsets.clone(),
         0..=4usize,
@@ -231,32 +243,50 @@ fn any_pair_conflicts(sorted: &[TextEdit]) -> bool {
 }
 
 /// Check that a violation is the one the oracle predicts, per class.
+///
+/// The order mirrors the kernel's canonical index order: at index `i` the
+/// edit's own range is checked, then its pair with the next edit, then its
+/// no-op rule. Sorting by the full canonical key keeps equal-range edits in
+/// the same order the kernel sees them.
 pub(super) fn expected_violation(body: &str, edits: &[TextEdit]) -> &'static str {
     let mut sorted = edits.to_vec();
-    sorted.sort_by_key(|edit| (edit.range.start, edit.range.end));
+    sorted.sort_by(|left, right| {
+        left.range
+            .start
+            .cmp(&right.range.start)
+            .then_with(|| left.range.end.cmp(&right.range.end))
+            .then_with(|| left.replacement.cmp(&right.replacement))
+    });
     sorted
         .iter()
-        .find_map(|edit| content_violation(body, edit))
-        .or_else(|| {
-            sorted.iter().enumerate().find_map(|(index, first)| {
+        .enumerate()
+        .find_map(|(index, edit)| {
+            range_violation(body, edit).or_else(|| {
                 sorted
-                    .iter()
-                    .skip(index.saturating_add(1))
-                    .find_map(|second| pairwise_violation(first, second))
+                    .get(index.saturating_add(1))
+                    .and_then(|next| pairwise_violation(edit, next))
+                    .or_else(|| no_op_violation(body, edit))
             })
         })
         .unwrap_or("spike.plan.edit.unknown")
 }
 
-/// Return the violation a single edit's own range breaks, if any.
-fn content_violation(body: &str, edit: &TextEdit) -> Option<&'static str> {
-    if !range_is_usable(body, edit) {
-        return Some("spike.plan.range.invalid");
+/// Return the violation an edit's range breaks, if any.
+const fn range_violation(body: &str, edit: &TextEdit) -> Option<&'static str> {
+    if range_is_usable(body, edit) {
+        None
+    } else {
+        Some("spike.plan.range.invalid")
     }
+}
+
+/// Return the violation an edit's no-op rule breaks, if any.
+fn no_op_violation(body: &str, edit: &TextEdit) -> Option<&'static str> {
     if body.get(edit.range.start..edit.range.end) == Some(edit.replacement.as_str()) {
-        return Some("spike.plan.edit.no_op");
+        Some("spike.plan.edit.no_op")
+    } else {
+        None
     }
-    None
 }
 
 /// Return whether the edit's range is ordered, in bounds, and on boundaries.

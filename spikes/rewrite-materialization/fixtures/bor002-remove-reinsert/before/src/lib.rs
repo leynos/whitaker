@@ -23,7 +23,7 @@ pub fn apply_increment(
     key: &str,
     raw: &str,
 ) -> Result<(), CounterError> {
-    let increment: u32 = raw.parse().map_err(CounterError::Parse)?;
+    let increment: u32 = raw.parse().map_err(|_| CounterError::Parse)?;
     let mut counter = counters.remove(key).ok_or(CounterError::Missing)?;
     // Saturate rather than wrap: counters are monotonic.
     counter.hits = counter.hits.saturating_add(increment);

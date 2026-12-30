@@ -80,6 +80,8 @@ impl FixturePaths {
 pub struct LoadedFixtureTree {
     /// The parsed manifest and the intent built from it.
     pub fixture: LoadedFixture,
+    /// The manifest's raw text, for the corpus digest.
+    pub manifest_text: String,
     /// The input source map.
     pub before: SourceMap,
     /// The expected output source map, when the fixture has one.
@@ -118,6 +120,7 @@ pub fn load_fixture(
             intent,
             metadata,
         },
+        manifest_text: text,
         before,
         after,
     })

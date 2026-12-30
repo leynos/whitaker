@@ -1,0 +1,313 @@
+---
+source: crates/spike_cli/tests/report_snapshots.rs
+expression: rendered
+---
+{
+  "schema_version": 1,
+  "backend": "double-replay",
+  "is_test_double": true,
+  "determinism_runs": 3,
+  "toolchain_commit": "57d06900fd7d9ee06d3a7f323bb77f17ab3cfaf8",
+  "probe": {
+    "available": true,
+    "polonius_flags": [
+      "-Zpolonius=next"
+    ]
+  },
+  "corpus_digest": "ab8cb1ead5b5f25d6859c9c15039bcb5ab717f67b5d1fbe8d4e40ba748e0fed2",
+  "fixtures": [
+    {
+      "fixture": "bor001-conditional-lookup",
+      "confidence": "review_required",
+      "verified_files": 2,
+      "determinism_runs": 3,
+      "determinism_evidential": false,
+      "gates": [
+        {
+          "gate": "determinism",
+          "verdict": "passed",
+          "detail": "3 runs agreed",
+          "note": "not_evidential: 3 runs, 100 required"
+        },
+        {
+          "gate": "plan",
+          "verdict": "passed",
+          "detail": "1 edits canonicalized"
+        },
+        {
+          "gate": "expected-ranges",
+          "verdict": "passed",
+          "detail": "the range set matched"
+        },
+        {
+          "gate": "rewritten",
+          "verdict": "passed",
+          "detail": "reproduced `after/` exactly"
+        },
+        {
+          "gate": "untouched-bytes",
+          "verdict": "passed",
+          "detail": "bytes outside edited ranges unchanged"
+        },
+        {
+          "gate": "formatting",
+          "verdict": "passed",
+          "detail": "no formatting differences"
+        },
+        {
+          "gate": "compiler",
+          "verdict": "passed",
+          "detail": "baseline and rewritten outcomes matched the manifest for 2 profile(s)"
+        },
+        {
+          "gate": "warnings",
+          "verdict": "passed",
+          "detail": "no new warning codes"
+        }
+      ],
+      "profiles": [
+        {
+          "profile": "nll",
+          "side": "before",
+          "outcome": "accepted"
+        },
+        {
+          "profile": "polonius-next",
+          "side": "before",
+          "outcome": "accepted"
+        },
+        {
+          "profile": "nll",
+          "side": "after",
+          "outcome": "rejected",
+          "codes": [
+            "E0499"
+          ]
+        },
+        {
+          "profile": "polonius-next",
+          "side": "after",
+          "outcome": "accepted"
+        }
+      ]
+    },
+    {
+      "fixture": "bor002-remove-reinsert",
+      "confidence": "review_required",
+      "verified_files": 2,
+      "determinism_runs": 3,
+      "determinism_evidential": false,
+      "gates": [
+        {
+          "gate": "determinism",
+          "verdict": "passed",
+          "detail": "3 runs agreed",
+          "note": "not_evidential: 3 runs, 100 required"
+        },
+        {
+          "gate": "plan",
+          "verdict": "passed",
+          "detail": "2 edits canonicalized"
+        },
+        {
+          "gate": "expected-ranges",
+          "verdict": "passed",
+          "detail": "the range set matched"
+        },
+        {
+          "gate": "rewritten",
+          "verdict": "passed",
+          "detail": "reproduced `after/` exactly"
+        },
+        {
+          "gate": "untouched-bytes",
+          "verdict": "passed",
+          "detail": "bytes outside edited ranges unchanged"
+        },
+        {
+          "gate": "formatting",
+          "verdict": "passed",
+          "detail": "no formatting differences"
+        },
+        {
+          "gate": "compiler",
+          "verdict": "passed",
+          "detail": "baseline and rewritten outcomes matched the manifest for 2 profile(s)"
+        },
+        {
+          "gate": "warnings",
+          "verdict": "passed",
+          "detail": "no new warning codes"
+        }
+      ],
+      "profiles": [
+        {
+          "profile": "nll",
+          "side": "before",
+          "outcome": "accepted"
+        },
+        {
+          "profile": "polonius-next",
+          "side": "before",
+          "outcome": "accepted"
+        },
+        {
+          "profile": "nll",
+          "side": "after",
+          "outcome": "accepted"
+        },
+        {
+          "profile": "polonius-next",
+          "side": "after",
+          "outcome": "accepted"
+        }
+      ]
+    },
+    {
+      "fixture": "own001-clone-only-borrow",
+      "confidence": "review_required",
+      "verified_files": 2,
+      "determinism_runs": 3,
+      "determinism_evidential": false,
+      "gates": [
+        {
+          "gate": "determinism",
+          "verdict": "passed",
+          "detail": "3 runs agreed",
+          "note": "not_evidential: 3 runs, 100 required"
+        },
+        {
+          "gate": "plan",
+          "verdict": "passed",
+          "detail": "3 edits canonicalized"
+        },
+        {
+          "gate": "expected-ranges",
+          "verdict": "passed",
+          "detail": "the range set matched"
+        },
+        {
+          "gate": "rewritten",
+          "verdict": "passed",
+          "detail": "reproduced `after/` exactly"
+        },
+        {
+          "gate": "untouched-bytes",
+          "verdict": "passed",
+          "detail": "bytes outside edited ranges unchanged"
+        },
+        {
+          "gate": "formatting",
+          "verdict": "passed",
+          "detail": "no formatting differences"
+        },
+        {
+          "gate": "compiler",
+          "verdict": "passed",
+          "detail": "baseline and rewritten outcomes matched the manifest for 2 profile(s)"
+        },
+        {
+          "gate": "warnings",
+          "verdict": "passed",
+          "detail": "no new warning codes"
+        }
+      ],
+      "profiles": [
+        {
+          "profile": "nll",
+          "side": "before",
+          "outcome": "accepted"
+        },
+        {
+          "profile": "polonius-next",
+          "side": "before",
+          "outcome": "accepted"
+        },
+        {
+          "profile": "nll",
+          "side": "after",
+          "outcome": "accepted"
+        },
+        {
+          "profile": "polonius-next",
+          "side": "after",
+          "outcome": "accepted"
+        }
+      ]
+    },
+    {
+      "fixture": "own002-owned-param",
+      "confidence": "locally_reasoned",
+      "verified_files": 4,
+      "determinism_runs": 3,
+      "determinism_evidential": false,
+      "gates": [
+        {
+          "gate": "determinism",
+          "verdict": "passed",
+          "detail": "3 runs agreed",
+          "note": "not_evidential: 3 runs, 100 required"
+        },
+        {
+          "gate": "plan",
+          "verdict": "passed",
+          "detail": "4 edits canonicalized"
+        },
+        {
+          "gate": "expected-ranges",
+          "verdict": "passed",
+          "detail": "the range set matched"
+        },
+        {
+          "gate": "rewritten",
+          "verdict": "passed",
+          "detail": "reproduced `after/` exactly"
+        },
+        {
+          "gate": "untouched-bytes",
+          "verdict": "passed",
+          "detail": "bytes outside edited ranges unchanged"
+        },
+        {
+          "gate": "formatting",
+          "verdict": "passed",
+          "detail": "no formatting differences"
+        },
+        {
+          "gate": "compiler",
+          "verdict": "passed",
+          "detail": "baseline and rewritten outcomes matched the manifest for 2 profile(s)"
+        },
+        {
+          "gate": "warnings",
+          "verdict": "passed",
+          "detail": "no new warning codes"
+        }
+      ],
+      "profiles": [
+        {
+          "profile": "nll",
+          "side": "before",
+          "outcome": "accepted"
+        },
+        {
+          "profile": "polonius-next",
+          "side": "before",
+          "outcome": "accepted"
+        },
+        {
+          "profile": "nll",
+          "side": "after",
+          "outcome": "accepted"
+        },
+        {
+          "profile": "polonius-next",
+          "side": "after",
+          "outcome": "accepted"
+        }
+      ]
+    }
+  ],
+  "dependencies": {},
+  "metrics": {}
+}

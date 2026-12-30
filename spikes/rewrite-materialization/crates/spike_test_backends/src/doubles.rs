@@ -129,7 +129,7 @@ fn behave(
     intent: &SpikeIntent,
 ) -> Result<TextEditPlan, SpikeError> {
     match behaviour {
-        Behaviour::Replay => replay_backend(sources, intent, replay),
+        Behaviour::Replay | Behaviour::ExitFailure => replay_backend(sources, intent, replay),
         Behaviour::StaleBlind => Ok(replay.to_plan()),
         Behaviour::WrongKind => Err(wrong_kind_error(intent)),
         Behaviour::HashOrder => Ok(hash_order_plan(replay, sources)),
@@ -140,12 +140,6 @@ fn behave(
         Behaviour::Panicking => panic_in_backend(),
         Behaviour::Hanging => hang(),
         Behaviour::Flooding => flood(),
-        Behaviour::ExitFailure => {
-            // Writing a plan and then failing is what a backend with a
-            // post-materialization error looks like; the harness must treat
-            // the non-zero status as a fault even though a plan exists.
-            std::process::exit(1);
-        }
     }
 }
 

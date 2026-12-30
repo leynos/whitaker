@@ -67,7 +67,8 @@ pub enum StaleKind {
 /// faults are also raised by the validator, so every backend rejects a stale
 /// or invalid capture identically. The last four are for a backend's own
 /// syntax work, and exist here so 14.1.2 cannot invent incompatible ones.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
+#[serde(tag = "error_type", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum SpikeError {
     /// The intent breaks one of the structure rules.
