@@ -9,10 +9,13 @@ evidence is recorded here rather than by revising the completed plan.
 ## Repository state and exact-head note
 
 All evidence below was collected on 2026-12-30 from the repair-round working
-tree on the branch above. The repairs were not yet committed when the gates
-ran. The evidence therefore describes the committed head that carries this
-record, with the caveat that the repository commit and tree identifiers are
-only meaningful after the repair commit exists.
+tree on the branch above. The repair round was committed as `d6927f7d5`; a
+follow-up commit `1dd5ef3e3` cleared the hosted CodeScene findings by
+decomposing `main` and `corpus_digest`, splitting `gate_compiler`, merging
+duplicated tests, and wrapping string-heavy test helper arguments, after which
+the spike gates were re-run on that head. The evidence therefore describes the
+committed head that carries this record, with the caveat that the repository
+commit and tree identifiers are only meaningful after the repair commit exists.
 
 ## Seeded-fault evidence
 
@@ -190,9 +193,18 @@ are indicative only.
 | :--------------------------------------------------- | :----------------------------- | ------------: | :-------------------------------------------------------------------------------- |
 | `make verus-rewrite-edit-plan`                       | 18 verified, 0 errors          | 2 s           | One `verus` invocation                                                            |
 | `make spike-rewrite-check` (format, rustdoc, Clippy) | pass                           | 45 s          | Warm target directory; admission queue was active                                 |
-| `make spike-rewrite-test`                            | 302 passed, 0 failed           | 125 s         | Nextest default profile; the 60 s hang test and the real nested compiles dominate |
+| `make spike-rewrite-test`                            | 300 passed, 0 failed           | 112 s         | Nextest default profile; the 60 s hang test and the real nested compiles dominate |
 | `make spike-rewrite-fixtures`                        | pass; four fixtures consistent | 252 s         | Real compiler runs under admission                                                |
 | Focused `report_snapshots` run                       | 2 passed                       | <2 s          | Includes the 3-run determinism pipeline and own002 diff                           |
+
+On `1dd5ef3e3` the test count is 300 rather than 302 because the CodeScene
+repair folded the two canary-unavailability cases and the two hang/flood cases
+into single table-driven tests. The re-run gates on that head were
+`make spike-rewrite-check` (format, rustdoc, Clippy; pass),
+`make spike-rewrite-test` (300 passed, 0 failed; 112 s),
+`make spike-rewrite-fixtures` (pass; four fixtures consistent),
+`make check-fmt` and `make spelling` (pass), and the hosted CodeScene check
+(pass; six quality gates).
 
 The earlier full local `make spike-rewrite-test` on the unmodified `0567144fa`
 head took roughly 82 minutes under heavier admission load. The current
@@ -232,5 +244,8 @@ proof reasons over a pure sequence model; its correspondence to `spike_plan` is
 by source structure and is not a compiler-verified refinement, as recorded in
 the spike's README. The fixture compiler outcomes are for the pinned toolchain
 commit `57d06900f`; the `bor001` outcome depends on that nightly's Polonius
-behaviour. The CodeScene and hosted CI results for the repair commit are
-recorded in the PR conversation and the hosted check runs, not here.
+behaviour. The hosted CodeScene check on `1dd5ef3e3` passed all six quality
+gates (<https://codescene.io/projects/71836/delta/results/9127486>), and a local
+`cs delta bfda74f9f --output-format json` reported no findings. Hosted CI
+results for the head are recorded in the PR conversation and the hosted check
+runs, not here.
