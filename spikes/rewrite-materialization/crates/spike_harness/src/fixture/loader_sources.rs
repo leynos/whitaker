@@ -1,12 +1,9 @@
 //! Authorized `sources` roots and capability-safe target opening.
 //!
-//! A manifest's `sources` key may reuse another fixture's `before/` tree, but
-//! only from an authorized fixture root: the requesting corpus root or the
-//! spike's primary `fixtures/` directory. The root capability is opened and
-//! verified against the authorized path at authorization time and retained
-//! through the target open, so a replacement of the root path cannot redirect
-//! the read; the target entry is then inspected and opened relative to that
-//! retained capability and compared before and after the open.
+//! A manifest's `sources` key may reuse another fixture's `before/` tree from
+//! the requesting corpus root or the spike's primary `fixtures/` directory.
+//! Each root's capability and captured identity are retained through selection
+//! and the target open, which is checked relative to the retained capability.
 
 use camino::{Utf8Component, Utf8Path, Utf8PathBuf};
 use cap_std::fs_utf8::Dir;
@@ -15,21 +12,34 @@ use crate::{
     fixture::{
         loader::Side,
         loader_checks::is_safe_identifier,
-        loader_tree::{RootIdentity, open_authorized_root, read_manifest_text, same_directory},
+        loader_tree::{
+            RootIdentity,
+            VerifiedRoot,
+            open_authorized_root,
+            open_corpus,
+            read_manifest_text,
+            same_directory,
+        },
         manifest::{Manifest, parse_manifest},
     },
     spike_error::HarnessError,
 };
 
+/// The requesting corpus root retained across fixture loading.
+pub(super) struct RetainedCorpus<'a> {
+    /// The corpus root path used for target resolution.
+    pub(super) root: &'a Utf8Path,
+    /// The identity captured before the requesting fixture was opened.
+    pub(super) identity: &'a RootIdentity,
+}
+
 /// Resolve a `sources` value to an authorized fixture directory.
 ///
-/// The target must be a relative path without symbolic links that is a direct
-/// child of an authorized fixture root: the requesting corpus root, or the
-/// spike's primary `fixtures/` directory (which is how
-/// `tests/data/own001-stale-snippet` reuses `own001-clone-only-borrow`). The
-/// target must not be the requesting fixture itself. The returned
-/// [`SourceTarget`] names one entry under that root so the caller can open it
-/// through the root capability and reject a swap made after this check.
+/// The target must be a relative, link-free direct child of the requesting
+/// corpus root or the primary `fixtures/` directory (which is how
+/// `tests/data/own001-stale-snippet` reuses `own001-clone-only-borrow`), and
+/// must not be the requesting fixture itself. The returned [`SourceTarget`]
+/// names one entry under that root for opening through the root capability.
 ///
 /// # Errors
 ///
@@ -37,12 +47,12 @@ use crate::{
 /// [`HarnessError::Inconsistent`] when the target is not authorized.
 pub(super) fn authorized_source_target(
     fixture_root: &Utf8Path,
-    corpus_root: &Utf8Path,
+    corpus: &RetainedCorpus<'_>,
     sources: &str,
     requested: &str,
 ) -> Result<SourceTarget, HarnessError> {
     let primary = primary_fixture_root();
-    let roots = open_authorized_roots(corpus_root, primary.as_deref())?;
+    let roots = open_authorized_roots(corpus.root, corpus.identity, primary.as_deref())?;
     let relative = Utf8Path::new(sources);
     if relative.is_absolute() {
         return Err(unauthorized_sources(
@@ -106,18 +116,23 @@ pub(super) struct AuthorizedRoot {
 
 /// Open and verify each candidate root before selecting a `sources` target.
 ///
-/// Each root is opened as a capability and its identity is captured from that
-/// capability. The canonical path is then resolved while the capability stays
-/// open and is required to keep that identity, so a replacement after capture
-/// cannot reuse the identity and be selected. A swap of the root or an
-/// ancestor at any step is refused, and selection happens only after the
-/// retained capability exists.
+/// The corpus root is reopened and required to keep the identity captured by
+/// the loader before the requesting fixture was opened, so a corpus root
+/// replaced before source resolution is refused. The primary `fixtures/` root
+/// is opened, captured and verified the same way.
 pub(super) fn open_authorized_roots(
     corpus_root: &Utf8Path,
+    corpus: &RootIdentity,
     primary: Option<&Utf8Path>,
 ) -> Result<Vec<AuthorizedRoot>, HarnessError> {
-    let corpus = open_authorized_root(corpus_root)?;
-    let mut roots = vec![finish_authorized_root(corpus_root, corpus)?];
+    let corpus_head = open_corpus(corpus_root)?;
+    if corpus_head.identity != *corpus {
+        return Err(HarnessError::Inconsistent {
+            fixture: String::from(corpus_root.as_str()),
+            detail: format!("`{corpus_root}` changed while its fixture loaded"),
+        });
+    }
+    let mut roots = vec![finish_authorized_root(corpus_root, corpus_head)?];
     if let Some(primary_root) = primary {
         match open_authorized_root(primary_root) {
             Ok(opened) => roots.push(finish_authorized_root(primary_root, opened)?),
@@ -131,16 +146,18 @@ pub(super) fn open_authorized_roots(
 
 /// Canonicalize an opened root and require the path to keep its identity.
 ///
-/// The capability returned by [`open_authorized_root`] stays open while the
-/// canonical path is checked, so the directory identity cannot be released
-/// and reused by a replacement directory before selection.
+/// The capability stays open while the path is checked, so its identity
+/// cannot be released and reused by a replacement before selection.
 fn finish_authorized_root(
     candidate: &Utf8Path,
-    (dir, identity): (Dir, RootIdentity),
+    opened: VerifiedRoot,
 ) -> Result<AuthorizedRoot, HarnessError> {
     let path = canonical_path(candidate)?;
-    verify_root_identity_at(&path, &identity)?;
-    Ok(AuthorizedRoot { path, dir })
+    verify_root_identity_at(&path, &opened.identity)?;
+    Ok(AuthorizedRoot {
+        path,
+        dir: opened.dir,
+    })
 }
 
 /// Verify that `path` still resolves to the retained `identity`.
@@ -247,11 +264,11 @@ pub(super) struct SourceTarget {
 /// [`HarnessError::Manifest`] when it cannot be read or parsed.
 pub(super) fn open_source_fixture(
     fixture_root: &Utf8Path,
-    corpus_root: &Utf8Path,
+    corpus: &RetainedCorpus<'_>,
     sources: &str,
     requested: &str,
 ) -> Result<(Dir, Utf8PathBuf), HarnessError> {
-    let target = authorized_source_target(fixture_root, corpus_root, sources, requested)?;
+    let target = authorized_source_target(fixture_root, corpus, sources, requested)?;
     if !is_safe_identifier(&target.name) {
         return Err(unauthorized_sources(
             requested,

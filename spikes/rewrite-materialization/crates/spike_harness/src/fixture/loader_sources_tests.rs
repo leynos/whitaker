@@ -10,7 +10,7 @@ use camino::Utf8PathBuf;
 use cap_std::{ambient_authority, fs_utf8::Dir};
 
 use super::*;
-use crate::fixture::loader_tree::verify_root_identity;
+use crate::fixture::loader_tree::{open_corpus, open_fixture, verify_root_identity};
 
 /// Return a UTF-8 path for `path`.
 fn utf8(path: &Path) -> Utf8PathBuf {
@@ -82,11 +82,10 @@ fn a_root_swapped_after_authorization_is_refused() {
     fs::create_dir_all(outside.join("before/src")).expect("the outside tree must be creatable");
     fs::write(outside.join("before/src/lib.rs"), "fn main() {}\n")
         .expect("the outside source must be writable");
-    let (authorized, identity) =
-        open_authorized_root(&primary).expect("the primary root must open");
+    let authorized = open_authorized_root(&primary).expect("the primary root must open");
     fs::remove_dir_all(&primary).expect("the authorized root must be removable");
     symlink(&outside, &primary).expect("the root swap symlink must be creatable");
-    let violation = verify_root_identity(&authorized, &primary, &identity)
+    let violation = verify_root_identity(&authorized.dir, &primary, &authorized.identity)
         .expect_err("a root swapped after authorization must be refused");
     assert!(
         violation
@@ -95,7 +94,7 @@ fn a_root_swapped_after_authorization_is_refused() {
         "the refusal must report the root change, got {violation}"
     );
     assert!(
-        authorized.dir_metadata().is_ok(),
+        authorized.dir.dir_metadata().is_ok(),
         "the retained capability must still refer to the authorized root"
     );
 }
@@ -157,5 +156,42 @@ fn a_root_replaced_after_open_is_refused(#[case] replacement_kind: RootReplaceme
             .to_string()
             .contains("changed after it was authorized"),
         "the refusal must report the authorization change, got {violation}"
+    );
+}
+
+#[test]
+fn a_corpus_root_replaced_before_source_resolution_is_refused() {
+    let workspace = tempfile::tempdir().expect("a temporary directory must be creatable");
+    let corpus = utf8(workspace.path()).join("corpus");
+    fs::create_dir_all(corpus.join("requesting"))
+        .expect("the requesting fixture must be creatable");
+    fs::create_dir_all(corpus.join("target")).expect("the target fixture must be creatable");
+    let retained = open_corpus(&corpus).expect("the corpus root must open");
+    let _fixture = open_fixture(&retained.dir, &corpus, "requesting")
+        .expect("the requesting fixture must open");
+    fs::remove_dir_all(&corpus).expect("the corpus root must be removable");
+    fs::create_dir_all(corpus.join("requesting"))
+        .expect("the replacement corpus must be creatable");
+    fs::create_dir_all(corpus.join("target")).expect("the replacement target must be creatable");
+    let retained_corpus = RetainedCorpus {
+        root: &corpus,
+        identity: &retained.identity,
+    };
+    let violation = open_source_fixture(
+        &corpus.join("requesting"),
+        &retained_corpus,
+        "../target",
+        "requesting",
+    )
+    .expect_err("a corpus root replaced before source resolution must be refused");
+    assert!(
+        violation
+            .to_string()
+            .contains("changed while its fixture loaded"),
+        "the refusal must report the corpus change, got {violation}"
+    );
+    assert!(
+        retained.dir.dir_metadata().is_ok(),
+        "the retained corpus capability must still refer to the authorized root"
     );
 }

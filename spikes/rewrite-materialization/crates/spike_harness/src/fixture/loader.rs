@@ -22,8 +22,15 @@ use spike_contract::{Sha256Digest, WorkspaceRelativePath, model::SourceMap};
 use crate::{
     fixture::{
         loader_checks::{check_dependency_free, check_fixture, ensure_safe_identifier},
-        loader_sources::open_source_fixture,
-        loader_tree::{open_fixture, read_manifest_text, read_optional_side, read_side},
+        loader_sources::{RetainedCorpus, open_source_fixture},
+        loader_tree::{
+            VerifiedRoot,
+            open_corpus,
+            open_fixture,
+            read_manifest_text,
+            read_optional_side,
+            read_side,
+        },
         manifest::{LoadedFixture, build_intent, build_metadata, parse_manifest},
     },
     spike_error::HarnessError,
@@ -105,20 +112,25 @@ pub fn load_fixture(
     fixture: &str,
 ) -> Result<LoadedFixtureTree, HarnessError> {
     ensure_safe_identifier(fixture)?;
-    let paths = FixturePaths::new(corpus_root, fixture);
-    let fixture_dir = open_fixture(corpus_root, fixture)?;
+    let (paths, corpus, fixture_dir) = open_fixture_paths(corpus_root, fixture)?;
     let text = read_manifest_text(&fixture_dir, &paths.manifest)?;
     let manifest = parse_manifest(&paths.manifest, &text)?;
     // A `sources` path is resolved relative to the manifest's own directory,
     // which is the natural reading of a path inside a file, and allows a
     // test-only fixture to reuse a primary fixture's tree from another root.
     // The target must be another fixture directory; `open_source_fixture`
-    // enforces that before the tree is opened.
+    // enforces that before the tree is opened, and the corpus identity
+    // captured before the requesting fixture was opened is compared with the
+    // corpus root as reopened for source resolution.
     let before = match &manifest.sources {
         None => read_side(&fixture_dir, Side::Before, &paths.before)?,
         Some(source) => {
+            let retained = RetainedCorpus {
+                root: corpus_root,
+                identity: &corpus.identity,
+            };
             let (source_dir, source_before) =
-                open_source_fixture(&paths.root, corpus_root, source, fixture)?;
+                open_source_fixture(&paths.root, &retained, source, fixture)?;
             read_side(&source_dir, Side::Before, &source_before)?
         }
     };
@@ -220,8 +232,7 @@ impl LoadedCorpus {
 /// link.
 pub fn load_before(corpus_root: &Utf8Path, fixture: &str) -> Result<SourceMap, HarnessError> {
     ensure_safe_identifier(fixture)?;
-    let paths = FixturePaths::new(corpus_root, fixture);
-    let fixture_dir = open_fixture(corpus_root, fixture)?;
+    let (paths, _corpus, fixture_dir) = open_fixture_paths(corpus_root, fixture)?;
     read_side(&fixture_dir, Side::Before, &paths.before)
 }
 
@@ -237,9 +248,19 @@ pub fn load_after(
     fixture: &str,
 ) -> Result<Option<SourceMap>, HarnessError> {
     ensure_safe_identifier(fixture)?;
-    let paths = FixturePaths::new(corpus_root, fixture);
-    let fixture_dir = open_fixture(corpus_root, fixture)?;
+    let (paths, _corpus, fixture_dir) = open_fixture_paths(corpus_root, fixture)?;
     read_optional_side(&fixture_dir, Side::After, &paths.after)
+}
+
+/// Open the corpus and the named fixture, returning its paths and capability.
+fn open_fixture_paths(
+    corpus_root: &Utf8Path,
+    fixture: &str,
+) -> Result<(FixturePaths, VerifiedRoot, Dir), HarnessError> {
+    let paths = FixturePaths::new(corpus_root, fixture);
+    let corpus = open_corpus(corpus_root)?;
+    let fixture_dir = open_fixture(&corpus.dir, corpus_root, fixture)?;
+    Ok((paths, corpus, fixture_dir))
 }
 
 /// Return every file's digest, keyed by path.

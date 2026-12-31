@@ -326,14 +326,14 @@ tolerance definition; `b2001d117` (710 documentation lines) and `b2322714e`
 | Category      | Budget | Measured at `b2001d117` | Measured at `b2322714e` | Measured in this round | Status            |
 | ------------- | ------ | ----------------------: | ----------------------: | ---------------------: | ----------------- |
 | Files         | 120    | 141                     | 143                     | 157                    | **over by 37**    |
-| Code          | 6,000  | 18,229                  | 18,809                  | 22,401                 | **over by ~273%** |
+| Code          | 6,000  | 18,229                  | 18,809                  | 22,513                 | **over by ~275%** |
 | Fixture data  | 1,200  | 1,106                   | 1,106                   | 1,106                  | within budget     |
 | Configuration | 450    | 323                     | 319                     | 323                    | within budget     |
-| Documentation | 600    | 710                     | 836                     | 1,516                  | over by 916       |
+| Documentation | 600    | 710                     | 836                     | 1,545                  | over by 945       |
 
-The `Measured in this round` column is the nineteenth-round working-tree
-measurement against `bfda74f9f`: 157 files, code 22,401, fixture data 1,106,
-configuration 323 and documentation 1,516 net, the last including this record
+The `Measured in this round` column is the twentieth-round working-tree
+measurement against `bfda74f9f`: 157 files, code 22,513, fixture data 1,106,
+configuration 323 and documentation 1,545 net, the last including this record
 (`corpus_check_tests.rs`, `loader_checks.rs`, `loader_tree.rs`,
 `loader_checks_tests.rs`, `loader_sources.rs` and `loader_sources_tests.rs` are
 new files, extracted from `loader.rs` and `loader_tests.rs` to keep every file
@@ -343,7 +343,7 @@ head `7ce5fcde9` the figures were 151 files, 20,862 code, 1,106 fixture data,
 `8c03c1eba` they were 151 files, 20,748 code, 1,106 fixture data, 323
 configuration and 1,179 documentation net.
 
-Code by area: `spike_harness/src` 10,965, `spike_contract/src` 3,327,
+Code by area: `spike_harness/src` 11,077, `spike_contract/src` 3,327,
 `spike_cli/tests` 2,429, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
 Verus 964, `spike_cli/src` 939, `spike_contract/tests` 683,
 `spike_test_backends/src` 386, root wiring 136, `spike_harness/tests` 93.
@@ -367,9 +367,11 @@ files, code 22,271, fixture data 1,106, configuration 323 and documentation
 1,425; the seventeenth-round head `70fc254f1` measured 157 files, code 22,309,
 fixture data 1,106, configuration 323 and documentation 1,469; the
 eighteenth-round head `1d633645a` measured 157 files, code 22,391, fixture data
-1,106, configuration 323 and documentation 1,487. The per-round section figures
-below were measured in each round's working tree before its own record edit and
-are superseded by these committed-head figures.
+1,106, configuration 323 and documentation 1,487; the nineteenth-round head
+`c49a63fc0` measured 157 files, code 22,401, fixture data 1,106, configuration
+323 and documentation 1,516. The per-round section figures below were measured
+in each round's working tree before its own record edit and are superseded by
+these committed-head figures.
 
 ### Third assessment repair round
 
@@ -993,6 +995,33 @@ parameterizes symlink swap, replacement by a directory created while the root
 still existed, and remove-and-recreate at the same path. The last case is the
 identity-reuse scenario; retaining the open capability makes the replacement's
 identity deterministically distinct.
+
+All fixture files stay under 400 lines and CodeScene health is 10.00 for each
+changed file. Budget figures are recorded in the budget table.
+
+## Twentieth repair round: retain the requesting corpus root through source resolution
+
+The ExecPlan assessment of `c49a63fc0`
+(`14-1-1-execplan-c49a63fc0-20261231T2015Z`, reply comment `8261344196`) raised
+one finding: `load_fixture` opened the requesting fixture through the corpus
+root by path, and `authorized_source_target` then reopened the corpus root by
+path, so replacing the corpus root between the two opens could substitute a
+different real directory. The proof assessment
+(`14-1-1-proof-c49a63fc0-20261231T2015Z`, reply comment `8261400145`) again
+answered "Yes. The proof supports the stated sequence model".
+
+`load_fixture` now opens the corpus root once with `open_corpus`, which
+captures the root identity from the opened capability, and opens the requesting
+fixture through that capability. The identity is passed to
+`open_source_fixture` through `RetainedCorpus`; `open_authorized_roots` reopens
+the corpus root and refuses it unless the reopened capability keeps the
+retained identity, so a corpus root replaced between the fixture open and
+source resolution is refused rather than read as the same root. `open_fixture`
+is now capability-relative, and `load_before`/`load_after` share the
+`open_fixture_paths` helper.
+`a_corpus_root_replaced_before_source_resolution_is_refused` replaces the
+corpus root after the requesting fixture opens and asserts both the refusal and
+that the retained capability still works.
 
 All fixture files stay under 400 lines and CodeScene health is 10.00 for each
 changed file. Budget figures are recorded in the budget table.

@@ -15,20 +15,45 @@ use spike_contract::{WorkspaceRelativePath, model::SourceMap};
 
 use crate::{fixture::loader::Side, spike_error::HarnessError};
 
-/// Open the fixture directory `fixture` under `corpus_root` as a capability.
+/// Open the corpus root and capture its identity from the capability.
+///
+/// The capability is retained across fixture loading and `sources`
+/// resolution, so every requesting fixture and every `sources` target are
+/// opened relative to the one corpus directory selected at the start of the
+/// load. Replacing the corpus path afterwards cannot change which directory
+/// is read.
+///
+/// # Errors
+///
+/// Returns [`HarnessError::Read`] when the corpus root cannot be opened.
+pub(super) fn open_corpus(corpus_root: &Utf8Path) -> Result<VerifiedRoot, HarnessError> {
+    let dir = Dir::open_ambient_dir(corpus_root, ambient_authority())
+        .map_err(|error| HarnessError::read(corpus_root, error))?;
+    let metadata = dir
+        .dir_metadata()
+        .map_err(|error| HarnessError::read(corpus_root, error))?;
+    Ok(VerifiedRoot {
+        dir,
+        identity: RootIdentity::of_cap(&metadata),
+    })
+}
+
+/// Open the fixture directory `fixture` under the retained corpus `corpus`.
 ///
 /// The fixture entry is inspected before it is opened, so a symbolic link or
 /// a non-directory cannot become the capability root.
 ///
 /// # Errors
 ///
-/// Returns [`HarnessError::Read`] when the corpus or fixture directory cannot
-/// be opened, and [`HarnessError::Inconsistent`] when the fixture entry is a
+/// Returns [`HarnessError::Read`] when the fixture directory cannot be
+/// opened, and [`HarnessError::Inconsistent`] when the fixture entry is a
 /// symbolic link or not a directory.
-pub(super) fn open_fixture(corpus_root: &Utf8Path, fixture: &str) -> Result<Dir, HarnessError> {
+pub(super) fn open_fixture(
+    corpus: &Dir,
+    corpus_root: &Utf8Path,
+    fixture: &str,
+) -> Result<Dir, HarnessError> {
     let root = corpus_root.join(fixture);
-    let corpus = Dir::open_ambient_dir(corpus_root, ambient_authority())
-        .map_err(|error| HarnessError::read(corpus_root, error))?;
     let metadata = corpus
         .symlink_metadata(fixture)
         .map_err(|error| HarnessError::read(&root, error))?;
@@ -241,9 +266,7 @@ fn is_fixture_file(name: &str) -> bool {
 /// Returns [`HarnessError::Read`] when the root cannot be inspected or
 /// opened, and [`HarnessError::Inconsistent`] when it is a symbolic link, not
 /// a directory, or changed while it was being opened.
-pub(super) fn open_authorized_root(
-    candidate: &Utf8Path,
-) -> Result<(Dir, RootIdentity), HarnessError> {
+pub(super) fn open_authorized_root(candidate: &Utf8Path) -> Result<VerifiedRoot, HarnessError> {
     let inspected = std::fs::symlink_metadata(candidate)
         .map_err(|error| HarnessError::read(candidate, error))?;
     if !inspected.is_dir() {
@@ -265,11 +288,26 @@ pub(super) fn open_authorized_root(
     }
     let identity = RootIdentity::of_cap(&opened);
     verify_root_identity(&root_dir, candidate, &identity)?;
-    Ok((root_dir, identity))
+    Ok(VerifiedRoot {
+        dir: root_dir,
+        identity,
+    })
+}
+
+/// An opened fixture root together with the identity captured from its capability.
+///
+/// Retaining the capability and its identity together lets the loader retain
+/// the requesting corpus root across `sources` resolution and compare the
+/// reopened root against the one selected at the start of the load.
+pub(super) struct VerifiedRoot {
+    /// The opened directory capability.
+    pub(super) dir: Dir,
+    /// The identity captured from that opened directory.
+    pub(super) identity: RootIdentity,
 }
 
 /// The identity of an authorized fixture root captured from its capability.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct RootIdentity {
     /// Device and inode on Unix; zero on other platforms.
     dev: u64,
