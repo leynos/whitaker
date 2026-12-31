@@ -239,79 +239,108 @@ fn is_fixture_file(name: &str) -> bool {
 /// Returns [`HarnessError::Read`] when the root cannot be inspected or
 /// opened, and [`HarnessError::Inconsistent`] when it is a symbolic link, not
 /// a directory, or changed while it was being opened.
-pub(super) fn open_authorized_root(root: &Utf8Path) -> Result<Dir, HarnessError> {
-    let inspected = inspect_root(root)?;
+pub(super) fn open_authorized_root(
+    root: &Utf8Path,
+    identity: &RootIdentity,
+) -> Result<Dir, HarnessError> {
     let root_dir = Dir::open_ambient_dir(root, ambient_authority())
         .map_err(|error| HarnessError::read(root, error))?;
-    verify_root_dir(&root_dir, root, &inspected)?;
+    verify_root_identity(&root_dir, root, identity)?;
     Ok(root_dir)
 }
 
-/// Inspect an authorized root path without following a symbolic link.
-pub(super) fn inspect_root(root: &Utf8Path) -> Result<std::fs::Metadata, HarnessError> {
-    let inspected =
-        std::fs::symlink_metadata(root).map_err(|error| HarnessError::read(root, error))?;
-    if inspected.file_type().is_symlink() {
-        return Err(HarnessError::Inconsistent {
-            fixture: String::from(root.as_str()),
-            detail: format!("`{root}` is a symbolic link, which fixtures refuse"),
-        });
-    }
-    if !inspected.is_dir() {
+/// Capture the identity of an authorized root at authorization time.
+///
+/// Comparing this identity with the opened root capability and the path after
+/// the open binds the authorization to the directory that was selected, so a
+/// replacement before the initial inspection cannot redirect the read.
+///
+/// # Errors
+///
+/// Returns [`HarnessError::Read`] when the root cannot be inspected.
+pub(super) fn capture_root_identity(root: &Utf8Path) -> Result<RootIdentity, HarnessError> {
+    let metadata = std::fs::metadata(root).map_err(|error| HarnessError::read(root, error))?;
+    if !metadata.is_dir() {
         return Err(HarnessError::Inconsistent {
             fixture: String::from(root.as_str()),
             detail: format!("`{root}` is not a directory"),
         });
     }
-    Ok(inspected)
+    Ok(RootIdentity::of_std(&metadata))
 }
 
-/// Verify that `root_dir` is the directory `inspected` at `root` describes.
-pub(super) fn verify_root_dir(
+/// The identity of an authorized fixture root captured at authorization.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct RootIdentity {
+    /// Device and inode on Unix; zero on other platforms.
+    dev: u64,
+    ino: u64,
+    #[cfg(not(unix))]
+    _private: (),
+}
+
+impl RootIdentity {
+    /// Capture the identity from standard metadata.
+    #[cfg(unix)]
+    fn of_std(metadata: &std::fs::Metadata) -> Self {
+        use std::os::unix::fs::MetadataExt as _;
+        Self {
+            dev: metadata.dev(),
+            ino: metadata.ino(),
+        }
+    }
+
+    /// Capture the identity from standard metadata.
+    #[cfg(not(unix))]
+    fn of_std(_metadata: &std::fs::Metadata) -> Self {
+        Self {
+            dev: 0,
+            ino: 0,
+            _private: (),
+        }
+    }
+
+    /// Return whether `metadata` describes this identity.
+    #[cfg(unix)]
+    fn matches_cap(&self, metadata: &cap_std::fs::Metadata) -> bool {
+        use cap_std::fs_utf8::MetadataExt as _;
+        metadata.is_dir() && metadata.dev() == self.dev && metadata.ino() == self.ino
+    }
+
+    /// Return whether `metadata` describes this identity.
+    #[cfg(not(unix))]
+    fn matches_cap(&self, metadata: &cap_std::fs::Metadata) -> bool { metadata.is_dir() }
+
+    /// Return whether `metadata` describes this identity.
+    #[cfg(unix)]
+    fn matches_std(&self, metadata: &std::fs::Metadata) -> bool {
+        use std::os::unix::fs::MetadataExt as _;
+        metadata.is_dir() && metadata.dev() == self.dev && metadata.ino() == self.ino
+    }
+
+    /// Return whether `metadata` describes this identity.
+    #[cfg(not(unix))]
+    fn matches_std(&self, metadata: &std::fs::Metadata) -> bool { metadata.is_dir() }
+}
+
+/// Verify that the opened root and the path after the open match `identity`.
+pub(super) fn verify_root_identity(
     root_dir: &Dir,
     root: &Utf8Path,
-    inspected: &std::fs::Metadata,
+    identity: &RootIdentity,
 ) -> Result<(), HarnessError> {
     let opened = root_dir
         .dir_metadata()
         .map_err(|error| HarnessError::read(root, error))?;
     let current =
         std::fs::symlink_metadata(root).map_err(|error| HarnessError::read(root, error))?;
-    if !same_as_std(inspected, &opened) || !same_std(&current, inspected) {
+    if !identity.matches_cap(&opened) || !identity.matches_std(&current) {
         return Err(HarnessError::Inconsistent {
             fixture: String::from(root.as_str()),
-            detail: format!("`{root}` changed while its capability was being opened"),
+            detail: format!("`{root}` changed after it was authorized"),
         });
     }
     Ok(())
-}
-
-/// Return whether `before` and `after` describe the same directory.
-#[cfg(unix)]
-fn same_std(before: &std::fs::Metadata, after: &std::fs::Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt as _;
-    after.is_dir() && before.dev() == after.dev() && before.ino() == after.ino()
-}
-
-/// Return whether `before` and `after` describe the same directory.
-#[cfg(not(unix))]
-fn same_std(before: &std::fs::Metadata, after: &std::fs::Metadata) -> bool {
-    before.is_dir() && after.is_dir()
-}
-
-/// Return whether a standard and a capability directory are the same directory.
-#[cfg(unix)]
-fn same_as_std(before: &std::fs::Metadata, after: &cap_std::fs::Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt as _;
-
-    use cap_std::fs_utf8::MetadataExt as _;
-    after.is_dir() && before.dev() == after.dev() && before.ino() == after.ino()
-}
-
-/// Return whether a standard and a capability directory are the same directory.
-#[cfg(not(unix))]
-fn same_as_std(before: &std::fs::Metadata, after: &cap_std::fs::Metadata) -> bool {
-    before.is_dir() && after.is_dir()
 }
 
 /// Return whether `before` and `after` describe the same directory.

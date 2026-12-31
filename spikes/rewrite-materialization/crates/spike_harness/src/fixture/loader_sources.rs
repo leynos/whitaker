@@ -15,7 +15,12 @@ use crate::{
     fixture::{
         loader::Side,
         loader_checks::is_safe_identifier,
-        loader_tree::{open_authorized_root, read_manifest_text, same_directory},
+        loader_tree::{
+            capture_root_identity,
+            open_authorized_root,
+            read_manifest_text,
+            same_directory,
+        },
         manifest::{Manifest, parse_manifest},
     },
     spike_error::HarnessError,
@@ -87,7 +92,8 @@ pub(super) fn authorized_source_target(
             "it is not directly inside an authorized fixture root",
         ));
     };
-    let root_dir = open_authorized_root(&root)?;
+    let identity = capture_root_identity(&root)?;
+    let root_dir = open_authorized_root(&root, &identity)?;
     Ok(SourceTarget {
         root_dir,
         name: String::from(name),
