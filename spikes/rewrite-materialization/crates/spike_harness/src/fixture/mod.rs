@@ -16,6 +16,7 @@ pub mod corpus_check;
 pub mod loader;
 mod loader_checks;
 mod loader_entry;
+mod loader_open_flags;
 mod loader_sources;
 mod loader_tree;
 pub mod manifest;

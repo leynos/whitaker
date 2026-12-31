@@ -12,66 +12,7 @@
 use camino::Utf8Path;
 use cap_std::fs_utf8::Dir;
 
-use crate::spike_error::HarnessError;
-
-/// OS open flags that make an entry open atomic and non-blocking.
-///
-/// `cap-std` 4.0.3 does not expose its no-follow option, so the loader passes
-/// the platform's `O_NOFOLLOW` and `O_NONBLOCK` flags through
-/// `OpenOptionsExt::custom_flags`. The selected values are the standard
-/// constants for the Unix families named in each branch; an unlisted Unix
-/// target falls through to the Linux values and would need its constants
-/// checked when that target is added.
-#[cfg(unix)]
-mod open_flags {
-    /// Refuse to follow a symbolic link in the final path component.
-    pub(super) const NOFOLLOW: i32 = if cfg!(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "tvos",
-        target_os = "watchos",
-        target_os = "freebsd",
-        target_os = "netbsd",
-        target_os = "openbsd",
-        target_os = "dragonfly",
-    )) {
-        0x0100
-    } else if cfg!(any(
-        target_arch = "aarch64",
-        target_arch = "arm",
-        target_arch = "powerpc",
-        target_arch = "powerpc64"
-    )) {
-        0x8000
-    } else {
-        0x20000
-    };
-
-    /// Return immediately instead of blocking on a FIFO or device.
-    pub(super) const NONBLOCK: i32 = if cfg!(any(
-        target_os = "macos",
-        target_os = "ios",
-        target_os = "tvos",
-        target_os = "watchos",
-        target_os = "freebsd",
-        target_os = "netbsd",
-        target_os = "openbsd",
-        target_os = "dragonfly"
-    )) {
-        0x0004
-    } else if cfg!(any(
-        target_arch = "mips",
-        target_arch = "mips64",
-        target_arch = "mips32r6",
-        target_arch = "mips64r6"
-    )) {
-        0x0080
-    } else if cfg!(any(target_arch = "sparc", target_arch = "sparc64")) {
-        0x4000
-    } else {
-        0x0800
-    };
-}
+use crate::{fixture::loader_open_flags, spike_error::HarnessError};
 
 /// Why a directory entry was refused while being opened or verified.
 #[derive(Debug)]
@@ -92,15 +33,60 @@ pub(super) enum EntryOpenError {
 
 /// Build open options that read the entry without following a symbolic link
 /// and without blocking on a FIFO or device.
+#[cfg(not(target_os = "linux"))]
 fn entry_open_options() -> cap_std::fs::OpenOptions {
     let mut options = cap_std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
     {
         use cap_std::fs::OpenOptionsExt as _;
-        options.custom_flags(open_flags::NOFOLLOW | open_flags::NONBLOCK);
+        options.custom_flags(loader_open_flags::NOFOLLOW | loader_open_flags::NONBLOCK);
     }
     options
+}
+
+/// Open `name` beneath `parent` through the kernel's no-follow open.
+///
+/// On Linux the open goes through `/proc/self/fd/<parent-fd>/<name>` with
+/// `O_NOFOLLOW | O_NONBLOCK`, so the kernel refuses a symbolic link atomically
+/// and the `cap-primitives` manual resolver cannot follow a transient link
+/// while a post-open identity check races it. The name is required to be one
+/// ordinary component so it cannot escape the retained parent. On other
+/// platforms the capability-relative open is used, with the inspection and
+/// post-open identity checks below.
+#[cfg(target_os = "linux")]
+fn open_entry_file(parent: &Dir, name: &str) -> Result<cap_std::fs::File, std::io::Error> {
+    use std::os::{fd::AsRawFd as _, unix::fs::OpenOptionsExt as _};
+    if !is_single_component(name) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "fixture entry names must be a single path component",
+        ));
+    }
+    let path = format!("/proc/self/fd/{}/{name}", parent.as_raw_fd());
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(loader_open_flags::NOFOLLOW | loader_open_flags::NONBLOCK)
+        .open(&path)?;
+    Ok(cap_std::fs::File::from_std(file))
+}
+
+/// Return whether `name` is one ordinary path component.
+#[cfg(target_os = "linux")]
+fn is_single_component(name: &str) -> bool {
+    !name.is_empty() && !name.contains('/') && name != "." && name != ".."
+}
+
+/// Open `name` beneath `parent` through a capability-relative open.
+///
+/// The no-follow and non-blocking flags are passed through `cap-std`; on
+/// platforms whose resolver may follow a symlink despite those flags, the
+/// inspection and post-open identity checks in the caller refuse the result.
+#[cfg(not(target_os = "linux"))]
+fn open_entry_file(parent: &Dir, name: &str) -> Result<cap_std::fs::File, std::io::Error> {
+    parent
+        .open_with(name, &entry_open_options())
+        .map(|file| cap_std::fs::File::from_std(file.into_std()))
 }
 
 /// Open the directory entry `name` beneath `parent`, retaining its capability.
@@ -108,17 +94,16 @@ fn entry_open_options() -> cap_std::fs::OpenOptions {
 /// The name is inspected without following links before the open, the entry
 /// is opened with the no-follow and non-blocking flags, and the opened
 /// directory must match the inspection identity and the name's non-following
-/// metadata after the open. Because `cap-primitives` can fall back to a manual
-/// resolver that follows a symlink even when `O_NOFOLLOW` is set, the
-/// pre-open inspection identity is what refuses a followed link whose target
-/// is then moved into the checked name. A name that is a symbolic link at
-/// inspection or at the post-open check is reported as
-/// [`EntryOpenError::Symlink`]; the returned capability must still be checked
-/// with [`verify_entry_name`] before its contents are read.
+/// metadata after the open. On Linux the kernel's open is atomic; on a
+/// resolver that can follow a symbolic link despite the flags, the inspection
+/// identity refuses a followed link even if its target is moved into the
+/// checked name. A name that is a symbolic link at inspection or at the
+/// post-open check is reported as [`EntryOpenError::Symlink`]; the returned
+/// capability must still be checked with [`verify_entry_name`] before its
+/// contents are read.
 pub(super) fn open_entry_candidate(parent: &Dir, name: &str) -> Result<Dir, EntryOpenError> {
     let inspected = require_inspected(parent, name, EntryKind::Directory)?;
-    let file = parent
-        .open_with(name, &entry_open_options())
+    let file = open_entry_file(parent, name)
         .map_err(|error| classify_open_error(parent, name, error, false))?;
     let opened = Dir::from_std_file(file.into_std());
     let metadata = opened.dir_metadata().map_err(EntryOpenError::Io)?;
@@ -162,6 +147,12 @@ fn require_inspected(
 }
 
 /// Require `opened` to describe the same entry as the pre-open inspection.
+///
+/// A rename of the inspected entry updates its status-change time, so an
+/// entry moved out of the name and back, or replaced by a new entry that
+/// reuses the inode, has a different status-change time from the inspected
+/// one and is refused. This narrows the identity-reuse window on platforms
+/// whose resolver can still follow a link despite the open flags.
 fn require_same_as_inspected(
     opened: &cap_std::fs::Metadata,
     inspected: &cap_std::fs::Metadata,
@@ -173,7 +164,23 @@ fn require_same_as_inspected(
     if !kind.same(opened, inspected) {
         return Err(EntryOpenError::Changed);
     }
+    if !same_status_change(opened, inspected) {
+        return Err(EntryOpenError::Changed);
+    }
     Ok(())
+}
+
+/// Return whether `opened` and `inspected` have the same status-change time.
+#[cfg(unix)]
+fn same_status_change(opened: &cap_std::fs::Metadata, inspected: &cap_std::fs::Metadata) -> bool {
+    use cap_std::fs::MetadataExt as _;
+    opened.ctime() == inspected.ctime() && opened.ctime_nsec() == inspected.ctime_nsec()
+}
+
+/// Return whether `opened` and `inspected` have the same status-change time.
+#[cfg(not(unix))]
+fn same_status_change(_opened: &cap_std::fs::Metadata, _inspected: &cap_std::fs::Metadata) -> bool {
+    true
 }
 
 /// The kind of entry a post-open identity check expects at a name.
@@ -271,17 +278,17 @@ fn classify_open_error(
 
 /// Open and read a regular file entry without following a symbolic link.
 ///
-/// The name is inspected before the open, the open is non-blocking, and the
-/// opened handle's metadata must report a regular file matching the
-/// inspection identity and the name's non-following metadata. A FIFO or device
-/// named like a fixture file is refused without blocking, and a symbolic link
-/// followed by a fallback resolver is refused by the pre-open identity even if
-/// its target is moved into the checked name afterwards.
+/// The name is inspected before the open, the open is non-blocking and on
+/// Linux is the kernel's atomic no-follow open, and the opened handle's
+/// metadata must report a regular file matching the inspection identity and
+/// the name's non-following metadata. A FIFO or device named like a fixture
+/// file is refused without blocking, and a symbolic link followed by a
+/// fallback resolver is refused by the pre-open identity even if its target is
+/// moved into the checked name afterwards.
 pub(super) fn read_regular_file(parent: &Dir, name: &str) -> Result<Vec<u8>, EntryOpenError> {
     use std::io::Read as _;
     let inspected = require_inspected(parent, name, EntryKind::RegularFile)?;
-    let mut file = parent
-        .open_with(name, &entry_open_options())
+    let mut file = open_entry_file(parent, name)
         .map_err(|error| classify_open_error(parent, name, error, true))?;
     let metadata = file.metadata().map_err(EntryOpenError::Io)?;
     require_same_as_inspected(&metadata, &inspected, EntryKind::RegularFile)?;
