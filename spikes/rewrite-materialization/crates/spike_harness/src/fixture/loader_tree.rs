@@ -4,18 +4,19 @@
 //! root's own entry is inspected with `symlink_metadata` before it is opened,
 //! so a symlinked `before/` or `after/` directory cannot escape the fixture.
 //! A manifest's `sources` key may reuse another fixture's tree, but only when
-//! the target is a real fixture directory reached without symbolic links.
+//! the target is an authorized fixture directory reached without symbolic
+//! links; `loader_checks::authorized_source_target` decides that policy.
 
 use std::io::Read as _;
 
-use camino::{Utf8Component, Utf8Path, Utf8PathBuf};
+use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::{ambient_authority, fs_utf8::Dir};
 use spike_contract::{WorkspaceRelativePath, model::SourceMap};
 
 use crate::{
     fixture::{
         loader::Side,
-        loader_checks::is_safe_identifier,
+        loader_checks::{authorized_source_target, is_safe_identifier, unauthorized_sources},
         manifest::{Manifest, parse_manifest},
     },
     spike_error::HarnessError,
@@ -168,10 +169,11 @@ fn open_side(
 /// [`HarnessError::Manifest`] when it cannot be read or parsed.
 pub(super) fn open_source_fixture(
     fixture_root: &Utf8Path,
+    corpus_root: &Utf8Path,
     sources: &str,
     requested: &str,
 ) -> Result<(Dir, Utf8PathBuf), HarnessError> {
-    let target = source_target(fixture_root, sources, requested)?;
+    let target = authorized_source_target(fixture_root, corpus_root, sources, requested)?;
     let Some(target_name) = target.file_name() else {
         return Err(unauthorized_sources(requested, &target, "it has no name"));
     };
@@ -223,85 +225,6 @@ fn ensure_fixture_manifest(
             "it holds no `manifest.toml`",
         )),
         Err(error) => Err(HarnessError::read(manifest_path, error)),
-    }
-}
-
-/// Resolve a `sources` value to an authorized fixture directory.
-fn source_target(
-    fixture_root: &Utf8Path,
-    sources: &str,
-    requested: &str,
-) -> Result<Utf8PathBuf, HarnessError> {
-    let relative = Utf8Path::new(sources);
-    if relative.is_absolute() {
-        return Err(unauthorized_sources(
-            requested,
-            relative,
-            "it must be a relative path",
-        ));
-    }
-    let base = canonical_path(fixture_root)?;
-    let Some(target) = normalize(&base, relative) else {
-        return Err(unauthorized_sources(
-            requested,
-            relative,
-            "it escapes the filesystem root",
-        ));
-    };
-    let canonical = canonical_path(&target)?;
-    if canonical != target {
-        return Err(unauthorized_sources(
-            requested,
-            &target,
-            "it resolves through a symbolic link",
-        ));
-    }
-    let metadata =
-        std::fs::symlink_metadata(&target).map_err(|error| HarnessError::read(&target, error))?;
-    if !metadata.is_dir() {
-        return Err(unauthorized_sources(
-            requested,
-            &target,
-            "it is not a directory",
-        ));
-    }
-    Ok(target)
-}
-
-/// Return `path` with all symbolic links resolved and made absolute.
-fn canonical_path(path: &Utf8Path) -> Result<Utf8PathBuf, HarnessError> {
-    let canonical = std::fs::canonicalize(path).map_err(|error| HarnessError::read(path, error))?;
-    Utf8PathBuf::from_path_buf(canonical).map_err(|raw| HarnessError::Inconsistent {
-        fixture: String::from(raw.to_string_lossy()),
-        detail: String::from("the canonical path is not UTF-8"),
-    })
-}
-
-/// Apply `relative` to `base`, resolving `.` and `..` lexically.
-fn normalize(base: &Utf8Path, relative: &Utf8Path) -> Option<Utf8PathBuf> {
-    let mut path = base.to_path_buf();
-    for component in relative.components() {
-        match component {
-            Utf8Component::CurDir => {}
-            Utf8Component::ParentDir => {
-                if !path.pop() {
-                    return None;
-                }
-            }
-            Utf8Component::Normal(part) => path.push(part),
-            Utf8Component::Prefix(_) | Utf8Component::RootDir => return None,
-        }
-    }
-    Some(path)
-}
-
-/// Build the refusal for a `sources` target that is not an authorized fixture.
-fn unauthorized_sources(requested: &str, target: &Utf8Path, reason: &str) -> HarnessError {
-    HarnessError::Inconsistent {
-        fixture: String::from(requested),
-        detail: format!(
-            "`sources` target `{target}` is not an authorized fixture directory: {reason}"
-        ),
     }
 }
 

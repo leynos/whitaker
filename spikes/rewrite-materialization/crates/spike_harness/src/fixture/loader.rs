@@ -122,7 +122,8 @@ pub fn load_fixture(
     let before = match &manifest.sources {
         None => read_side(&fixture_dir, Side::Before, &paths.before)?,
         Some(source) => {
-            let (source_dir, source_before) = open_source_fixture(&paths.root, source, fixture)?;
+            let (source_dir, source_before) =
+                open_source_fixture(&paths.root, corpus_root, source, fixture)?;
             read_side(&source_dir, Side::Before, &source_before)?
         }
     };

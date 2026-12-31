@@ -311,15 +311,6 @@ fn symlinks_pointing_outside_the_source_tree_are_refused(#[case] name: &str) {
     );
 }
 
-/// Insert a `sources` key into the test fixture's manifest.
-fn set_sources(root: &Utf8Path, sources: &str) {
-    let manifest_path = root.join("own001-clone-only-borrow/manifest.toml");
-    let text = fs::read_to_string(&manifest_path).expect("the manifest must be readable");
-    let marker = "line_endings = \"lf\"\n";
-    let updated = text.replace(marker, &format!("{marker}sources = \"{sources}\"\n"));
-    fs::write(&manifest_path, updated).expect("the manifest must be writable");
-}
-
 #[cfg(unix)]
 #[rstest::rstest]
 #[case::before_root(Side::Before)]
@@ -337,25 +328,5 @@ fn a_symlinked_side_root_is_refused(#[case] side: Side) {
     assert!(
         violation.to_string().contains("symbolic link"),
         "the refusal must name the symbolic link, got {violation}"
-    );
-}
-
-#[test]
-fn an_unauthorized_sources_target_is_refused() {
-    let directory = corpus();
-    let root = root_of(&directory);
-    let outside = root.join("outside");
-    fs::create_dir_all(outside.join("before/src")).expect("the target tree must be creatable");
-    fs::write(outside.join("before/src/lib.rs"), "fn main() {}\n")
-        .expect("the target source must be writable");
-    set_sources(&root, "../outside");
-    let violation = load_fixture(&root, "own001-clone-only-borrow")
-        .expect_err("a sources target without a fixture manifest must be refused");
-    assert!(
-        violation.to_string().contains("`sources`")
-            && violation
-                .to_string()
-                .contains("not an authorized fixture directory"),
-        "the refusal must name the sources target, got {violation}"
     );
 }

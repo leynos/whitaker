@@ -5,6 +5,7 @@
 
 use std::fs;
 
+use camino::Utf8PathBuf;
 use spike_contract::Sha256Digest;
 
 use super::*;
@@ -85,5 +86,75 @@ fn a_fixture_manifest_without_edition_2024_is_refused(
         violation.to_string().contains("edition")
             && violation.to_string().contains(expected_edition),
         "the refusal must name edition `{expected_edition}`, got {violation}"
+    );
+}
+
+/// Insert a `sources` key into the test fixture's manifest.
+fn set_sources(root: &camino::Utf8Path, sources: &str) {
+    let manifest_path = root.join("own001-clone-only-borrow/manifest.toml");
+    let text = fs::read_to_string(&manifest_path).expect("the manifest must be readable");
+    let marker = "line_endings = \"lf\"\n";
+    let updated = text.replace(marker, &format!("{marker}sources = \"{sources}\"\n"));
+    fs::write(&manifest_path, updated).expect("the manifest must be writable");
+}
+
+#[test]
+fn an_outside_fixture_shaped_sources_target_is_refused() {
+    let directory = corpus();
+    let root = root_of(&directory);
+    let outside = root.join("../outside-fixture");
+    fs::create_dir_all(outside.join("before/src")).expect("the target tree must be creatable");
+    fs::write(outside.join("before/src/lib.rs"), "fn main() {}\n")
+        .expect("the target source must be writable");
+    let outside_manifest =
+        "fixture = \"outside-fixture\"\ncompiler_identity = \"57d06900f\"\nline_endings = \"lf\"\n";
+    fs::write(
+        outside.join("manifest.toml"),
+        format!("{outside_manifest}\ncaptures = []\n"),
+    )
+    .expect("the outside manifest must be writable");
+    set_sources(&root, "../../outside-fixture");
+    let violation = load_fixture(&root, "own001-clone-only-borrow")
+        .expect_err("a fixture-shaped target outside the authorized roots must be refused");
+    assert!(
+        violation.to_string().contains("`sources`")
+            && violation
+                .to_string()
+                .contains("not an authorized fixture directory"),
+        "the refusal must name the sources target, got {violation}"
+    );
+}
+
+#[test]
+fn an_unauthorized_sources_target_is_refused() {
+    let directory = corpus();
+    let root = root_of(&directory);
+    let outside = root.join("outside");
+    fs::create_dir_all(outside.join("before/src")).expect("the target tree must be creatable");
+    fs::write(outside.join("before/src/lib.rs"), "fn main() {}\n")
+        .expect("the target source must be writable");
+    set_sources(&root, "../outside");
+    let violation = load_fixture(&root, "own001-clone-only-borrow")
+        .expect_err("a sources target without a fixture manifest must be refused");
+    assert!(
+        violation.to_string().contains("`sources`")
+            && violation
+                .to_string()
+                .contains("not an authorized fixture directory"),
+        "the refusal must name the sources target, got {violation}"
+    );
+}
+
+#[test]
+fn a_cross_root_sources_target_in_the_primary_fixtures_is_permitted() {
+    let data_root = Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../spike_cli/tests/data");
+    let loaded = load_fixture(&data_root, "own001-stale-snippet")
+        .expect("the rejection fixture's reuse of the primary fixture must be permitted");
+    assert!(
+        loaded.before.contains_key(
+            &spike_contract::WorkspaceRelativePath::new("src/lib.rs")
+                .expect("src/lib.rs is a valid workspace path")
+        ),
+        "the permitted cross-root fixture must load its reused source file"
     );
 }
