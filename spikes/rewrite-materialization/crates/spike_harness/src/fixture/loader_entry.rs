@@ -27,30 +27,34 @@ pub(super) enum EntryOpenError {
     Io(std::io::Error),
 }
 
-/// Open the directory entry `name` beneath `parent` and retain its capability.
+/// Open the directory entry `name` beneath `parent`, retaining its capability.
 ///
-/// The entry is inspected first so a symbolic link, non-directory, or missing
-/// entry is refused before it is opened. The returned capability must be
-/// checked with [`verify_entry_name`] before its contents are read; callers
-/// perform that check immediately after the open.
+/// The open is the only inspection of the entry: no metadata is inspected
+/// before the open, so there is no inspection-to-open window for a
+/// replacement to exploit. A name that is currently a symbolic link is
+/// refused by [`verify_entry_name`], and a symbolic link that cannot even be
+/// traversed is mapped to [`EntryOpenError::Symlink`]. The returned capability
+/// must be checked with [`verify_entry_name`] before its contents are read.
 pub(super) fn open_entry_candidate(parent: &Dir, name: &str) -> Result<Dir, EntryOpenError> {
-    let metadata = match parent.symlink_metadata(name) {
-        Ok(metadata) => metadata,
+    match parent.open_dir(name) {
+        Ok(dir) => Ok(dir),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Err(EntryOpenError::Missing(error));
+            Err(EntryOpenError::Missing(error))
         }
-        Err(error) => return Err(EntryOpenError::Io(error)),
-    };
-    if metadata.file_type().is_symlink() {
-        return Err(EntryOpenError::Symlink);
+        Err(error) => match parent.symlink_metadata(name) {
+            Ok(metadata) if metadata.file_type().is_symlink() => Err(EntryOpenError::Symlink),
+            Ok(metadata) if !metadata.is_dir() => Err(EntryOpenError::NotDirectory),
+            _ => Err(EntryOpenError::Io(error)),
+        },
     }
-    if !metadata.is_dir() {
-        return Err(EntryOpenError::NotDirectory);
-    }
-    parent.open_dir(name).map_err(EntryOpenError::Io)
 }
 
 /// Verify that `name` beneath `parent` still names `opened`.
+///
+/// The opened capability holds its directory's identity, so this comparison
+/// cannot be satisfied by a replacement that reuses an inode, and a name
+/// swapped to a symbolic link is refused even if the link points inside
+/// `parent`.
 pub(super) fn verify_entry_name(
     parent: &Dir,
     name: &str,
@@ -122,3 +126,7 @@ pub(super) fn same_directory(
 ) -> bool {
     before.is_dir() && after.is_dir()
 }
+
+#[cfg(test)]
+#[path = "loader_entry_tests.rs"]
+mod tests;

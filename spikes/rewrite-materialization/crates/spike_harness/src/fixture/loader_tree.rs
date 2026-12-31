@@ -46,38 +46,24 @@ pub(super) fn open_corpus(corpus_root: &Utf8Path) -> Result<VerifiedRoot, Harnes
 
 /// Open the fixture directory `fixture` under the retained corpus `corpus`.
 ///
-/// The fixture entry is inspected before it is opened, so a symbolic link or
-/// a non-directory cannot become the capability root.
+/// The fixture entry is opened through the corpus capability and the entry
+/// name is then verified against the opened directory, so a name swapped to a
+/// symbolic link or replaced between operations cannot become the capability
+/// root.
 ///
 /// # Errors
 ///
 /// Returns [`HarnessError::Read`] when the fixture directory cannot be
 /// opened, and [`HarnessError::Inconsistent`] when the fixture entry is a
-/// symbolic link or not a directory.
+/// symbolic link, not a directory, or changed while it was being opened.
 pub(super) fn open_fixture(
     corpus: &Dir,
     corpus_root: &Utf8Path,
     fixture: &str,
 ) -> Result<Dir, HarnessError> {
     let root = corpus_root.join(fixture);
-    let metadata = corpus
-        .symlink_metadata(fixture)
-        .map_err(|error| HarnessError::read(&root, error))?;
-    if metadata.file_type().is_symlink() {
-        return Err(HarnessError::Inconsistent {
-            fixture: String::from(root.as_str()),
-            detail: format!("`{root}` is a symbolic link, which fixtures refuse"),
-        });
-    }
-    if !metadata.is_dir() {
-        return Err(HarnessError::Inconsistent {
-            fixture: String::from(root.as_str()),
-            detail: format!("`{root}` is not a directory"),
-        });
-    }
-    corpus
-        .open_dir(fixture)
-        .map_err(|error| HarnessError::read(&root, error))
+    super::loader_entry::open_entry_directory(corpus, fixture)
+        .map_err(|error| fixture_entry_error(&root, error))
 }
 
 /// Read `manifest_path` through `fixture_dir`, refusing a symbolic manifest.

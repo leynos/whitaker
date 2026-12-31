@@ -325,15 +325,15 @@ tolerance definition; `b2001d117` (710 documentation lines) and `b2322714e`
 
 | Category      | Budget | Measured at `b2001d117` | Measured at `b2322714e` | Measured in this round | Status            |
 | ------------- | ------ | ----------------------: | ----------------------: | ---------------------: | ----------------- |
-| Files         | 120    | 141                     | 143                     | 157                    | **over by 37**    |
-| Code          | 6,000  | 18,229                  | 18,809                  | 22,565                 | **over by ~276%** |
+| Files         | 120    | 141                     | 143                     | 159                    | **over by 39**    |
+| Code          | 6,000  | 18,229                  | 18,809                  | 22,809                 | **over by ~280%** |
 | Fixture data  | 1,200  | 1,106                   | 1,106                   | 1,106                  | within budget     |
 | Configuration | 450    | 323                     | 319                     | 323                    | within budget     |
-| Documentation | 600    | 710                     | 836                     | 1,580                  | over by 980       |
+| Documentation | 600    | 710                     | 836                     | 1,611                  | over by 1,011     |
 
-The `Measured in this round` column is the twenty-first-round working-tree
-measurement against `bfda74f9f`: 157 files, code 22,565, fixture data 1,106,
-configuration 323 and documentation 1,580 net, the last including this record
+The `Measured in this round` column is the twenty-second-round working-tree
+measurement against `bfda74f9f`: 159 files, code 22,809, fixture data 1,106,
+configuration 323 and documentation 1,611 net, the last including this record
 (`corpus_check_tests.rs`, `loader_checks.rs`, `loader_tree.rs`,
 `loader_checks_tests.rs`, `loader_sources.rs` and `loader_sources_tests.rs` are
 new files, extracted from `loader.rs` and `loader_tests.rs` to keep every file
@@ -343,7 +343,7 @@ head `7ce5fcde9` the figures were 151 files, 20,862 code, 1,106 fixture data,
 `8c03c1eba` they were 151 files, 20,748 code, 1,106 fixture data, 323
 configuration and 1,179 documentation net.
 
-Code by area: `spike_harness/src` 11,129, `spike_contract/src` 3,327,
+Code by area: `spike_harness/src` 11,373, `spike_contract/src` 3,327,
 `spike_cli/tests` 2,429, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
 Verus 964, `spike_cli/src` 939, `spike_contract/tests` 683,
 `spike_test_backends/src` 386, root wiring 136, `spike_harness/tests` 93.
@@ -371,9 +371,12 @@ eighteenth-round head `1d633645a` measured 157 files, code 22,391, fixture data
 `c49a63fc0` measured 157 files, code 22,401, fixture data 1,106, configuration
 323 and documentation 1,516; the twentieth-round head `832ccd365` measured 157
 files, code 22,513, fixture data 1,106, configuration 323 and documentation
-1,545. The per-round section figures below were measured in each round's
-working tree before its own record edit and are superseded by these
-committed-head figures.
+1,545; the twenty-first-round head `dd942fa1b` measured 158 files, code 22,689,
+fixture data 1,106, configuration 323 and documentation 1,580; the
+twenty-second-round head `e327bbbe7` measured 159 files, code 22,809, fixture
+data 1,106, configuration 323 and documentation 1,609. The per-round section
+figures below were measured in each round's working tree before its own record
+edit and are superseded by these committed-head figures.
 
 ### Third assessment repair round
 
@@ -1060,6 +1063,34 @@ sequence model".
 
 All fixture files stay under 400 lines and CodeScene health is 10.00 for each
 changed file. Budget figures are recorded in the budget table.
+
+## Twenty-second repair round: bind entry inspection to the opened directory
+
+The ExecPlan assessment of `dd942fa1b`
+(`14-1-1-execplan-dd942fa1b-20261231T2215Z`, reply comment `8263158398`) raised
+two findings: the entry helper compared the opened directory only with the
+current name, not with the initially inspected entry; and `open_fixture`
+inspected then opened without an identity check. The proof assessment
+(`14-1-1-proof-dd942fa1b-20261231T2215Z`, reply comment `8263190450`) again
+answered "Yes. The proof supports the stated sequence model".
+
+The fix removes the inspection-to-open window instead of trying to compare
+across it: `open_entry_candidate` opens the entry through the parent capability
+with no prior metadata inspection, so the open itself is the authoritative
+inspection, and `verify_entry_name` then requires the name to still be a
+non-symlink directory with the opened capability's identity. A name that is a
+symlink at open time is refused (the failed open is classified by inspecting
+the symlink only on failure), and a name changed after the open is refused by
+the identity comparison, which the retained capability protects from inode
+reuse. `open_fixture` now opens through `open_entry_directory`, so the
+requesting fixture open uses the same path. `loader_entry_tests.rs` covers a
+symlink present at open (including a self-referencing loop) and a name changed
+after the open to a sibling symlink, a self symlink, a pre-existing replacement
+directory, or a recreated directory.
+
+All fixture files stay under 400 lines and CodeScene health is 10.00 for each
+changed file. Budget figures are recorded in the budget table;
+`loader_entry_tests.rs` is the 159th file.
 
 ## Quiet-host `make test` overhead
 
