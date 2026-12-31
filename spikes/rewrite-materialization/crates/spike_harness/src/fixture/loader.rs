@@ -16,13 +16,13 @@
 use std::collections::BTreeMap;
 
 use camino::{Utf8Path, Utf8PathBuf};
-use cap_std::{ambient_authority, fs_utf8::Dir};
+use cap_std::fs_utf8::Dir;
 use spike_contract::{Sha256Digest, WorkspaceRelativePath, model::SourceMap};
 
 use crate::{
     fixture::{
         loader_checks::{check_dependency_free, check_fixture, ensure_safe_identifier},
-        loader_sources::{RetainedCorpus, open_source_fixture},
+        loader_sources::{RetainedCorpus, open_source_fixture, verify_root_identity_at},
         loader_tree::{
             VerifiedRoot,
             open_corpus,
@@ -111,17 +111,28 @@ pub fn load_fixture(
     corpus_root: &Utf8Path,
     fixture: &str,
 ) -> Result<LoadedFixtureTree, HarnessError> {
+    let corpus = open_corpus(corpus_root)?;
+    load_fixture_in(&corpus, corpus_root, fixture)
+}
+
+/// Read one fixture using the retained corpus capability and identity.
+///
+/// A `sources` path is resolved relative to the manifest's own directory and
+/// allows a test-only fixture to reuse a primary fixture's tree from another
+/// root. `open_source_fixture` enforces that before the tree is opened, and
+/// the corpus identity retained here is compared with the corpus root as
+/// reopened for source resolution.
+fn load_fixture_in(
+    corpus: &VerifiedRoot,
+    corpus_root: &Utf8Path,
+    fixture: &str,
+) -> Result<LoadedFixtureTree, HarnessError> {
     ensure_safe_identifier(fixture)?;
-    let (paths, corpus, fixture_dir) = open_fixture_paths(corpus_root, fixture)?;
+    verify_root_identity_at(corpus_root, &corpus.identity)?;
+    let paths = FixturePaths::new(corpus_root, fixture);
+    let fixture_dir = open_fixture(&corpus.dir, corpus_root, fixture)?;
     let text = read_manifest_text(&fixture_dir, &paths.manifest)?;
     let manifest = parse_manifest(&paths.manifest, &text)?;
-    // A `sources` path is resolved relative to the manifest's own directory,
-    // which is the natural reading of a path inside a file, and allows a
-    // test-only fixture to reuse a primary fixture's tree from another root.
-    // The target must be another fixture directory; `open_source_fixture`
-    // enforces that before the tree is opened, and the corpus identity
-    // captured before the requesting fixture was opened is compared with the
-    // corpus root as reopened for source resolution.
     let before = match &manifest.sources {
         None => read_side(&fixture_dir, Side::Before, &paths.before)?,
         Some(source) => {
@@ -162,10 +173,10 @@ pub fn load_fixture(
 ///
 /// Propagates [`load_fixture`]'s errors.
 pub fn load_corpus(corpus_root: &Utf8Path) -> Result<LoadedCorpus, HarnessError> {
-    let directory = Dir::open_ambient_dir(corpus_root, ambient_authority())
-        .map_err(|error| HarnessError::read(corpus_root, error))?;
+    let corpus = open_corpus(corpus_root)?;
     let mut ids = Vec::new();
-    for entry in directory
+    for entry in corpus
+        .dir
         .entries()
         .map_err(|error| HarnessError::read(corpus_root, error))?
     {
@@ -173,8 +184,18 @@ pub fn load_corpus(corpus_root: &Utf8Path) -> Result<LoadedCorpus, HarnessError>
             .map_err(|error| HarnessError::read(corpus_root, error))?
             .file_name()
             .map_err(|error| HarnessError::read(corpus_root, error))?;
-        if corpus_root.join(&name).join("manifest.toml").exists() {
-            ids.push(name);
+        let manifest = Utf8PathBuf::from(&name).join("manifest.toml");
+        match corpus.dir.symlink_metadata(manifest.as_str()) {
+            Ok(_) => ids.push(name),
+            Err(error)
+                if error.kind() == std::io::ErrorKind::NotFound
+                    || error.kind() == std::io::ErrorKind::NotADirectory => {}
+            Err(error) => {
+                return Err(HarnessError::read(
+                    corpus_root.join(&name).join("manifest.toml"),
+                    error,
+                ));
+            }
         }
     }
     ids.sort();
@@ -186,7 +207,7 @@ pub fn load_corpus(corpus_root: &Utf8Path) -> Result<LoadedCorpus, HarnessError>
     }
     let fixtures = ids
         .iter()
-        .map(|id| load_fixture(corpus_root, id))
+        .map(|id| load_fixture_in(&corpus, corpus_root, id))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(LoadedCorpus { fixtures })
 }
@@ -231,8 +252,7 @@ impl LoadedCorpus {
 /// [`HarnessError::Inconsistent`] when the tree root or an entry is a symbolic
 /// link.
 pub fn load_before(corpus_root: &Utf8Path, fixture: &str) -> Result<SourceMap, HarnessError> {
-    ensure_safe_identifier(fixture)?;
-    let (paths, _corpus, fixture_dir) = open_fixture_paths(corpus_root, fixture)?;
+    let (paths, fixture_dir) = open_fixture_paths(corpus_root, fixture)?;
     read_side(&fixture_dir, Side::Before, &paths.before)
 }
 
@@ -247,8 +267,7 @@ pub fn load_after(
     corpus_root: &Utf8Path,
     fixture: &str,
 ) -> Result<Option<SourceMap>, HarnessError> {
-    ensure_safe_identifier(fixture)?;
-    let (paths, _corpus, fixture_dir) = open_fixture_paths(corpus_root, fixture)?;
+    let (paths, fixture_dir) = open_fixture_paths(corpus_root, fixture)?;
     read_optional_side(&fixture_dir, Side::After, &paths.after)
 }
 
@@ -256,11 +275,12 @@ pub fn load_after(
 fn open_fixture_paths(
     corpus_root: &Utf8Path,
     fixture: &str,
-) -> Result<(FixturePaths, VerifiedRoot, Dir), HarnessError> {
+) -> Result<(FixturePaths, Dir), HarnessError> {
+    ensure_safe_identifier(fixture)?;
     let paths = FixturePaths::new(corpus_root, fixture);
     let corpus = open_corpus(corpus_root)?;
     let fixture_dir = open_fixture(&corpus.dir, corpus_root, fixture)?;
-    Ok((paths, corpus, fixture_dir))
+    Ok((paths, fixture_dir))
 }
 
 /// Return every file's digest, keyed by path.

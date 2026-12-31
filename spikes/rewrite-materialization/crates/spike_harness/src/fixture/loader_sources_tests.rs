@@ -32,11 +32,24 @@ fn root_dir(root: &Utf8Path) -> Dir {
     Dir::open_ambient_dir(root, ambient_authority()).expect("the root must open")
 }
 
+/// How the inspected target is changed before its retained capability is checked.
+#[cfg(unix)]
+#[derive(Clone, Copy)]
+enum TargetChange {
+    /// Replace the target with a relative symbolic link to a sibling directory.
+    SymlinkSwap,
+    /// Move a directory created while the target still existed into its place.
+    DirectoryReplace,
+    /// Remove the target and recreate a fresh directory at the same path.
+    RecreatedDirectory,
+}
+
 #[cfg(unix)]
 #[rstest::rstest]
-#[case::symlink_swap(true)]
-#[case::directory_replace(false)]
-fn a_target_changed_after_inspection_is_refused(#[case] use_symlink: bool) {
+#[case::symlink_swap(TargetChange::SymlinkSwap)]
+#[case::directory_replace(TargetChange::DirectoryReplace)]
+#[case::recreated_directory(TargetChange::RecreatedDirectory)]
+fn a_target_changed_after_inspection_is_refused(#[case] change: TargetChange) {
     use std::os::unix::fs::symlink;
     let workspace = tempfile::tempdir().expect("a temporary directory must be creatable");
     let root = utf8(workspace.path());
@@ -50,21 +63,33 @@ fn a_target_changed_after_inspection_is_refused(#[case] use_symlink: bool) {
     let inspected = inspect_target(&dir, &target_entry, "requested")
         .expect("the inspected entry must be a directory");
     fs::remove_dir_all(&inside).expect("the inspected directory must be removable");
-    if use_symlink {
-        symlink(&alternative, &inside).expect("the swap symlink must be creatable");
-    } else {
-        fs::rename(&alternative, &inside).expect("the replacement directory must be movable");
+    match change {
+        TargetChange::SymlinkSwap => {
+            symlink("../alternative-fixture", &inside)
+                .expect("the relative swap symlink must be creatable");
+        }
+        TargetChange::DirectoryReplace => {
+            fs::rename(&alternative, &inside).expect("the replacement directory must be movable");
+        }
+        TargetChange::RecreatedDirectory => {
+            fs::create_dir_all(&inside).expect("the recreated directory must be creatable");
+        }
     }
-    let violation = open_inspected(&dir, &target_entry, &inspected, "requested")
-        .expect_err("a directory changed after inspection must be refused");
+    let violation = check_target_entry(
+        verify_entry_name(&dir, &target_entry.name, &inspected),
+        "requested",
+        &target_entry,
+    )
+    .expect_err("a directory changed after inspection must be refused");
+    let expected = match change {
+        TargetChange::SymlinkSwap => "symbolic link",
+        TargetChange::DirectoryReplace | TargetChange::RecreatedDirectory => {
+            "changed while it was being opened"
+        }
+    };
     assert!(
-        violation
-            .to_string()
-            .contains("changed while it was being opened")
-            || violation
-                .to_string()
-                .contains("led outside of the filesystem"),
-        "the refusal must report the change, got {violation}"
+        violation.to_string().contains(expected),
+        "the refusal must report `{expected}`, got {violation}"
     );
 }
 

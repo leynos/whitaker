@@ -13,7 +13,13 @@ use camino::Utf8Path;
 use cap_std::{ambient_authority, fs_utf8::Dir};
 use spike_contract::{WorkspaceRelativePath, model::SourceMap};
 
-use crate::{fixture::loader::Side, spike_error::HarnessError};
+use crate::{
+    fixture::{
+        loader::Side,
+        loader_entry::{EntryOpenError, fixture_entry_error, open_entry_directory},
+    },
+    spike_error::HarnessError,
+};
 
 /// Open the corpus root and capture its identity from the capability.
 ///
@@ -150,27 +156,11 @@ fn open_side(
     name: &str,
     side_path: &Utf8Path,
 ) -> Result<Option<Dir>, HarnessError> {
-    let metadata = match fixture_dir.symlink_metadata(name) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(HarnessError::read(side_path, error)),
-    };
-    if metadata.file_type().is_symlink() {
-        return Err(HarnessError::Inconsistent {
-            fixture: String::from(side_path.as_str()),
-            detail: format!("`{side_path}` is a symbolic link, which fixtures refuse"),
-        });
+    match open_entry_directory(fixture_dir, name) {
+        Ok(dir) => Ok(Some(dir)),
+        Err(EntryOpenError::Missing(_)) => Ok(None),
+        Err(error) => Err(fixture_entry_error(side_path, error)),
     }
-    if !metadata.is_dir() {
-        return Err(HarnessError::Inconsistent {
-            fixture: String::from(side_path.as_str()),
-            detail: format!("`{side_path}` is not a directory"),
-        });
-    }
-    fixture_dir
-        .open_dir(name)
-        .map(Some)
-        .map_err(|error| HarnessError::read(side_path, error))
 }
 
 /// Collect the files below an opened side capability into a source map.
@@ -380,20 +370,4 @@ pub(super) fn verify_root_identity(
         });
     }
     Ok(())
-}
-
-/// Return whether `before` and `after` describe the same directory.
-#[cfg(unix)]
-pub(super) fn same_directory(
-    before: &cap_std::fs::Metadata,
-    after: &cap_std::fs::Metadata,
-) -> bool {
-    use cap_std::fs::MetadataExt as _;
-    after.is_dir() && before.dev() == after.dev() && before.ino() == after.ino()
-}
-
-/// Return whether `before` and `after` describe the same directory.
-#[cfg(not(unix))]
-fn same_directory(before: &cap_std::fs::Metadata, after: &cap_std::fs::Metadata) -> bool {
-    before.is_dir() && after.is_dir()
 }

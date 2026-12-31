@@ -12,13 +12,13 @@ use crate::{
     fixture::{
         loader::Side,
         loader_checks::is_safe_identifier,
+        loader_entry::{EntryOpenError, open_entry_directory, verify_entry_name},
         loader_tree::{
             RootIdentity,
             VerifiedRoot,
             open_authorized_root,
             open_corpus,
             read_manifest_text,
-            same_directory,
         },
         manifest::{Manifest, parse_manifest},
     },
@@ -292,78 +292,59 @@ pub(super) fn open_source_fixture(
 }
 
 /// Open `target` relative to its authorized root and verify the opened
-/// capability is the directory that was inspected by name.
-///
-/// Opening through the root capability keeps resolution beneath that root,
-/// and comparing the inspected entry's identity with the opened directory and
-/// then with the name again refuses a target swapped while the open was in
-/// flight.
+/// capability is still the directory named by the target entry.
 fn open_authorized_target(
     root_dir: &Dir,
     target: &SourceTarget,
     requested: &str,
 ) -> Result<Dir, HarnessError> {
     let inspected = inspect_target(root_dir, target, requested)?;
-    open_inspected(root_dir, target, &inspected, requested)
+    check_target_entry(
+        verify_entry_name(root_dir, &target.name, &inspected),
+        requested,
+        target,
+    )?;
+    Ok(inspected)
 }
 
-/// Inspect the authorized target entry without following a symbolic link.
+/// Inspect and open the authorized target entry, retaining its capability.
 pub(super) fn inspect_target(
     root_dir: &Dir,
     target: &SourceTarget,
     requested: &str,
-) -> Result<cap_std::fs::Metadata, HarnessError> {
-    let inspected = root_dir
-        .symlink_metadata(&target.name)
-        .map_err(|error| HarnessError::read(&target.path, error))?;
-    if inspected.file_type().is_symlink() {
-        return Err(unauthorized_sources(
-            requested,
-            &target.path,
-            "it resolved to a symbolic link",
-        ));
-    }
-    if !inspected.is_dir() {
-        return Err(unauthorized_sources(
-            requested,
-            &target.path,
-            "it is not a directory",
-        ));
-    }
-    Ok(inspected)
+) -> Result<Dir, HarnessError> {
+    check_target_entry(
+        open_entry_directory(root_dir, &target.name),
+        requested,
+        target,
+    )
 }
 
-/// Open the previously inspected target and verify its identity survived.
-pub(super) fn open_inspected(
-    root_dir: &Dir,
-    target: &SourceTarget,
-    inspected: &cap_std::fs::Metadata,
+/// Map a target entry result to the unauthorized-sources diagnostic.
+fn check_target_entry<T>(
+    result: Result<T, EntryOpenError>,
     requested: &str,
-) -> Result<Dir, HarnessError> {
-    let opened = root_dir
-        .open_dir(&target.name)
-        .map_err(|error| HarnessError::read(&target.path, error))?;
-    let opened_metadata = opened
-        .dir_metadata()
-        .map_err(|error| HarnessError::read(&target.path, error))?;
-    if !same_directory(inspected, &opened_metadata) {
-        return Err(unauthorized_sources(
-            requested,
-            &target.path,
-            "it changed while it was being opened",
-        ));
+    target: &SourceTarget,
+) -> Result<T, HarnessError> {
+    result.map_err(|error| target_entry_error(requested, &target.path, error))
+}
+
+/// Map an entry refusal to the unauthorized-sources diagnostic.
+fn target_entry_error(requested: &str, path: &Utf8Path, refusal: EntryOpenError) -> HarnessError {
+    match refusal {
+        EntryOpenError::Missing(io_error) | EntryOpenError::Io(io_error) => {
+            HarnessError::read(path, io_error)
+        }
+        EntryOpenError::Symlink => {
+            unauthorized_sources(requested, path, "it resolved to a symbolic link")
+        }
+        EntryOpenError::NotDirectory => {
+            unauthorized_sources(requested, path, "it is not a directory")
+        }
+        EntryOpenError::Changed => {
+            unauthorized_sources(requested, path, "it changed while it was being opened")
+        }
     }
-    let current = root_dir
-        .symlink_metadata(&target.name)
-        .map_err(|error| HarnessError::read(&target.path, error))?;
-    if !same_directory(&opened_metadata, &current) {
-        return Err(unauthorized_sources(
-            requested,
-            &target.path,
-            "it changed while it was being opened",
-        ));
-    }
-    Ok(opened)
 }
 
 /// Check that `target` holds a regular `manifest.toml`.

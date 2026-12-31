@@ -330,3 +330,54 @@ fn a_symlinked_side_root_is_refused(#[case] side: Side) {
         "the refusal must name the symbolic link, got {violation}"
     );
 }
+
+#[test]
+fn a_corpus_replaced_between_fixture_loads_is_refused() {
+    let directory = corpus();
+    let root = root_of(&directory);
+    let corpus_root = open_corpus(&root).expect("the corpus must open");
+    let first = load_fixture_in(&corpus_root, &root, "own001-clone-only-borrow")
+        .expect("the first fixture must load");
+    assert!(
+        !first.before.is_empty(),
+        "the first fixture must hold source files"
+    );
+    fs::remove_dir_all(&root).expect("the corpus must be removable");
+    fs::create_dir_all(root.join("own002")).expect("the replacement corpus must be creatable");
+    let violation = load_fixture_in(&corpus_root, &root, "own002")
+        .expect_err("a corpus replaced between fixture loads must be refused");
+    assert!(
+        violation
+            .to_string()
+            .contains("changed after it was authorized"),
+        "the refusal must report the corpus change, got {violation}"
+    );
+    assert!(
+        corpus_root.dir.dir_metadata().is_ok(),
+        "the retained corpus capability must still refer to the authorized root"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_side_root_swapped_to_an_in_directory_symlink_is_refused() {
+    use std::os::unix::fs::symlink;
+
+    use crate::fixture::loader_entry::{EntryOpenError, open_entry_candidate, verify_entry_name};
+    let directory = corpus();
+    let root = root_of(&directory);
+    let fixture = root.join("own001-clone-only-borrow");
+    let corpus_root = open_corpus(&root).expect("the corpus must open");
+    let fixture_dir = open_fixture(&corpus_root.dir, &root, "own001-clone-only-borrow")
+        .expect("the fixture must open");
+    let opened = open_entry_candidate(&fixture_dir, "before").expect("the side root must open");
+    fs::remove_dir_all(fixture.join("before")).expect("the side root must be removable");
+    symlink("after", fixture.join("before"))
+        .expect("the in-directory relative symlink must be creatable");
+    let refusal = verify_entry_name(&fixture_dir, "before", &opened)
+        .expect_err("a side root swapped to a symlink must be refused");
+    assert!(
+        matches!(refusal, EntryOpenError::Symlink),
+        "the refusal must report the symbolic link"
+    );
+}
