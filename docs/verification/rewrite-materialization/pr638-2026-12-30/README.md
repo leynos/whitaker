@@ -326,14 +326,14 @@ tolerance definition; `b2001d117` (710 documentation lines) and `b2322714e`
 | Category      | Budget | Measured at `b2001d117` | Measured at `b2322714e` | Measured in this round | Status            |
 | ------------- | ------ | ----------------------: | ----------------------: | ---------------------: | ----------------- |
 | Files         | 120    | 141                     | 143                     | 159                    | **over by 39**    |
-| Code          | 6,000  | 18,229                  | 18,809                  | 23,107                 | **over by ~285%** |
+| Code          | 6,000  | 18,229                  | 18,809                  | 23,276                 | **over by ~288%** |
 | Fixture data  | 1,200  | 1,106                   | 1,106                   | 1,106                  | within budget     |
 | Configuration | 450    | 323                     | 319                     | 323                    | within budget     |
-| Documentation | 600    | 710                     | 836                     | 1,675                  | over by 1,075     |
+| Documentation | 600    | 710                     | 836                     | 1,689                  | over by 1,089     |
 
 The `Measured in this round` column is the twenty-fourth-round working-tree
-measurement against `bfda74f9f`: 159 files, code 23,107, fixture data 1,106,
-configuration 323 and documentation 1,675 net, the last including this record.
+measurement against `bfda74f9f`: 159 files, code 23,276, fixture data 1,106,
+configuration 323 and documentation 1,689 net, the last including this record.
 At the twenty-third-round head `2a97c7214` the figures were 159 files, 22,983
 code, 1,106 fixture data, 323 configuration and 1,641 documentation net
 (`corpus_check_tests.rs`, `loader_checks.rs`, `loader_tree.rs`,
@@ -345,7 +345,7 @@ head `7ce5fcde9` the figures were 151 files, 20,862 code, 1,106 fixture data,
 `8c03c1eba` they were 151 files, 20,748 code, 1,106 fixture data, 323
 configuration and 1,179 documentation net.
 
-Code by area: `spike_harness/src` 11,671, `spike_contract/src` 3,327,
+Code by area: `spike_harness/src` 11,840, `spike_contract/src` 3,327,
 `spike_cli/tests` 2,429, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
 Verus 964, `spike_cli/src` 939, `spike_contract/tests` 683,
 `spike_test_backends/src` 386, root wiring 136, `spike_harness/tests` 93.
@@ -1136,22 +1136,36 @@ follow policy to be set to no-follow, or for an equivalent capability-safe
 mechanism, while preserving the ExecPlan's dependency authorization. The proof
 assessment (`14-1-1-proof-2a97c7214-20261231T2415Z`, reply comment
 `8264695120`) again answered "Yes. The proof supports the stated sequence
-model".
+model". A follow-up assessment of `3ec3a4d82`
+(`14-1-1-execplan-3ec3a4d82-20261231T2435Z`, reply comment `8265558649`) then
+observed that a post-open name check alone could still be satisfied: a manual
+resolver follows a transient symlink, the symlink is removed, and its target is
+moved into the checked name before re-inspection.
 
 `cap-std` 4.0.3 does not re-export `FollowSymlinks` or a no-follow open, and a
 direct `cap-primitives` or `cap-fs-ext` dependency would exceed the plan's
 authorized dependency set, so the round uses an equivalent capability-safe
-check instead. `open_entry_candidate` and `read_regular_file` open the entry
-with `O_NOFOLLOW | O_NONBLOCK`, then compare the opened handle's metadata
-(device and inode on Unix) with the non-following metadata of the name. A
-fallback resolver that followed a symbolic link yields the target's identity or
-a symbolic-link entry, which the comparison refuses as
-`EntryOpenError::Symlink` or `EntryOpenError::Changed`. `require_same_entry`,
-`require_same_file` and `require_matching_entry` share this check, and
+check instead. `open_entry_candidate` and `read_regular_file` inspect the name
+without following links before opening it with `O_NOFOLLOW | O_NONBLOCK`. The
+opened handle must match both the pre-open inspection identity (device and
+inode on Unix) and the name's non-following metadata after the open. The
+pre-open identity refuses the transient-symlink sequence even when the target
+is moved into the checked name: the opened target has a different identity from
+the inspected entry, reported as `EntryOpenError::Changed`, while a name that
+is a symbolic link at inspection is reported as `EntryOpenError::Symlink`.
+`require_inspected`, `require_same_as_inspected`, `require_same_entry`,
+`require_same_file` and `require_matching_entry` share this check.
 `loader_entry_tests.rs` adds a test that opens the link targets directly to
 simulate the follow fallback and confirms both the directory and file checks
-refuse them. The Linux `openat2` path is also covered by the existing
-symlink-open tests.
+refuse them; a second test performs the full transient sequence for a directory
+and a file, confirms the post-open name check alone would accept the moved
+target, and confirms the pre-open identity refuses it; and a third test runs
+the same sequence in a child process under
+`strace -f -e inject=openat2:error=ENOSYS`, which forces the Linux
+`cap-primitives` build to use its manual resolver for the open, and confirms
+the refusal and that the injection fired. Where `strace` is unavailable the
+test runs the scenario directly and still checks the refusal. The Linux
+`openat2` path is also covered by the existing symlink-open tests.
 
 All fixture files stay under 400 lines and CodeScene health is 10.00 for each
 changed file. Budget figures are recorded in the budget table.

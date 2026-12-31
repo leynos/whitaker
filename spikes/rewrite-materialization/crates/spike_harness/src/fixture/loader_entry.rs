@@ -1,11 +1,13 @@
 //! Capability-relative directory entry opening with name verification.
 //!
-//! The loader opens a side root or a `sources` target as a
-//! capability-relative entry and then checks that the entry name still refers
-//! to the opened capability. Because the opened directory holds its identity,
-//! a replacement cannot pass the check by reusing the inode, and a name
-//! swapped to a symbolic link between inspection and opening is refused when
-//! the name is re-inspected after the open.
+//! The loader inspects a side root or a `sources` target without following
+//! links, opens the entry relative to its parent, and requires the opened
+//! handle to match both the pre-open inspection identity and the name's
+//! non-following metadata after the open. Binding the open to the pre-open
+//! identity refuses a fallback resolver that follows a transient symbolic
+//! link and whose target is then moved into the checked name before the
+//! post-open check. Because the opened directory holds its identity, a
+//! replacement cannot pass the check by reusing the inode while it is held.
 
 use camino::Utf8Path;
 use cap_std::fs_utf8::Dir;
@@ -103,24 +105,24 @@ fn entry_open_options() -> cap_std::fs::OpenOptions {
 
 /// Open the directory entry `name` beneath `parent`, retaining its capability.
 ///
-/// The open uses the no-follow and non-blocking flags, and the opened
-/// directory is then required to match the name's non-following metadata.
-/// Because `cap-primitives` can fall back to a manual resolver that follows a
-/// symlink even when `O_NOFOLLOW` is set, the identity check compares the
-/// opened handle with the name's entry without following it: a resolver that
-/// followed a symbolic link reports a different identity and is refused. A
-/// name that is a symbolic link at that check is reported as
+/// The name is inspected without following links before the open, the entry
+/// is opened with the no-follow and non-blocking flags, and the opened
+/// directory must match the inspection identity and the name's non-following
+/// metadata after the open. Because `cap-primitives` can fall back to a manual
+/// resolver that follows a symlink even when `O_NOFOLLOW` is set, the
+/// pre-open inspection identity is what refuses a followed link whose target
+/// is then moved into the checked name. A name that is a symbolic link at
+/// inspection or at the post-open check is reported as
 /// [`EntryOpenError::Symlink`]; the returned capability must still be checked
 /// with [`verify_entry_name`] before its contents are read.
 pub(super) fn open_entry_candidate(parent: &Dir, name: &str) -> Result<Dir, EntryOpenError> {
+    let inspected = require_inspected(parent, name, EntryKind::Directory)?;
     let file = parent
         .open_with(name, &entry_open_options())
         .map_err(|error| classify_open_error(parent, name, error, false))?;
     let opened = Dir::from_std_file(file.into_std());
     let metadata = opened.dir_metadata().map_err(EntryOpenError::Io)?;
-    if !metadata.is_dir() {
-        return Err(EntryOpenError::NotDirectory);
-    }
+    require_same_as_inspected(&metadata, &inspected, EntryKind::Directory)?;
     require_same_entry(parent, name, &metadata)?;
     Ok(opened)
 }
@@ -135,6 +137,43 @@ fn current_entry_metadata(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(EntryOpenError::Changed),
         Err(error) => Err(EntryOpenError::Io(error)),
     }
+}
+
+/// Inspect `name` before opening it, refusing a symbolic link or wrong kind.
+fn require_inspected(
+    parent: &Dir,
+    name: &str,
+    kind: EntryKind,
+) -> Result<cap_std::fs::Metadata, EntryOpenError> {
+    let inspected = match parent.symlink_metadata(name) {
+        Ok(inspected) => inspected,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(EntryOpenError::Missing(error));
+        }
+        Err(error) => return Err(EntryOpenError::Io(error)),
+    };
+    if inspected.file_type().is_symlink() {
+        return Err(EntryOpenError::Symlink);
+    }
+    if !kind.accepts(&inspected) {
+        return Err(kind.mismatch());
+    }
+    Ok(inspected)
+}
+
+/// Require `opened` to describe the same entry as the pre-open inspection.
+fn require_same_as_inspected(
+    opened: &cap_std::fs::Metadata,
+    inspected: &cap_std::fs::Metadata,
+    kind: EntryKind,
+) -> Result<(), EntryOpenError> {
+    if !kind.accepts(opened) {
+        return Err(kind.mismatch());
+    }
+    if !kind.same(opened, inspected) {
+        return Err(EntryOpenError::Changed);
+    }
+    Ok(())
 }
 
 /// The kind of entry a post-open identity check expects at a name.
@@ -232,16 +271,20 @@ fn classify_open_error(
 
 /// Open and read a regular file entry without following a symbolic link.
 ///
-/// The open is non-blocking and the opened handle's metadata must report a
-/// regular file, and it must match the name's non-following metadata, so a
-/// FIFO or device named like a fixture file is refused without blocking and a
-/// symbolic link followed by a fallback resolver is refused by the comparison.
+/// The name is inspected before the open, the open is non-blocking, and the
+/// opened handle's metadata must report a regular file matching the
+/// inspection identity and the name's non-following metadata. A FIFO or device
+/// named like a fixture file is refused without blocking, and a symbolic link
+/// followed by a fallback resolver is refused by the pre-open identity even if
+/// its target is moved into the checked name afterwards.
 pub(super) fn read_regular_file(parent: &Dir, name: &str) -> Result<Vec<u8>, EntryOpenError> {
     use std::io::Read as _;
+    let inspected = require_inspected(parent, name, EntryKind::RegularFile)?;
     let mut file = parent
         .open_with(name, &entry_open_options())
         .map_err(|error| classify_open_error(parent, name, error, true))?;
     let metadata = file.metadata().map_err(EntryOpenError::Io)?;
+    require_same_as_inspected(&metadata, &inspected, EntryKind::RegularFile)?;
     require_same_file(parent, name, &metadata)?;
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).map_err(EntryOpenError::Io)?;

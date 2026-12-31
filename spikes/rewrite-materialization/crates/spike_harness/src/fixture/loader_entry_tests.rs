@@ -212,3 +212,129 @@ fn a_symlink_followed_by_a_fallback_resolver_is_refused_by_the_post_open_check()
         "the refusal must report the symbolic link"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_followed_symlink_with_the_target_moved_into_the_name_is_refused() {
+    assert_followed_symlink_with_moved_target_is_refused();
+}
+
+/// Simulate a fallback resolver following a transient symlink and the target
+/// being moved into the checked name before the identity check.
+#[cfg(unix)]
+fn assert_followed_symlink_with_moved_target_is_refused() {
+    use std::os::unix::fs::symlink;
+    let (_workspace, root, parent) = workspace_root();
+    let inside = root.join("inside");
+    let target_dir = root.join("target-dir");
+    fs::create_dir_all(&inside).expect("the inspected directory must be creatable");
+    fs::create_dir_all(&target_dir).expect("the target directory must be creatable");
+    let inspected_dir = parent
+        .symlink_metadata("inside")
+        .expect("the inspected directory must have metadata");
+    // Simulate the manual resolver: inspection sees `inside`, the name is
+    // swapped for a symlink to `target-dir`, the open follows the symlink,
+    // and the target is then moved into the checked name before the identity
+    // check.
+    fs::remove_dir_all(&inside).expect("the inspected directory must be removable");
+    symlink("target-dir", &inside).expect("the directory symlink must be creatable");
+    let opened_dir = parent
+        .open_dir("inside")
+        .expect("open_dir follows the directory symlink");
+    fs::remove_file(&inside).expect("the symlink must be removable");
+    fs::rename(&target_dir, &inside).expect("the target directory must be movable");
+    let opened_dir_metadata = opened_dir
+        .dir_metadata()
+        .expect("the followed directory must have metadata");
+    // The post-open name check alone would accept this sequence; the pre-open
+    // inspection identity is what refuses it.
+    require_same_entry(&parent, "inside", &opened_dir_metadata)
+        .expect("the name check alone would accept the moved target");
+    let dir_refusal =
+        require_same_as_inspected(&opened_dir_metadata, &inspected_dir, EntryKind::Directory)
+            .expect_err("a followed symlink with the target moved into the name must be refused");
+    assert!(
+        matches!(dir_refusal, EntryOpenError::Changed),
+        "the refusal must report the changed directory"
+    );
+
+    let target_file = root.join("target.rs");
+    fs::write(root.join("real.rs"), "fn main() {}\n").expect("the inspected file must be writable");
+    fs::write(&target_file, "fn other() {}\n").expect("the target file must be writable");
+    let inspected_file = parent
+        .symlink_metadata("real.rs")
+        .expect("the inspected file must have metadata");
+    fs::remove_file(root.join("real.rs")).expect("the inspected file must be removable");
+    symlink("target.rs", root.join("real.rs")).expect("the file symlink must be creatable");
+    let followed_file = parent
+        .open("real.rs")
+        .expect("open follows the file symlink");
+    fs::remove_file(root.join("real.rs")).expect("the symlink must be removable");
+    fs::rename(&target_file, root.join("real.rs")).expect("the target file must be movable");
+    let opened_file_metadata = followed_file
+        .metadata()
+        .expect("the followed file must have metadata");
+    require_same_file(&parent, "real.rs", &opened_file_metadata)
+        .expect("the name check alone would accept the moved target");
+    let file_refusal = require_same_as_inspected(
+        &opened_file_metadata,
+        &inspected_file,
+        EntryKind::RegularFile,
+    )
+    .expect_err("a followed file symlink with the target moved into the name must be refused");
+    assert!(
+        matches!(file_refusal, EntryOpenError::Changed),
+        "the refusal must report the changed file"
+    );
+}
+
+/// Run the follow-fallback scenario under `strace -e inject=openat2:error=ENOSYS`,
+/// forcing `cap-primitives` to use its manual resolver on Linux.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_manual_resolver_follow_scenario_is_refused() {
+    let strace_available = std::process::Command::new("strace")
+        .arg("-V")
+        .output()
+        .is_ok_and(|output| output.status.success());
+    if !strace_available {
+        assert_followed_symlink_with_moved_target_is_refused();
+        return;
+    }
+    let workspace = tempfile::tempdir().expect("a trace directory must be creatable");
+    let trace = workspace.path().join("trace.log");
+    let exe = std::env::current_exe().expect("the test executable path must resolve");
+    let output = std::process::Command::new("strace")
+        .args(["-f", "-e", "inject=openat2:error=ENOSYS", "-o"])
+        .arg(&trace)
+        .arg(&exe)
+        .args([
+            "--exact",
+            "fixture::loader_entry::tests::manual_resolver_follow_scenario_is_refused",
+        ])
+        .output()
+        .expect("strace must run the test executable");
+    assert!(
+        output.status.success(),
+        "the manual-resolver child test must pass, stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("1 passed"),
+        "the child must run and pass the follow-fallback scenario, stdout: {stdout}"
+    );
+    let log = fs::read_to_string(&trace).expect("the trace log must be readable");
+    assert!(
+        log.contains("INJECTED"),
+        "the trace must show the injected openat2 ENOSYS that selects the manual resolver"
+    );
+}
+
+/// Child scenario run under `strace` by [`the_manual_resolver_follow_scenario_is_refused`],
+/// which also passes when run directly.
+#[cfg(target_os = "linux")]
+#[test]
+fn manual_resolver_follow_scenario_is_refused() {
+    assert_followed_symlink_with_moved_target_is_refused();
+}
