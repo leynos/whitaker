@@ -77,9 +77,12 @@ Install `cargo-dylint` and `dylint-link`:
 cargo install cargo-dylint dylint-link
 ```
 
-The published `whitaker-installer` crate requires Rust 1.88 or newer. This is
-the first stable compiler that supports the Rust 2024 edition used by the
-installer.
+Building the published crates from source requires Rust 1.91 or newer for
+`whitaker`, and Rust 1.88 or newer for `whitaker-installer` and
+`whitaker-common`. The prebuilt binaries need no particular Rust version to
+install. To build `whitaker` 0.4.0 with a Rust older than 1.97, use
+`cargo install --locked whitaker`: without `--locked`, Cargo picks a dependency
+that requires Rust 1.97.
 
 Published x86_64 GNU/Linux installer, dependency, and lint artefacts target the
 Ubuntu 22.04 `GLIBC_2.35` baseline and do not require a newer glibc version. On

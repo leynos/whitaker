@@ -2,11 +2,18 @@
 name = "whitaker-common"
 version.workspace = true
 edition = "2024"
+rust-version = "1.88"
 description = "Internal common utilities for Whitaker lints"
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 documentation.workspace = true
+
+# What the fresh-consumer check builds at `rust-version`, with no lockfile.
+[package.metadata.df12.consumer]
+canary = "consumer/canary.rs"
+# `default` is empty, so a build without it would repeat the default one.
+no-default-features = false
 
 [features]
 default = []

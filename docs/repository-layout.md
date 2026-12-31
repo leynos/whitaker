@@ -117,7 +117,10 @@ as a product rather than only as a library. The crate declares Rust 1.88 as its
 minimum supported Rust version; the root `Makefile` target
 `installer-msrv-check` calls `scripts/check_installer_msrv.py` for the locked
 staged-common packaged-crate install and `--version` smoke check under that
-toolchain.
+toolchain. `installer/consumer/canary.rs`, like `common/consumer/canary.rs`, is
+the program that the
+[fresh consumer check](developers-guide.md#fresh-consumer-check) builds against
+the packaged crate.
 
 Within `src/clippy_snapshot/`, `policy.rs` holds the acceptance rules as pure
 functions over evidence, `selection.rs` the pure revision kernel, `ports.rs`
