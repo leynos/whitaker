@@ -1,14 +1,13 @@
 //! Bounded reading of a backend's outcome file.
 //!
 //! The outcome path is controlled by the backend process, so a surviving
-//! descendant can swap it after any check. The file is opened once with
-//! `O_NOFOLLOW | O_NONBLOCK` on Unix: a symlink is refused at the open, a FIFO
-//! opens without blocking and is rejected from the opened descriptor's
-//! metadata, and the opened descriptor is validated and read at most one byte
-//! past [`OUTCOME_CAP`] on a helper thread joined against the shared deadline.
+//! descendant can swap it after any check. On Unix the path is first inspected
+//! without following symlinks, then opened relative to its parent directory
+//! with a non-blocking `cap_std` open; the opened descriptor's device and inode
+//! must match the inspected regular file, so a symlink, FIFO, or replacement
+//! path is refused. At most one byte past [`OUTCOME_CAP`] is read on a helper
+//! thread joined against the shared deadline.
 
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt as _;
 use std::{
     io::Read,
     thread,
@@ -16,6 +15,11 @@ use std::{
 };
 
 use camino::Utf8Path;
+#[cfg(unix)]
+use cap_std::{
+    ambient_authority,
+    fs::{Dir, Metadata, MetadataExt as _, OpenOptions},
+};
 
 use super::{BackendName, OUTCOME_CAP, bounded};
 use crate::spike_error::HarnessError;
@@ -23,9 +27,10 @@ use crate::spike_error::HarnessError;
 /// Read the outcome file, refusing a non-regular, oversized, or slow-to-read
 /// outcome.
 ///
-/// The open uses no-follow and non-blocking flags on Unix, and the descriptor
-/// returned by the open is validated before any bytes are read, so a path
-/// replaced after the backend exits cannot redirect the read or block it.
+/// On Unix the path is inspected without following symlinks and opened
+/// relative to its parent directory through `cap_std`, with a non-blocking
+/// open; the opened descriptor must match the inspected regular file, so a
+/// path replaced after the backend exits cannot redirect the read or block it.
 pub(super) fn read_outcome(
     backend: BackendName<'_>,
     outcome_path: &Utf8Path,
@@ -69,7 +74,7 @@ fn read_outcome_file(path: &Utf8Path) -> Result<Option<Vec<u8>>, OutcomeFailure>
         return Ok(None);
     };
     let metadata = file.metadata().map_err(OutcomeFailure::Io)?;
-    if !metadata.file_type().is_file() {
+    if !metadata.is_file() {
         return Err(OutcomeFailure::NotRegular);
     }
     if metadata.len() > OUTCOME_CAP as u64 {
@@ -87,26 +92,106 @@ fn read_outcome_file(path: &Utf8Path) -> Result<Option<Vec<u8>>, OutcomeFailure>
 }
 
 /// Open the outcome file without following a symlink or blocking on a FIFO.
+///
+/// On Unix the parent directory is opened as a capability, the path is
+/// inspected without following symlinks, and the file is opened relative to
+/// the parent with `O_NONBLOCK`. The opened descriptor must be a regular file
+/// with the inspected device and inode; a symlink or FIFO swapped in after the
+/// inspection fails that comparison or the non-blocking open, and the read is
+/// never redirected.
+#[cfg(unix)]
 fn open_outcome(path: &Utf8Path) -> Result<Option<std::fs::File>, OutcomeFailure> {
-    let mut options = std::fs::OpenOptions::new();
+    let (directory, name) = parent_and_name(path);
+    let parent = match Dir::open_ambient_dir(&directory, ambient_authority()) {
+        Ok(parent) => parent,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(OutcomeFailure::Io(error)),
+    };
+    let before = match parent.symlink_metadata(name) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(OutcomeFailure::Io(error)),
+    };
+    open_inspected(&parent, name, &before)
+}
+
+/// Open the inspected path and require it to still be the inspected file.
+///
+/// A path swapped after inspection can become a symlink or a FIFO; the
+/// non-blocking open never hangs on the FIFO, and the opened descriptor must
+/// match the inspected regular file's device and inode.
+#[cfg(unix)]
+fn open_inspected(
+    parent: &Dir,
+    name: &str,
+    before: &Metadata,
+) -> Result<Option<std::fs::File>, OutcomeFailure> {
+    if !before.is_file() {
+        return Err(OutcomeFailure::NotRegular);
+    }
+    let mut options = OpenOptions::new();
     options.read(true);
-    #[cfg(unix)]
-    options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    match options.open(path) {
+    // `cap-std` exposes non-blocking only through this hidden extension helper.
+    // Without it, a FIFO swapped in after `symlink_metadata` would block the
+    // open on a helper thread the deadline could not interrupt.
+    options._cap_fs_ext_nonblock(true);
+    let opened = match parent.open_with(name, &options) {
+        Ok(opened) => opened,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) if is_escape_refusal(&error) => return Err(OutcomeFailure::NotRegular),
+        Err(error) => return Err(OutcomeFailure::Io(error)),
+    };
+    let after = opened.metadata().map_err(OutcomeFailure::Io)?;
+    if !is_same_regular_file(&before, &after) {
+        return Err(OutcomeFailure::NotRegular);
+    }
+    Ok(Some(opened.into_std()))
+}
+
+/// Return whether the opened descriptor is the same regular file as inspected.
+#[cfg(unix)]
+fn is_same_regular_file(before: &Metadata, after: &Metadata) -> bool {
+    after.is_file() && after.dev() == before.dev() && after.ino() == before.ino()
+}
+
+/// Return whether `error` is `cap-std` refusing a symlink that escapes its
+/// parent directory or loops.
+///
+/// `cap-std` resolves symlinks during `open_with` and reports an escaping
+/// target as a synthesized permission error with no underlying OS code; a
+/// real permission failure from the kernel carries `EACCES`. A symlink cycle
+/// or the expansion limit surfaces as `ELOOP` (40 on Linux, 62 on macOS and
+/// the BSDs, 90 on MIPS). A path that became such a symlink between inspection
+/// and open is a non-regular outcome, not an I/O failure.
+#[cfg(unix)]
+fn is_escape_refusal(error: &std::io::Error) -> bool {
+    let is_loop = |code| error.raw_os_error() == Some(code);
+    is_loop(40)
+        || is_loop(62)
+        || is_loop(90)
+        || (error.kind() == std::io::ErrorKind::PermissionDenied && error.raw_os_error().is_none())
+}
+
+/// Open the parent directory path and return it with the outcome's file name.
+#[cfg(unix)]
+fn parent_and_name(path: &Utf8Path) -> (camino::Utf8PathBuf, &str) {
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_str().is_empty())
+        .unwrap_or_else(|| Utf8Path::new("."));
+    let name = path.file_name().unwrap_or(path.as_str());
+    (parent.to_path_buf(), name)
+}
+
+/// Off Unix there is no no-follow flag; open plainly.
+#[cfg(not(unix))]
+fn open_outcome(path: &Utf8Path) -> Result<Option<std::fs::File>, OutcomeFailure> {
+    match std::fs::File::open(path) {
         Ok(file) => Ok(Some(file)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) if is_symlink_refusal(&error) => Err(OutcomeFailure::NotRegular),
         Err(error) => Err(OutcomeFailure::Io(error)),
     }
 }
-
-/// Return whether `error` records that a symlink was refused by `O_NOFOLLOW`.
-#[cfg(unix)]
-fn is_symlink_refusal(error: &std::io::Error) -> bool { error.raw_os_error() == Some(libc::ELOOP) }
-
-/// Return false off Unix, where the open has no no-follow flag.
-#[cfg(not(unix))]
-fn is_symlink_refusal(_error: &std::io::Error) -> bool { false }
 
 /// Return the malformed-outcome error for a non-regular outcome path.
 fn not_regular_outcome(backend: BackendName<'_>) -> HarnessError {
@@ -172,6 +257,61 @@ mod tests {
         assert!(
             started.elapsed() < Duration::from_secs(1),
             "the non-blocking open must return immediately"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_relative_symlink_after_inspection_is_refused_as_non_regular() {
+        let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
+        let outcome = directory.path().join("outcome.json");
+        let target = directory.path().join("target.json");
+        let swap = directory.path().join("swap.json");
+        std::fs::write(&outcome, b"agreed").expect("the outcome must be writable");
+        std::fs::write(&target, b"sentinel").expect("the target must be writable");
+        let parent = Dir::open_ambient_dir(directory.path(), ambient_authority())
+            .expect("the parent directory must open");
+        let before = parent
+            .symlink_metadata("outcome.json")
+            .expect("the outcome must stat");
+        symlink_file(std::path::Path::new("target.json"), &swap);
+        std::fs::rename(&swap, &outcome).expect("the symlink swap must land");
+        let violation = open_inspected(&parent, "outcome.json", &before)
+            .expect_err("a swapped symlink is refused");
+        assert!(
+            matches!(violation, OutcomeFailure::NotRegular),
+            "a swapped relative symlink must be a non-regular refusal, not `{violation:?}`"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_after_inspection_is_refused_without_blocking() {
+        let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
+        let outcome = directory.path().join("outcome.json");
+        let fifo = directory.path().join("swap.fifo");
+        std::fs::write(&outcome, b"agreed").expect("the outcome must be writable");
+        let status = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .expect("mkfifo must run");
+        assert!(status.success(), "mkfifo must create the FIFO");
+        let parent = Dir::open_ambient_dir(directory.path(), ambient_authority())
+            .expect("the parent directory must open");
+        let before = parent
+            .symlink_metadata("outcome.json")
+            .expect("the outcome must stat");
+        std::fs::rename(&fifo, &outcome).expect("the FIFO swap must land");
+        let started = Instant::now();
+        let violation = open_inspected(&parent, "outcome.json", &before)
+            .expect_err("a swapped FIFO is refused");
+        assert!(
+            matches!(violation, OutcomeFailure::NotRegular),
+            "a swapped FIFO must be a non-regular refusal, not `{violation:?}`"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "the non-blocking open must not wait on the swapped FIFO"
         );
     }
 

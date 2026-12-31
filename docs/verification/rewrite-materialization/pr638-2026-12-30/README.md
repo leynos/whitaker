@@ -322,15 +322,15 @@ the category its `Tolerances` definition names (the two new files
 | Category      | Budget | Measured at `b2001d117` | Measured at `b2322714e` | Measured in this round | Status            |
 | ------------- | ------ | ----------------------: | ----------------------: | ---------------------: | ----------------- |
 | Files         | 120    | 141                     | 143                     | 148                    | **over by 28**    |
-| Code          | 6,000  | 18,229                  | 18,809                  | 19,752                 | **over by ~229%** |
+| Code          | 6,000  | 18,229                  | 18,809                  | 19,888                 | **over by ~231%** |
 | Fixture data  | 1,200  | 1,106                   | 1,106                   | 1,106                  | within budget     |
 | Configuration | 450    | 323                     | 319                     | 323                    | within budget     |
-| Documentation | 600    | 710                     | 836                     | 974                    | over by 374       |
+| Documentation | 600    | 710                     | 836                     | 1,007                  | over by 407       |
 
-Code by area: `spike_harness/src` 8,481, `spike_contract/src` 3,327,
+Code by area: `spike_harness/src` 8,621, `spike_contract/src` 3,327,
 `spike_cli/tests` 2,260, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
 Verus 964, `spike_cli/src` 939, `spike_contract/tests` 683,
-`spike_test_backends/src` 386, root wiring 140, `spike_harness/tests` 93.
+`spike_test_backends/src` 386, root wiring 136, `spike_harness/tests` 93.
 Fixture data: four fixtures 682, test data 74, insta snapshots 350. The
 tolerance overruns are reported, not absorbed; as the plan requires, they
 remain an **owner decision** and are not self-approved by the implementation
@@ -340,7 +340,7 @@ at the previous head. The third assessment
 (`14-1-1-execplan-b2322714e-20261230T2015Z`) confirmed the 836-line
 documentation figure and flagged the earlier 716-line entry as stale; the table
 above records the measured `b2322714e` value and the final working-tree value
-including the third- and fourth-round records.
+including the third- through fifth-round records.
 
 ### Third assessment repair round
 
@@ -423,7 +423,8 @@ hosted CodeScene failure on `wait_with_streams`. The proof assessment
 (`14-1-1-proof-91c0c7213-20261230T2139Z`, reply comment `8235546743`) again
 answered "yes, for the stated sequence model" with no proof defect. Commit
 `74b4dd237` split the poll loop into `poll_child`, clearing the Bumpy Road
-Ahead finding. Commit `b4cef21ce` addresses the remaining two findings:
+Ahead finding. Commit `b4cef21ce`, amended as `4b2fb67f7`, addresses the
+remaining two findings:
 
 1. **Checked process-group signalling.** `process/terminate.rs::signal_group`
    tries `/bin/kill` and then `kill`, checking each exit status so a program
@@ -446,7 +447,9 @@ Ahead finding. Commit `b4cef21ce` addresses the remaining two findings:
    `opening_a_symlink_outcome_is_refused_without_following_it`,
    `opening_a_fifo_outcome_does_not_block`, and
    `a_path_swapped_to_a_symlink_is_never_followed` cover the static and racing
-   cases.
+   cases. The `libc` dependency was not in the ExecPlan's authorized list; the
+   fifth round below replaces it with the authorized `cap-std` before this
+   repair is proposed for merge.
 3. **Hosted CodeScene failure.** As recorded above, `74b4dd237` split the
    `wait_with_streams` loop; local `cs check` reports 10.00 for `bounded.rs`,
    and the hosted CodeScene check on `524bba808` passed
@@ -463,6 +466,35 @@ A local `cs delta bfda74f9f --output-format json` reports no findings on this
 round; `make check-fmt`, `make markdownlint`, and `make spelling` pass. The
 owner decision on the tolerance overrun and the quiet-host `make test`
 measurement remain open.
+
+## Fifth repair round: authorized outcome dependency
+
+The ExecPlan's `Tolerances` section authorizes only the dependencies listed in
+`Interfaces and dependencies`; `libc` (added in `4b2fb67f7`) and `rustix` were
+not on that list. The fifth round removes both from the spike manifests and
+`Cargo.lock` and re-implements the no-follow, non-blocking outcome open with
+the already-authorized `cap-std` crate:
+
+- `process/outcome.rs::open_outcome` opens the parent directory as a
+  `cap_std::fs::Dir` capability, inspects the outcome name with
+  `Dir::symlink_metadata` (no symlink following), refuses anything that is not
+  a regular file, and opens the file relative to that capability with the
+  `cap-std` non-blocking flag exposed by `_cap_fs_ext_nonblock`.
+- `open_inspected` validates the opened descriptor's device and inode against
+  the inspected metadata; `cap-std` resolves relative symlinks within the
+  sandbox and reports escaping or looping symlinks as refusal errors, which
+  `is_escape_refusal` maps to `OutcomeFailure::NotRegular`. A path swapped
+  between the inspection and the open to a symlink or a FIFO is therefore
+  refused without redirecting or blocking the read.
+- Tests: `a_relative_symlink_after_inspection_is_refused_as_non_regular` and
+  `a_fifo_after_inspection_is_refused_without_blocking` make the race
+  deterministic by swapping the path between `symlink_metadata` and
+  `open_inspected`; the earlier symlink, FIFO, and path-swap tests remain.
+
+The spike manifests and `Cargo.lock` are back to the authorized dependency set
+(only the `spike_harness` lock entry changes, dropping `libc`). No dependency
+escalation is needed because the final tree uses only authorized dependencies.
+The spike README's process-protocol paragraph now describes the `cap-std` open.
 
 ## Quiet-host `make test` overhead
 

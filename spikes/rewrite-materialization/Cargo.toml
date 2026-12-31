@@ -24,7 +24,6 @@ camino = "1.2.6"
 cap-std = { version = "4.0.3", features = ["fs_utf8"] }
 googletest = "0.14.4"
 insta = { version = "1.49.0", features = ["json"] }
-libc = "0.2.191"
 pretty_assertions = "1.4.1"
 proptest = "1.12.0"
 rstest = "0.28.0"

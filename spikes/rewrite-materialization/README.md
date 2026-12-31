@@ -196,13 +196,14 @@ own process group; expiry signals the group through `/bin/kill` with `kill` as
 a fallback, checks each exit status, and reports a cleanup diagnostic when no
 signal program could signal the group, then kills and reaps the child. One
 start-referenced deadline covers spawning, waiting for the child, collecting
-its streams, and reading the outcome file. The outcome is opened with
-`O_NOFOLLOW | O_NONBLOCK` and the opened descriptor is validated as a regular
-file within the cap on a helper thread joined against that same deadline, so a
-symlink, FIFO, path swap, or growing file cannot redirect or block the read.
-Reader threads report while the parent polls, so a stream-cap breach is
-returned immediately even if the child then hangs; every breach is a typed
-failure, never a silent truncation.
+its streams, and reading the outcome file. On Unix the outcome is inspected
+without following symlinks, opened relative to its parent directory as a
+non-blocking `cap_std` capability, and the opened descriptor's device and inode
+must match the inspected regular file within the cap, on a helper thread joined
+against that same deadline; a symlink, FIFO, path swap, or growing file cannot
+redirect or block the read. Reader threads report while the parent polls, so a
+stream-cap breach is returned immediately even if the child then hangs; every
+breach is a typed failure, never a silent truncation.
 
 ## The compiler profiles
 
