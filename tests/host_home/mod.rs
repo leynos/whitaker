@@ -80,9 +80,27 @@ fn user_home() -> Option<PathBuf> {
 mod tests {
     //! Test host-home resolution precedence and its fallbacks.
 
-    use std::{ffi::OsString, path::PathBuf};
+    use std::{ffi::OsString, path::PathBuf, process::Command};
 
-    use super::resolve;
+    use super::{NO_DOWNLOADS, pass_host_homes, resolve};
+
+    /// The child sees the host's rustup home and cannot download into it.
+    #[test]
+    fn a_child_gets_the_host_home_and_no_downloads() {
+        let mut command = Command::new("rustup");
+        pass_host_homes(&mut command, &[("RUSTUP_HOME", ".rustup")])
+            .expect("the host should have a rustup home");
+
+        let value = |name: &str| {
+            command
+                .get_envs()
+                .find_map(|(key, value)| (key == name).then_some(value).flatten())
+        };
+        assert!(value("RUSTUP_HOME").is_some_and(|home| !home.is_empty()));
+        for (variable, blocked) in NO_DOWNLOADS {
+            assert_eq!(value(variable), Some(blocked.as_ref()), "{variable}");
+        }
+    }
 
     /// A named variable wins even when the user's home is known.
     #[test]

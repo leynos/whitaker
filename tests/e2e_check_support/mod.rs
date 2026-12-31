@@ -221,3 +221,27 @@ fn write_executable(path: &Path, contents: &str) -> Result<(), String> {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
         .map_err(|error| format!("script should be executable: {error}"))
 }
+
+#[cfg(test)]
+mod tests {
+    //! Test that the fixture's child cannot fetch a toolchain of its own.
+
+    use super::BootstrapFixture;
+
+    /// Without the host's rustup home, rustup installs a whole toolchain into
+    /// the fixture's temporary home, inside the test's time limit.
+    #[test]
+    fn the_child_shares_the_rustup_home_but_not_the_cargo_home() {
+        let command = BootstrapFixture::new()
+            .and_then(|fixture| fixture.command())
+            .expect("the fixture should build a command");
+        let set = |name: &str| {
+            command
+                .get_envs()
+                .find_map(|(key, value)| (key == name).then_some(value))
+        };
+
+        assert!(set("RUSTUP_HOME").flatten().is_some());
+        assert_eq!(set("CARGO_HOME"), Some(None));
+    }
+}
