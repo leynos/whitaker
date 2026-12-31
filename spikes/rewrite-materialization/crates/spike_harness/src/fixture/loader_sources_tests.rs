@@ -10,7 +10,7 @@ use camino::Utf8PathBuf;
 use cap_std::{ambient_authority, fs_utf8::Dir};
 
 use super::*;
-use crate::fixture::loader_tree::{capture_root_identity, verify_root_identity};
+use crate::fixture::loader_tree::verify_root_identity;
 
 /// Return a UTF-8 path for `path`.
 fn utf8(path: &Path) -> Utf8PathBuf {
@@ -82,8 +82,8 @@ fn a_root_swapped_after_authorization_is_refused() {
     fs::create_dir_all(outside.join("before/src")).expect("the outside tree must be creatable");
     fs::write(outside.join("before/src/lib.rs"), "fn main() {}\n")
         .expect("the outside source must be writable");
-    let identity = capture_root_identity(&primary).expect("the root identity must be captured");
-    let authorized = open_authorized_root(&primary, &identity).expect("the primary root must open");
+    let (authorized, identity) =
+        open_authorized_root(&primary).expect("the primary root must open");
     fs::remove_dir_all(&primary).expect("the authorized root must be removable");
     symlink(&outside, &primary).expect("the root swap symlink must be creatable");
     let violation = verify_root_identity(&authorized, &primary, &identity)
@@ -101,44 +101,61 @@ fn a_root_swapped_after_authorization_is_refused() {
 }
 
 /// Build an outer directory with a `fixtures` root and an `outside` directory.
-fn root_workspace() -> (tempfile::TempDir, Utf8PathBuf, Utf8PathBuf) {
+///
+/// The replacement directory is created while the primary root still exists so
+/// the replacement carries a distinct directory identity on every filesystem.
+fn root_workspace() -> (tempfile::TempDir, Utf8PathBuf, Utf8PathBuf, Utf8PathBuf) {
     let outer = tempfile::tempdir().expect("an outer directory must be creatable");
     let path = utf8(outer.path());
     let primary = path.join("fixtures");
     let outside = path.join("outside");
+    let replacement = path.join("replacement");
     fs::create_dir_all(&primary).expect("the primary root must be creatable");
     fs::create_dir_all(&outside).expect("the outside directory must be creatable");
-    (outer, primary, outside)
+    fs::create_dir_all(&replacement).expect("the replacement directory must be creatable");
+    (outer, primary, outside, replacement)
+}
+
+/// How the root directory is replaced after its capability opens.
+#[cfg(unix)]
+#[derive(Clone, Copy)]
+enum RootReplacement {
+    /// Replace the root with a symbolic link to an outside directory.
+    SymlinkSwap,
+    /// Move a directory created while the root still existed into its place.
+    PreExistingDirectory,
+    /// Remove the root and recreate a fresh directory at the same path.
+    RecreatedDirectory,
 }
 
 #[cfg(unix)]
 #[rstest::rstest]
-#[case::before_initial_open(true)]
-#[case::before_canonical_selection(false)]
-fn a_root_replaced_after_capture_is_refused(#[case] use_symlink: bool) {
+#[case::symlink_swap(RootReplacement::SymlinkSwap)]
+#[case::pre_existing_directory(RootReplacement::PreExistingDirectory)]
+#[case::recreated_directory(RootReplacement::RecreatedDirectory)]
+fn a_root_replaced_after_open_is_refused(#[case] replacement_kind: RootReplacement) {
     use std::os::unix::fs::symlink;
-    let (_outer, primary, outside) = root_workspace();
-    let identity = capture_root_identity(&primary).expect("the root identity must be captured");
+    let (_outer, primary, outside, replacement) = root_workspace();
+    let opened = open_authorized_root(&primary).expect("the primary root must open");
     fs::remove_dir_all(&primary).expect("the primary root must be removable");
-    if use_symlink {
-        symlink(&outside, &primary).expect("the swap symlink must be creatable");
-        let violation = open_authorized_root(&primary, &identity)
-            .expect_err("a root swapped before its initial open must be refused");
-        assert!(
-            violation
-                .to_string()
-                .contains("changed after it was authorized"),
-            "the refusal must report the authorization change, got {violation}"
-        );
-    } else {
-        fs::create_dir_all(&primary).expect("the replacement root must be creatable");
-        let violation = finish_authorized_root(&primary, identity)
-            .expect_err("a root replaced before canonical selection must be refused");
-        assert!(
-            violation
-                .to_string()
-                .contains("changed after it was authorized"),
-            "the refusal must report the authorization change, got {violation}"
-        );
+    match replacement_kind {
+        RootReplacement::SymlinkSwap => {
+            symlink(&outside, &primary).expect("the swap symlink must be creatable");
+        }
+        RootReplacement::PreExistingDirectory => {
+            fs::rename(&replacement, &primary)
+                .expect("the replacement root must be movable into place");
+        }
+        RootReplacement::RecreatedDirectory => {
+            fs::create_dir_all(&primary).expect("the recreated root must be creatable");
+        }
     }
+    let violation = finish_authorized_root(&primary, opened)
+        .expect_err("a root replaced after its capability opened must be refused");
+    assert!(
+        violation
+            .to_string()
+            .contains("changed after it was authorized"),
+        "the refusal must report the authorization change, got {violation}"
+    );
 }

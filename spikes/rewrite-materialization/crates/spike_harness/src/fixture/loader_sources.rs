@@ -15,12 +15,7 @@ use crate::{
     fixture::{
         loader::Side,
         loader_checks::is_safe_identifier,
-        loader_tree::{
-            capture_root_identity,
-            open_authorized_root,
-            read_manifest_text,
-            same_directory,
-        },
+        loader_tree::{RootIdentity, open_authorized_root, read_manifest_text, same_directory},
         manifest::{Manifest, parse_manifest},
     },
     spike_error::HarnessError,
@@ -111,19 +106,21 @@ pub(super) struct AuthorizedRoot {
 
 /// Open and verify each candidate root before selecting a `sources` target.
 ///
-/// Each root's identity is captured from the candidate path first, then the
-/// canonical path is resolved and required to keep that identity, and the root
-/// capability is opened and required to match it. A swap of the root or an
-/// ancestor at any step after capture is therefore refused, and selection
-/// happens only after the retained capability exists.
+/// Each root is opened as a capability and its identity is captured from that
+/// capability. The canonical path is then resolved while the capability stays
+/// open and is required to keep that identity, so a replacement after capture
+/// cannot reuse the identity and be selected. A swap of the root or an
+/// ancestor at any step is refused, and selection happens only after the
+/// retained capability exists.
 pub(super) fn open_authorized_roots(
     corpus_root: &Utf8Path,
     primary: Option<&Utf8Path>,
 ) -> Result<Vec<AuthorizedRoot>, HarnessError> {
-    let mut roots = vec![open_authorized_root_entry(corpus_root)?];
+    let corpus = open_authorized_root(corpus_root)?;
+    let mut roots = vec![finish_authorized_root(corpus_root, corpus)?];
     if let Some(primary_root) = primary {
-        match capture_root_identity(primary_root) {
-            Ok(identity) => roots.push(finish_authorized_root(primary_root, identity)?),
+        match open_authorized_root(primary_root) {
+            Ok(opened) => roots.push(finish_authorized_root(primary_root, opened)?),
             Err(HarnessError::Read { source, .. })
                 if source.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
@@ -132,27 +129,24 @@ pub(super) fn open_authorized_roots(
     Ok(roots)
 }
 
-/// Capture, canonicalize, verify and open one authorized root candidate.
-fn open_authorized_root_entry(candidate: &Utf8Path) -> Result<AuthorizedRoot, HarnessError> {
-    let identity = capture_root_identity(candidate)?;
-    finish_authorized_root(candidate, identity)
-}
-
-/// Canonicalize a captured root, verify its identity, and open it.
+/// Canonicalize an opened root and require the path to keep its identity.
+///
+/// The capability returned by [`open_authorized_root`] stays open while the
+/// canonical path is checked, so the directory identity cannot be released
+/// and reused by a replacement directory before selection.
 fn finish_authorized_root(
     candidate: &Utf8Path,
-    identity: crate::fixture::loader_tree::RootIdentity,
+    (dir, identity): (Dir, RootIdentity),
 ) -> Result<AuthorizedRoot, HarnessError> {
     let path = canonical_path(candidate)?;
     verify_root_identity_at(&path, &identity)?;
-    let dir = open_authorized_root(&path, &identity)?;
     Ok(AuthorizedRoot { path, dir })
 }
 
-/// Verify that `path` still resolves to the captured `identity`.
+/// Verify that `path` still resolves to the retained `identity`.
 pub(super) fn verify_root_identity_at(
     path: &Utf8Path,
-    identity: &crate::fixture::loader_tree::RootIdentity,
+    identity: &RootIdentity,
 ) -> Result<(), HarnessError> {
     let metadata =
         std::fs::symlink_metadata(path).map_err(|error| HarnessError::read(path, error))?;

@@ -226,13 +226,15 @@ fn is_fixture_file(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".rs") || name == "Cargo.toml"
 }
 
-/// Open and verify the capability of an authorized fixture root.
+/// Inspect, open and authorize an authorized fixture root candidate.
 ///
-/// The root entry is inspected without following links, opened as a
-/// capability, and re-inspected; the inspected entry, the opened directory
-/// and the entry after the open must all be the same directory. The returned
-/// capability is retained for the target open, so replacing the root path
-/// after this call cannot affect which directory is read.
+/// The root entry is inspected without following links and opened as a
+/// capability. The identity is then captured from the opened directory and
+/// the path is re-inspected and required to match it, so a swap before the
+/// open redirects authorization to the opened directory rather than to a
+/// path that changed later. The returned identity is retained with the open
+/// capability, whose open file description keeps the directory's identity
+/// from being reused while it is held.
 ///
 /// # Errors
 ///
@@ -240,36 +242,33 @@ fn is_fixture_file(name: &str) -> bool {
 /// opened, and [`HarnessError::Inconsistent`] when it is a symbolic link, not
 /// a directory, or changed while it was being opened.
 pub(super) fn open_authorized_root(
-    root: &Utf8Path,
-    identity: &RootIdentity,
-) -> Result<Dir, HarnessError> {
-    let root_dir = Dir::open_ambient_dir(root, ambient_authority())
-        .map_err(|error| HarnessError::read(root, error))?;
-    verify_root_identity(&root_dir, root, identity)?;
-    Ok(root_dir)
-}
-
-/// Capture the identity of an authorized root at authorization time.
-///
-/// Comparing this identity with the opened root capability and the path after
-/// the open binds the authorization to the directory that was selected, so a
-/// replacement before the initial inspection cannot redirect the read.
-///
-/// # Errors
-///
-/// Returns [`HarnessError::Read`] when the root cannot be inspected.
-pub(super) fn capture_root_identity(root: &Utf8Path) -> Result<RootIdentity, HarnessError> {
-    let metadata = std::fs::metadata(root).map_err(|error| HarnessError::read(root, error))?;
-    if !metadata.is_dir() {
+    candidate: &Utf8Path,
+) -> Result<(Dir, RootIdentity), HarnessError> {
+    let inspected = std::fs::symlink_metadata(candidate)
+        .map_err(|error| HarnessError::read(candidate, error))?;
+    if !inspected.is_dir() {
         return Err(HarnessError::Inconsistent {
-            fixture: String::from(root.as_str()),
-            detail: format!("`{root}` is not a directory"),
+            fixture: String::from(candidate.as_str()),
+            detail: format!("`{candidate}` is not a directory"),
         });
     }
-    Ok(RootIdentity::of_std(&metadata))
+    let root_dir = Dir::open_ambient_dir(candidate, ambient_authority())
+        .map_err(|error| HarnessError::read(candidate, error))?;
+    let opened = root_dir
+        .dir_metadata()
+        .map_err(|error| HarnessError::read(candidate, error))?;
+    if !opened.is_dir() {
+        return Err(HarnessError::Inconsistent {
+            fixture: String::from(candidate.as_str()),
+            detail: format!("`{candidate}` is not a directory"),
+        });
+    }
+    let identity = RootIdentity::of_cap(&opened);
+    verify_root_identity(&root_dir, candidate, &identity)?;
+    Ok((root_dir, identity))
 }
 
-/// The identity of an authorized fixture root captured at authorization.
+/// The identity of an authorized fixture root captured from its capability.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct RootIdentity {
     /// Device and inode on Unix; zero on other platforms.
@@ -280,19 +279,19 @@ pub(super) struct RootIdentity {
 }
 
 impl RootIdentity {
-    /// Capture the identity from standard metadata.
+    /// Capture the identity from an opened directory's metadata.
     #[cfg(unix)]
-    fn of_std(metadata: &std::fs::Metadata) -> Self {
-        use std::os::unix::fs::MetadataExt as _;
+    fn of_cap(metadata: &cap_std::fs::Metadata) -> Self {
+        use cap_std::fs::MetadataExt as _;
         Self {
             dev: metadata.dev(),
             ino: metadata.ino(),
         }
     }
 
-    /// Capture the identity from standard metadata.
+    /// Capture the identity from an opened directory's metadata.
     #[cfg(not(unix))]
-    fn of_std(_metadata: &std::fs::Metadata) -> Self {
+    fn of_cap(_metadata: &cap_std::fs::Metadata) -> Self {
         Self {
             dev: 0,
             ino: 0,
@@ -303,7 +302,7 @@ impl RootIdentity {
     /// Return whether `metadata` describes this identity.
     #[cfg(unix)]
     fn matches_cap(&self, metadata: &cap_std::fs::Metadata) -> bool {
-        use cap_std::fs_utf8::MetadataExt as _;
+        use cap_std::fs::MetadataExt as _;
         metadata.is_dir() && metadata.dev() == self.dev && metadata.ino() == self.ino
     }
 

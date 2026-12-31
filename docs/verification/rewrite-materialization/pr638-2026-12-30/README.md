@@ -326,14 +326,14 @@ tolerance definition; `b2001d117` (710 documentation lines) and `b2322714e`
 | Category      | Budget | Measured at `b2001d117` | Measured at `b2322714e` | Measured in this round | Status            |
 | ------------- | ------ | ----------------------: | ----------------------: | ---------------------: | ----------------- |
 | Files         | 120    | 141                     | 143                     | 157                    | **over by 37**    |
-| Code          | 6,000  | 18,229                  | 18,809                  | 22,391                 | **over by ~273%** |
+| Code          | 6,000  | 18,229                  | 18,809                  | 22,401                 | **over by ~273%** |
 | Fixture data  | 1,200  | 1,106                   | 1,106                   | 1,106                  | within budget     |
 | Configuration | 450    | 323                     | 319                     | 323                    | within budget     |
-| Documentation | 600    | 710                     | 836                     | 1,487                  | over by 887       |
+| Documentation | 600    | 710                     | 836                     | 1,516                  | over by 916       |
 
-The `Measured in this round` column is the eighteenth-round working-tree
-measurement against `bfda74f9f`: 157 files, code 22,391, fixture data 1,106,
-configuration 323 and documentation 1,487 net, the last including this record
+The `Measured in this round` column is the nineteenth-round working-tree
+measurement against `bfda74f9f`: 157 files, code 22,401, fixture data 1,106,
+configuration 323 and documentation 1,516 net, the last including this record
 (`corpus_check_tests.rs`, `loader_checks.rs`, `loader_tree.rs`,
 `loader_checks_tests.rs`, `loader_sources.rs` and `loader_sources_tests.rs` are
 new files, extracted from `loader.rs` and `loader_tests.rs` to keep every file
@@ -343,7 +343,7 @@ head `7ce5fcde9` the figures were 151 files, 20,862 code, 1,106 fixture data,
 `8c03c1eba` they were 151 files, 20,748 code, 1,106 fixture data, 323
 configuration and 1,179 documentation net.
 
-Code by area: `spike_harness/src` 10,955, `spike_contract/src` 3,327,
+Code by area: `spike_harness/src` 10,965, `spike_contract/src` 3,327,
 `spike_cli/tests` 2,429, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
 Verus 964, `spike_cli/src` 939, `spike_contract/tests` 683,
 `spike_test_backends/src` 386, root wiring 136, `spike_harness/tests` 93.
@@ -364,9 +364,12 @@ fourteenth-round head `e53947020` measured 155 files, code 21,923, fixture data
 `04c278922` measured 157 files, code 22,147, fixture data 1,106, configuration
 323 and documentation 1,401; the sixteenth-round head `5970aff7c` measured 157
 files, code 22,271, fixture data 1,106, configuration 323 and documentation
-1,425. The per-round section figures below were measured in each round's
-working tree before its own record edit and are superseded by these
-committed-head figures.
+1,425; the seventeenth-round head `70fc254f1` measured 157 files, code 22,309,
+fixture data 1,106, configuration 323 and documentation 1,469; the
+eighteenth-round head `1d633645a` measured 157 files, code 22,391, fixture data
+1,106, configuration 323 and documentation 1,487. The per-round section figures
+below were measured in each round's working tree before its own record edit and
+are superseded by these committed-head figures.
 
 ### Third assessment repair round
 
@@ -964,6 +967,32 @@ the captured identity, and `select_authorized_root` chooses among the retained
 `AuthorizedRoot` capabilities, so a root replaced between selection and
 identity capture is refused. `a_root_replaced_after_capture_is_refused`
 parameterizes the before-initial-open and before-canonical-selection windows.
+
+All fixture files stay under 400 lines and CodeScene health is 10.00 for each
+changed file. Budget figures are recorded in the budget table.
+
+## Nineteenth repair round: capture root identity from the opened capability
+
+The ExecPlan assessment of `1d633645a`
+(`14-1-1-execplan-1d633645a-20261231T1900Z`, reply comment `8260756948`) raised
+one finding: `capture_root_identity` recorded device and inode from the path
+before the root was opened, so a directory removed and recreated in that window
+could reuse the inode and satisfy the checks. The full test run reproduced the
+failure in `a_root_replaced_after_capture_is_refused`. The proof assessment
+(`14-1-1-proof-1d633645a-20261231T1900Z`, reply comment `8260814326`) again
+answered "Yes. The proof supports the stated sequence model".
+
+`open_authorized_root` in `loader_tree.rs` now opens the root capability first
+and captures `RootIdentity` from the opened directory's own metadata;
+`finish_authorized_root` in `loader_sources.rs` resolves the canonical path
+while that capability stays open, and `verify_root_identity_at` requires the
+path to match the identity retained from the capability. The capability is
+retained through selection and target opening, so the authorized directory's
+identity cannot be released and reused. `a_root_replaced_after_open_is_refused`
+parameterizes symlink swap, replacement by a directory created while the root
+still existed, and remove-and-recreate at the same path. The last case is the
+identity-reuse scenario; retaining the open capability makes the replacement's
+identity deterministically distinct.
 
 All fixture files stay under 400 lines and CodeScene health is 10.00 for each
 changed file. Budget figures are recorded in the budget table.
