@@ -130,10 +130,8 @@ fn workspace_dependencies() -> Value {
     let text = std::fs::read_to_string(spike_root().join("Cargo.toml"))
         .expect("the spike manifest must be readable");
     let manifest: Value = toml::from_str(&text).expect("the spike manifest must parse");
-    manifest
-        .get("workspace")
-        .cloned()
-        .unwrap_or(Value::Table(toml::Table::new()))
+    let workspace = manifest.get("workspace").cloned();
+    workspace.unwrap_or_else(|| Value::Table(toml::Table::new()))
 }
 
 /// Wrap one backend package's dependency set in a package graph.
