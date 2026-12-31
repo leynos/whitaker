@@ -50,17 +50,36 @@ fn repository_root() -> PathBuf {
         .to_path_buf()
 }
 
-/// One package's declared dependency names, from both dependency tables.
+/// The dependency table names Cargo reads at top level and under `target`.
+const DEPENDENCY_TABLES: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
+
+/// One package's declared dependency names, from every dependency table.
+///
+/// Cargo reads `dependencies`, `dev-dependencies`, and `build-dependencies`
+/// both at the top level and under each `[target.<cfg>]` table. The guard
+/// must see both locations, or a target-specific backend or candidate
+/// dependency would slip past the graph check.
 fn dependencies(manifest: &Value) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
-    for table in ["dependencies", "dev-dependencies", "build-dependencies"] {
-        if let Some(entries) = manifest.get(table).and_then(Value::as_table) {
+    collect_dependency_tables(manifest, &mut names);
+    if let Some(targets) = manifest.get("target").and_then(Value::as_table) {
+        for target in targets.values() {
+            collect_dependency_tables(target, &mut names);
+        }
+    }
+    names
+}
+
+/// Insert every dependency name from the dependency tables directly under
+/// `table` into `names`.
+fn collect_dependency_tables(table: &Value, names: &mut BTreeSet<String>) {
+    for dependency_table in DEPENDENCY_TABLES {
+        if let Some(entries) = table.get(dependency_table).and_then(Value::as_table) {
             for (name, _) in entries {
                 names.insert(name.clone());
             }
         }
     }
-    names
 }
 
 /// Read every package manifest under `crates/`, keyed by package name.
@@ -88,6 +107,55 @@ fn packages() -> BTreeMap<String, BTreeSet<String>> {
         packages.insert(String::from(package_name), dependencies(&manifest));
     }
     packages
+}
+
+#[test]
+fn a_target_specific_dependency_is_inspected() {
+    // Cargo accepts a dependency under `[target.<cfg>.dependencies]`, and the
+    // guard must see it; otherwise a target-gated backend or candidate
+    // dependency would pass the graph check.
+    let manifest: Value = toml::from_str(
+        r#"
+[package]
+name = "spike_test_backends"
+version = "0.1.0"
+
+[target.'cfg(unix)'.dependencies]
+spike_plan = "0.1.0"
+ast-grep-core = "0.1.0"
+
+[target.'cfg(windows)'.dev-dependencies]
+ra_ap_syntax = "0.1.0"
+"#,
+    )
+    .expect("the test manifest must parse");
+    let dependencies = dependencies(&manifest);
+    for expected in ["spike_plan", "ast-grep-core", "ra_ap_syntax"] {
+        assert!(
+            dependencies.contains(expected),
+            "the guard must inspect target-specific dependency `{expected}`, got {dependencies:?}"
+        );
+    }
+    // The parsed names must also trip the same backend-reach rule the package
+    // graph applies, not merely be collected.
+    let package_graph = BTreeMap::from([(String::from("spike_test_backends"), dependencies)]);
+    let offenders = forbidden_reaches(&package_graph);
+    assert!(
+        offenders
+            .iter()
+            .any(|offender| offender.contains("spike_plan")),
+        "a target-specific backend reach must fail the graph rule, got {offenders:?}"
+    );
+    let candidates: Vec<&String> = package_graph["spike_test_backends"]
+        .iter()
+        .filter(|name| name.starts_with("ast-grep") || name.starts_with("ra_ap_"))
+        .collect();
+    assert_eq!(
+        candidates.len(),
+        2,
+        "a target-specific candidate dependency must be visible to the candidate check, got \
+         {candidates:?}"
+    );
 }
 
 #[test]

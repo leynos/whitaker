@@ -142,7 +142,7 @@ fn open_inspected(
         Err(error) => return Err(OutcomeFailure::Io(error)),
     };
     let after = opened.metadata().map_err(OutcomeFailure::Io)?;
-    if !is_same_regular_file(&before, &after) {
+    if !is_same_regular_file(before, &after) {
         return Err(OutcomeFailure::NotRegular);
     }
     Ok(Some(opened.into_std()))

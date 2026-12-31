@@ -322,15 +322,15 @@ the category its `Tolerances` definition names (the two new files
 | Category      | Budget | Measured at `b2001d117` | Measured at `b2322714e` | Measured in this round | Status            |
 | ------------- | ------ | ----------------------: | ----------------------: | ---------------------: | ----------------- |
 | Files         | 120    | 141                     | 143                     | 148                    | **over by 28**    |
-| Code          | 6,000  | 18,229                  | 18,809                  | 19,888                 | **over by ~231%** |
+| Code          | 6,000  | 18,229                  | 18,809                  | 19,900                 | **over by ~232%** |
 | Fixture data  | 1,200  | 1,106                   | 1,106                   | 1,106                  | within budget     |
 | Configuration | 450    | 323                     | 319                     | 323                    | within budget     |
-| Documentation | 600    | 710                     | 836                     | 1,007                  | over by 407       |
+| Documentation | 600    | 710                     | 836                     | 1,051                  | over by 451       |
 
-Code by area: `spike_harness/src` 8,621, `spike_contract/src` 3,327,
-`spike_cli/tests` 2,260, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
+Code by area: `spike_harness/src` 8,673, `spike_contract/src` 3,327,
+`spike_cli/tests` 2,289, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
 Verus 964, `spike_cli/src` 939, `spike_contract/tests` 683,
-`spike_test_backends/src` 386, root wiring 136, `spike_harness/tests` 93.
+`spike_test_backends/src` 386, root wiring 148, `spike_harness/tests` 93.
 Fixture data: four fixtures 682, test data 74, insta snapshots 350. The
 tolerance overruns are reported, not absorbed; as the plan requires, they
 remain an **owner decision** and are not self-approved by the implementation
@@ -340,7 +340,7 @@ at the previous head. The third assessment
 (`14-1-1-execplan-b2322714e-20261230T2015Z`) confirmed the 836-line
 documentation figure and flagged the earlier 716-line entry as stale; the table
 above records the measured `b2322714e` value and the final working-tree value
-including the third- through fifth-round records.
+including the third- through sixth-round records.
 
 ### Third assessment repair round
 
@@ -495,6 +495,53 @@ The spike manifests and `Cargo.lock` are back to the authorized dependency set
 (only the `spike_harness` lock entry changes, dropping `libc`). No dependency
 escalation is needed because the final tree uses only authorized dependencies.
 The spike README's process-protocol paragraph now describes the `cap-std` open.
+
+## Sixth repair round: bounded signalling and target-specific dependency guard
+
+The assessment of `4b2fb67f7` (`14-1-1-execplan-4b2fb67f7-20261230T2320Z`,
+reply comment `8236503678`) raised three findings; the proof assessment
+(`14-1-1-proof-4b2fb67f7-20261230T2320Z`, reply comment `8236536929`) answered
+"Yes. The proof supports the stated sequence model" with no proof defect. The
+sixth round addresses the two remaining implementation findings:
+
+1. **Bound the signalling operation.** `process/terminate.rs::run_kill` now
+   spawns each signal program in its own process group and polls it against
+   `SIGNAL_TIMEOUT` (five seconds); a program that does not exit is terminated
+   through `terminate` and reported as a failed attempt, so the fallback is
+   tried and `terminate` always reaches `child.kill()` and `child.wait()`.
+   `a_stalled_signal_program_is_bounded_and_killed` proves a stalled signal
+   script is killed and reaped within the bound, and
+   `a_stalled_signal_program_cannot_hold_up_cleanup` runs the bounded runner
+   with `/bin/kill` failing and a stalling `kill` on `PATH`, asserting the
+   runner returns within the signal budget and its direct child is reaped.
+2. **Include target-specific dependencies in the graph guard.** The new `libc`
+   dependency was already removed in the fifth round, which replaced it with
+   the authorized `cap-std`; `dependency_rule.rs` now reads dependency tables
+   under every `[target.<cfg>]` table as well as the top-level ones. The new
+   `a_target_specific_dependency_is_inspected` test parses a manifest with
+   `spike_plan`, `ast-grep-core`, and `ra_ap_syntax` under target tables and
+   checks both the backend-reach rule and the candidate-library check see them.
+
+The sequential gate chain on the fifth-round head `00d732edf` completed after
+the sixth-round edits began and covers the `cap-std` outcome open plus the
+fourth-round process runner, not the sixth-round signalling bound and
+dependency-guard edits; those edits are covered by the targeted runs named
+below and were re-gated before the sixth-round commit.
+
+| Gate                           | Result                          | Observed time |
+| :----------------------------- | :------------------------------ | ------------: |
+| `make spike-rewrite-check`     | pass                            | ~5 min        |
+| `make spike-rewrite-test`      | 327 passed, 0 failed, 0 skipped | 37.5 min      |
+| `make spike-rewrite-fixtures`  | pass; four fixtures consistent  | 40+ min       |
+| `make verus-rewrite-edit-plan` | 18 verified, 0 errors           | 2.7 s         |
+
+The long durations reflect compile-admission queueing
+(`capacity 4, held 4, healthy`), not the spike's own runtime. Targeted
+`cargo test -p spike_harness` runs of the new terminate and cleanup tests and
+`cargo test -p spike_cli --test dependency_rule` (10 passed) also passed. Local
+`cs check` reports 10.00 for each changed file and
+`cs delta bfda74f9f --output-format json` reports no findings; `make check-fmt`,
+`make markdownlint`, `make spelling`, and `make nixie` pass.
 
 ## Quiet-host `make test` overhead
 
