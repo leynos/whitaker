@@ -317,15 +317,19 @@ control acceptance and `bor001`'s `nll=rejected{E0499} polonius-next=accepted`.
 Measured against `git merge-base origin/main HEAD` (`bfda74f9f`), excluding the
 ExecPlan file and the generated spike `Cargo.lock`, with each file assigned to
 the category its `Tolerances` definition names (the two new files
-`profile/invocation.rs` and `process_tests.rs` are included):
+`profile/invocation.rs` and `process_tests.rs` are included). The `Measured`
+column counts **net** lines (additions minus deletions), matching the plan's
+tolerance definition; `b2001d117` (710 documentation lines) and `b2322714e`
+(836) were measured net, and the earlier `f872c623e` documentation figure of
+1,152 was an additions figure, corrected here to the net 1,107:
 
 | Category      | Budget | Measured at `b2001d117` | Measured at `b2322714e` | Measured in this round | Status            |
 | ------------- | ------ | ----------------------: | ----------------------: | ---------------------: | ----------------- |
 | Files         | 120    | 141                     | 143                     | 150                    | **over by 30**    |
-| Code          | 6,000  | 18,229                  | 18,809                  | 20,405                 | **over by ~240%** |
+| Code          | 6,000  | 18,229                  | 18,809                  | 20,393                 | **over by ~240%** |
 | Fixture data  | 1,200  | 1,106                   | 1,106                   | 1,106                  | within budget     |
 | Configuration | 450    | 323                     | 319                     | 323                    | within budget     |
-| Documentation | 600    | 710                     | 836                     | 1,152                  | over by 552       |
+| Documentation | 600    | 710                     | 836                     | 1,107                  | over by 507       |
 
 Code by area: `spike_harness/src` 8,673, `spike_contract/src` 3,327,
 `spike_cli/tests` 2,289, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
@@ -591,6 +595,49 @@ The `outcome` module was split into `process/outcome/mod.rs` and
 `process/outcome/tests.rs` for the same 400-line limit, with no behaviour
 change. Local `cs check` reports 10.00 for each changed file and
 `cs delta bfda74f9f --output-format json` reports no findings.
+
+## Eighth repair round: compile-matrix validation, helper cleanup and budget reconciliation
+
+The assessment of `f872c623e` (`14-1-1-execplan-f872c623e-20261231T0240Z`,
+reply comment `8242116179`) raised three findings; the proof assessment
+(`14-1-1-proof-f872c623e-20261231T0240Z`, reply comment `8242055693`) again
+answered "Yes. The proof supports the stated sequence model" with no proof
+defect.
+
+1. **Success fixtures must declare a complete compile matrix.**
+   `fixture/manifest/builders.rs::parse_manifest` now calls
+   `validate_compile_expectations`: every `kind = "success"` fixture must
+   declare exactly one `[[expect.compiles]]` entry for each of `nll` and
+   `polonius-next` and each of `before` and `after`, and no entry may name an
+   unknown profile or side. A missing or duplicated entry is refused as
+   `spike.harness.manifest.construct` before any compiler gate can run, so the
+   compiler and warning gates can no longer pass without compiling a fixture.
+   `a_success_fixture_without_a_complete_compile_matrix_is_refused` covers a
+   partial matrix and an empty matrix; the manifest, loader and snapshot test
+   fixtures now carry complete matrices.
+2. **Report failure to terminate a signal helper's group.**
+   `process/terminate/mod.rs::kill_signal_program` returns the raw group-signal
+   result instead of discarding it; `run_kill` attaches it to the stalled
+   program's failure diagnostic (`cleanup failed: ...`), while the direct
+   helper process is still killed and reaped. The cleanup remains
+   non-recursive; the injectable `kill_signal_program_with` seam lets
+   `a_stalled_helper_with_a_descendant_reports_failed_group_cleanup` prove the
+   failed group signal is reported and the direct helper is reaped. The
+   `terminate` module moved to `terminate/mod.rs` plus `terminate/tests.rs` and
+   `compile_matrix_problems` was extracted, keeping every file under 400 lines
+   and CodeScene health at 10.00.
+3. **Reconcile the budget record with the assessed commit.**
+   The tolerance definition measures **net** lines
+   (`additions minus deletions`, excluding the ExecPlan file; the spike
+   `Cargo.lock` is excluded from the category counts). At `f872c623e` the net
+   documentation count is 1,107, not the 1,152 additions figure previously
+   recorded. The budget table now records the net figures measured with the
+   plan's command form: 150 files (over by 30), code 20,393 (over by ~240%),
+   fixture data 1,106, configuration 323, documentation 1,107 (over by 507) at
+   `f872c623e`. The eighth-round working tree measures 151 files, code 20,670,
+   fixture data 1,106, configuration 323 and documentation 1,156 net before
+   this record's final edit; the count is remeasured when the round is
+   committed.
 
 ## Quiet-host `make test` overhead
 

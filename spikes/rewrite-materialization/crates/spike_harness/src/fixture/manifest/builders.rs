@@ -31,7 +31,7 @@ use spike_contract::{
     WorkspaceRelativePath,
 };
 
-use super::model::{CaptureSpec, Manifest, NodeIdentitySpec, RecipeSpec};
+use super::model::{CaptureSpec, Expectation, Manifest, NodeIdentitySpec, RecipeSpec};
 use crate::spike_error::HarnessError;
 
 /// Parse a manifest from its text.
@@ -44,10 +44,70 @@ use crate::spike_error::HarnessError;
 /// accepts.
 pub fn parse_manifest(path: &Utf8Path, text: &str) -> Result<Manifest, HarnessError> {
     reject_multiline_strings(path, text)?;
-    toml::from_str(text).map_err(|error| HarnessError::Manifest {
+    let manifest = toml::from_str(text).map_err(|error| HarnessError::Manifest {
         path: path.to_owned(),
         message: error.to_string(),
+    })?;
+    validate_compile_expectations(path, &manifest)?;
+    Ok(manifest)
+}
+
+/// The checker profiles every success fixture must declare.
+const COMPILE_PROFILES: [&str; 2] = ["nll", "polonius-next"];
+
+/// The two sides of a fixture every success fixture must declare.
+const COMPILE_SIDES: [&str; 2] = ["before", "after"];
+
+/// Refuse a success fixture whose compiler expectation matrix is incomplete.
+///
+/// A success fixture is only compiled where its matrix names a profile and
+/// side; an empty or partial matrix would let the compiler and warning gates
+/// pass without compiling the fixture at all, or without one of its sides.
+fn validate_compile_expectations(path: &Utf8Path, manifest: &Manifest) -> Result<(), HarnessError> {
+    let Expectation::Success { compiles, .. } = &manifest.expect else {
+        return Ok(());
+    };
+    let problems = compile_matrix_problems(compiles);
+    if problems.is_empty() {
+        return Ok(());
+    }
+    Err(HarnessError::ManifestConstruct {
+        path: path.to_owned(),
+        detail: format!(
+            "a success fixture must declare exactly one compiler expectation per profile and \
+             side: {}",
+            problems.join("; ")
+        ),
     })
+}
+
+/// Return every gap or unknown entry in a success fixture's compile matrix.
+fn compile_matrix_problems(compiles: &[super::model::CompileExpectation]) -> Vec<String> {
+    let mut problems = Vec::new();
+    for profile in COMPILE_PROFILES {
+        for side in COMPILE_SIDES {
+            let count = compiles
+                .iter()
+                .filter(|entry| entry.profile == profile && entry.side == side)
+                .count();
+            if count != 1 {
+                problems.push(format!(
+                    "{profile} {side} has {count} expectations, exactly 1 required"
+                ));
+            }
+        }
+    }
+    let unknown = compiles.iter().filter(|entry| {
+        !COMPILE_PROFILES.contains(&entry.profile.as_str())
+            || !COMPILE_SIDES.contains(&entry.side.as_str())
+    });
+    for entry in unknown {
+        problems.push(format!(
+            "unknown profile/side `{}` `{}`",
+            entry.profile, entry.side
+        ));
+    }
+    problems
 }
 
 /// Refuse any manifest whose text contains a TOML multi-line string.

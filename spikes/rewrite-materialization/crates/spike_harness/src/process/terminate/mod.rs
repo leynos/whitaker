@@ -121,9 +121,20 @@ fn run_kill(program: &Path, group: &str, timeout: Duration) -> Result<(), String
         Ok(exit_status) if exit_status.success() => Ok(()),
         Ok(exit_status) => Err(format!("`{}` exited with {exit_status}", program.display())),
         Err(wait_failure) => {
-            kill_signal_program(&mut child);
-            Err(format!("`{}` {wait_failure}", program.display()))
+            let cleanup = kill_signal_program(&mut child);
+            Err(stalled_failure(program, &wait_failure, cleanup))
         }
+    }
+}
+
+/// Render the failure for a stalled signal program and its cleanup.
+fn stalled_failure(program: &Path, wait_failure: &str, cleanup: Result<(), String>) -> String {
+    match cleanup {
+        Ok(()) => format!("`{}` {wait_failure}", program.display()),
+        Err(cleanup_failure) => format!(
+            "`{}` {wait_failure}; cleanup failed: {cleanup_failure}",
+            program.display()
+        ),
     }
 }
 
@@ -153,12 +164,26 @@ fn wait_bounded(
 /// `kill` is the program that stalled, that cleanup would recurse. The
 /// signal program was placed at the head of its own process group, so one
 /// raw `/bin/kill -s KILL -- -<pid>` is enough; `child.kill()` and
-/// `child.wait()` then reap it.
+/// `child.wait()` then reap it. A failure to signal the helper's group is
+/// returned so the caller can report that descendants may have survived.
 #[cfg(unix)]
-fn kill_signal_program(child: &mut Child) {
-    drop(raw_kill_group(child.id()));
+fn kill_signal_program(child: &mut Child) -> Result<(), String> {
+    kill_signal_program_with(child, raw_kill_group)
+}
+
+/// Kill a stalled signal program with an injectable raw-group signaller.
+///
+/// Tests inject a failing signaller to prove the failure is reported rather
+/// than discarded, while the direct helper process is still killed and reaped.
+#[cfg(unix)]
+fn kill_signal_program_with<F>(child: &mut Child, raw_kill: F) -> Result<(), String>
+where
+    F: FnOnce(u32) -> Result<(), String>,
+{
+    let group_result = raw_kill(child.id());
     drop(child.kill());
     drop(child.wait());
+    group_result
 }
 
 /// Send `SIGKILL` to the process group led by `pid` with `/bin/kill` only.
@@ -195,144 +220,4 @@ fn raw_kill_group(pid: u32) -> Result<(), String> {
 pub(super) fn kill_group(_pid: u32) -> Option<String> { None }
 
 #[cfg(all(test, unix))]
-mod tests {
-    use std::{os::unix::fs::PermissionsExt as _, path::PathBuf};
-
-    use super::*;
-
-    /// Write an executable shell script and return its path.
-    fn script(directory: &Path, name: &str, body: &str) -> std::io::Result<PathBuf> {
-        let path = directory.join(name);
-        std::fs::write(&path, body)?;
-        let mut permissions = std::fs::metadata(&path)?.permissions();
-        permissions.set_mode(0o755);
-        std::fs::set_permissions(&path, permissions)?;
-        Ok(path)
-    }
-
-    #[test]
-    fn a_failing_signal_program_falls_back_to_the_next() {
-        let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
-        let marker = directory.path().join("called");
-        let failing = script(directory.path(), "kill-fails", "#!/bin/sh\nexit 1\n")
-            .expect("the failing script must be written");
-        let succeeding = script(
-            directory.path(),
-            "kill-succeeds",
-            &format!("#!/bin/sh\nprintf called > '{}'\n", marker.display()),
-        )
-        .expect("the succeeding script must be written");
-        let warning = signal_group(4242, &[failing.as_path(), succeeding.as_path()]);
-        assert!(
-            warning.is_none(),
-            "a fallback success must clear the cleanup warning, got {warning:?}"
-        );
-        assert_eq!(
-            std::fs::read_to_string(&marker).expect("the fallback must write its marker"),
-            "called",
-            "the second signal program must have run after the first failed"
-        );
-    }
-
-    #[test]
-    fn a_stalled_signal_program_is_bounded_and_killed() {
-        let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
-        let pid_file = directory.path().join("stalled.pid");
-        let stalled = script(
-            directory.path(),
-            "kill-stalls",
-            &format!(
-                "#!/bin/sh\necho $$ > '{}'\nexec sleep 30\n",
-                pid_file.display()
-            ),
-        )
-        .expect("the stalled script must be written");
-        let started = Instant::now();
-        let warning =
-            signal_group_with_timeout(4242, &[stalled.as_path()], Duration::from_millis(100))
-                .expect("a stalled signal program must produce a diagnostic");
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < Duration::from_secs(2),
-            "the stalled signal attempt must be bounded, took {elapsed:?}"
-        );
-        assert!(
-            warning.contains("did not exit within"),
-            "the diagnostic must report the timeout, got `{warning}`"
-        );
-        let pid = std::fs::read_to_string(&pid_file)
-            .expect("the stalled program must have recorded its pid")
-            .trim()
-            .to_owned();
-        let proc_path = format!("/proc/{pid}");
-        let mut gone = false;
-        for _ in 0..200 {
-            if !std::path::Path::new(&proc_path).exists() {
-                gone = true;
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        assert!(
-            gone,
-            "the stalled signal program {pid} must be killed and reaped"
-        );
-    }
-
-    #[test]
-    fn a_stalled_fallback_signal_program_is_bounded_without_recursion() {
-        let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
-        let pid_file = directory.path().join("stalled-fallback.pid");
-        let failing = script(directory.path(), "kill-fails", "#!/bin/sh\nexit 1\n")
-            .expect("the failing script must be written");
-        let stalled = script(
-            directory.path(),
-            "kill-stalls",
-            &format!(
-                "#!/bin/sh\necho $$ > '{}'\nexec sleep 30\n",
-                pid_file.display()
-            ),
-        )
-        .expect("the stalled script must be written");
-        let started = Instant::now();
-        let warning = signal_group_with_timeout(
-            4243,
-            &[failing.as_path(), stalled.as_path()],
-            Duration::from_millis(100),
-        )
-        .expect("both failed signal attempts must produce a diagnostic");
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < Duration::from_secs(2),
-            "a stalled fallback must be bounded without recursion, took {elapsed:?}"
-        );
-        assert!(
-            warning.contains("exited with") && warning.contains("did not exit within"),
-            "the diagnostic must report both attempts, got `{warning}`"
-        );
-        let pid = std::fs::read_to_string(&pid_file)
-            .expect("the stalled script must have recorded its pid")
-            .trim()
-            .to_owned();
-        assert!(
-            !std::path::Path::new(&format!("/proc/{pid}")).exists(),
-            "the stalled fallback {pid} must be killed and reaped"
-        );
-    }
-
-    #[test]
-    fn an_unsuccessful_signal_is_reported() {
-        let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
-        let failing = script(directory.path(), "kill-fails", "#!/bin/sh\nexit 1\n")
-            .expect("the failing script must be written");
-        let missing = directory.path().join("missing-kill");
-        let warning = signal_group(4242, &[failing.as_path(), missing.as_path()])
-            .expect("both failed signal attempts must produce a diagnostic");
-        assert!(
-            warning.contains("-4242")
-                && warning.contains("exited with")
-                && warning.contains("could not be started"),
-            "the diagnostic must name the group and both failures, got `{warning}`"
-        );
-    }
-}
+mod tests;

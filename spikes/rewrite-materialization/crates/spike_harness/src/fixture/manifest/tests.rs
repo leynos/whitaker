@@ -30,7 +30,22 @@ const MINIMAL: &str = concat!(
     "\n[expect]\n",
     "kind = \"success\"\n",
     "edits = []\n",
-    "compiles = []\n",
+    "\n[[expect.compiles]]\n",
+    "profile = \"nll\"\n",
+    "side = \"before\"\n",
+    "outcome = \"accepted\"\n",
+    "\n[[expect.compiles]]\n",
+    "profile = \"polonius-next\"\n",
+    "side = \"before\"\n",
+    "outcome = \"accepted\"\n",
+    "\n[[expect.compiles]]\n",
+    "profile = \"nll\"\n",
+    "side = \"after\"\n",
+    "outcome = \"accepted\"\n",
+    "\n[[expect.compiles]]\n",
+    "profile = \"polonius-next\"\n",
+    "side = \"after\"\n",
+    "outcome = \"accepted\"\n",
 );
 
 fn path() -> &'static Utf8Path { Utf8Path::new("fixtures/own001/manifest.toml") }
@@ -177,10 +192,15 @@ fn a_declared_digest_that_differs_from_the_file_is_refused() {
 
 #[test]
 fn the_expectation_arms_are_distinguishable() {
-    let rejection = MINIMAL.replace(
-        "kind = \"success\"\nedits = []\ncompiles = []\n",
-        "kind = \"backend_rejection\"\ndiagnostic_key = \"spike.capture.stale.snippet\"\ncapture \
-         = \"binding\"\n",
+    let start = MINIMAL
+        .find("kind = \"success\"")
+        .expect("the minimal manifest holds a success expectation");
+    let rejection = format!(
+        "{}kind = \"backend_rejection\"\ndiagnostic_key = \
+         \"spike.capture.stale.snippet\"\ncapture = \"binding\"\n",
+        MINIMAL
+            .get(..start)
+            .expect("the success expectation starts inside the manifest")
     );
     let manifest = parse_manifest(path(), &rejection).expect("the manifest must parse");
     match manifest.expect {
@@ -198,4 +218,54 @@ fn the_expectation_arms_are_distinguishable() {
         }
         Expectation::Success { .. } => panic!("the arm must be a rejection"),
     }
+}
+
+#[test]
+fn a_success_fixture_without_a_complete_compile_matrix_is_refused() {
+    let header = "[[expect.compiles]]";
+    let first = MINIMAL
+        .find(header)
+        .expect("the minimal manifest has four entries");
+    let after_first = first + header.len();
+    let second = MINIMAL
+        .get(after_first..)
+        .and_then(|rest| rest.find(header))
+        .map(|offset| after_first + offset)
+        .expect("the second entry starts after the first");
+    let after_second = second + header.len();
+    let third = MINIMAL
+        .get(after_second..)
+        .and_then(|rest| rest.find(header))
+        .map(|offset| after_second + offset)
+        .expect("the third entry starts after the second");
+    let partial = format!(
+        "{}{}",
+        MINIMAL
+            .get(..second)
+            .expect("the second entry starts inside the manifest"),
+        MINIMAL
+            .get(third..)
+            .expect("the third entry starts inside the manifest")
+    );
+    let violation = parse_manifest(path(), &partial).expect_err("a partial matrix must be refused");
+    assert_eq!(
+        violation.diagnostic_key(),
+        "spike.harness.manifest.construct",
+        "a partial matrix is a refused manifest construct, got {violation}"
+    );
+    assert!(
+        violation.to_string().contains("polonius-next") && violation.to_string().contains("before"),
+        "the refusal must name the missing profile and side, got {violation}"
+    );
+    let expect_header = MINIMAL
+        .find("[expect]\n")
+        .expect("the expect table starts inside the manifest");
+    let head = MINIMAL
+        .get(..expect_header + "[expect]\n".len())
+        .expect("the expect table header lies inside the manifest");
+    let empty = format!("{head}kind = \"success\"\nedits = []\ncompiles = []\n");
+    assert!(
+        parse_manifest(path(), &empty).is_err(),
+        "an empty matrix must be refused"
+    );
 }
