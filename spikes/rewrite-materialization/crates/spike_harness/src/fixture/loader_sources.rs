@@ -341,6 +341,9 @@ fn target_entry_error(requested: &str, path: &Utf8Path, refusal: EntryOpenError)
         EntryOpenError::NotDirectory => {
             unauthorized_sources(requested, path, "it is not a directory")
         }
+        EntryOpenError::NotRegularFile => {
+            unauthorized_sources(requested, path, "it is not a regular file")
+        }
         EntryOpenError::Changed => {
             unauthorized_sources(requested, path, "it changed while it was being opened")
         }

@@ -78,17 +78,18 @@ fn an_entry_changed_after_open_is_refused(#[case] change: EntryChange) {
     assert!(expected, "the refusal must report the changed entry");
 }
 
-#[cfg(unix)]
-#[test]
-fn a_symlinked_entry_present_at_open_is_refused() {
-    use std::os::unix::fs::symlink;
+/// Build a temporary workspace root and an open capability for it.
+fn workspace_root() -> (tempfile::TempDir, Utf8PathBuf, Dir) {
     let workspace = tempfile::tempdir().expect("a temporary directory must be creatable");
     let root = utf8(workspace.path());
-    fs::create_dir_all(root.join("target")).expect("the target must be creatable");
-    symlink("target", root.join("link")).expect("the symlink must be creatable");
     let parent = Dir::open_ambient_dir(&root, ambient_authority()).expect("the root must open");
-    let refusal = open_entry_directory(&parent, "link")
-        .expect_err("a symlink present at open must be refused");
+    (workspace, root, parent)
+}
+
+/// Assert that opening `name` beneath `parent` refuses a symbolic link.
+#[cfg(unix)]
+fn assert_open_refuses_symlink(parent: &Dir, name: &str) {
+    let refusal = open_entry_directory(parent, name).expect_err("a symlink must be refused");
     assert!(
         matches!(refusal, EntryOpenError::Symlink),
         "the refusal must report the symbolic link"
@@ -96,16 +97,28 @@ fn a_symlinked_entry_present_at_open_is_refused() {
 }
 
 #[cfg(unix)]
-#[test]
-fn a_self_symlink_present_at_open_is_refused() {
+#[rstest::rstest]
+#[case::sibling("target", "link")]
+#[case::self_loop("loop", "loop")]
+fn a_symlinked_entry_present_at_open_is_refused(#[case] target: &str, #[case] name: &str) {
     use std::os::unix::fs::symlink;
-    let workspace = tempfile::tempdir().expect("a temporary directory must be creatable");
-    let root = utf8(workspace.path());
-    fs::create_dir_all(&root).expect("the root must exist");
-    symlink("loop", root.join("loop")).expect("the self symlink must be creatable");
-    let parent = Dir::open_ambient_dir(&root, ambient_authority()).expect("the root must open");
-    let refusal =
-        open_entry_directory(&parent, "loop").expect_err("a looping symlink must be refused");
+    let (_workspace, root, parent) = workspace_root();
+    if target != name {
+        fs::create_dir_all(root.join(target)).expect("the target must be creatable");
+    }
+    symlink(target, root.join(name)).expect("the symlink must be creatable");
+    assert_open_refuses_symlink(&parent, name);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_regular_file_reader_refuses_a_symlink() {
+    use std::os::unix::fs::symlink;
+    let (_workspace, root, parent) = workspace_root();
+    fs::write(root.join("real.rs"), "fn main() {}\n").expect("the target must be writable");
+    symlink("real.rs", root.join("link.rs")).expect("the symlink must be creatable");
+    let refusal = read_regular_file(&parent, "link.rs")
+        .expect_err("a symlink named like a fixture file must be refused");
     assert!(
         matches!(refusal, EntryOpenError::Symlink),
         "the refusal must report the symbolic link"
@@ -114,13 +127,51 @@ fn a_self_symlink_present_at_open_is_refused() {
 
 #[test]
 fn a_missing_side_entry_is_reported_as_missing() {
-    let workspace = tempfile::tempdir().expect("a temporary directory must be creatable");
-    let root = utf8(workspace.path());
-    let parent = Dir::open_ambient_dir(&root, ambient_authority()).expect("the root must open");
+    let (_workspace, _root, parent) = workspace_root();
     let refusal =
         open_entry_directory(&parent, "absent").expect_err("a missing entry must be missing");
     assert!(
         matches!(refusal, EntryOpenError::Missing(_)),
         "the refusal must report the missing entry"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_open_is_refused_without_following_and_replacing_it_does_not_help() {
+    use std::os::unix::fs::symlink;
+    let (_workspace, root, parent) = workspace_root();
+    let real = root.join("real");
+    let name = root.join("inside");
+    fs::create_dir_all(&real).expect("the target directory must be creatable");
+    symlink("real", &name).expect("the symlink must be creatable");
+    let refusal = open_entry_candidate(&parent, "inside")
+        .expect_err("opening a name that is a symlink must be refused, not followed");
+    assert!(
+        matches!(refusal, EntryOpenError::Symlink),
+        "the refusal must report the symbolic link"
+    );
+    fs::remove_file(&name).expect("the symlink must be removable");
+    fs::rename(&real, &name).expect("the target must be movable into the checked name");
+    let opened = open_entry_candidate(&parent, "inside").expect("the real directory must open");
+    verify_entry_name(&parent, "inside", &opened)
+        .expect("the real directory must verify against its own name");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_regular_file_reader_refuses_a_fifo_without_blocking() {
+    let (_workspace, root, parent) = workspace_root();
+    let fifo = root.join("Cargo.toml");
+    let status = std::process::Command::new("mkfifo")
+        .arg(fifo.as_std_path())
+        .status()
+        .expect("mkfifo must be runnable");
+    assert!(status.success(), "mkfifo must create the FIFO");
+    let refusal = read_regular_file(&parent, "Cargo.toml")
+        .expect_err("a FIFO named like a fixture file must be refused");
+    assert!(
+        matches!(refusal, EntryOpenError::NotRegularFile),
+        "the refusal must report a non-regular file"
     );
 }

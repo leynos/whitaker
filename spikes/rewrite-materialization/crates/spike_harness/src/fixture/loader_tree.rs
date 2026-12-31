@@ -7,8 +7,6 @@
 //! the target is an authorized fixture directory reached without symbolic
 //! links; `loader_checks::authorized_source_target` decides that policy.
 
-use std::io::Read as _;
-
 use camino::Utf8Path;
 use cap_std::{ambient_authority, fs_utf8::Dir};
 use spike_contract::{WorkspaceRelativePath, model::SourceMap};
@@ -77,20 +75,8 @@ pub(super) fn read_manifest_text(
     manifest_path: &Utf8Path,
 ) -> Result<String, HarnessError> {
     let name = manifest_path.file_name().unwrap_or(manifest_path.as_str());
-    let metadata = fixture_dir
-        .symlink_metadata(name)
-        .map_err(|error| HarnessError::read(manifest_path, error))?;
-    if metadata.file_type().is_symlink() {
-        return Err(HarnessError::Inconsistent {
-            fixture: String::from(manifest_path.as_str()),
-            detail: String::from("the manifest is a symbolic link, which fixtures refuse"),
-        });
-    }
-    let mut bytes = Vec::new();
-    fixture_dir
-        .open(name)
-        .and_then(|mut file| file.read_to_end(&mut bytes))
-        .map_err(|error| HarnessError::read(manifest_path, error))?;
+    let bytes = super::loader_entry::read_regular_file(fixture_dir, name)
+        .map_err(|error| fixture_entry_error(manifest_path, error))?;
     String::from_utf8(bytes).map_err(|error| HarnessError::Inconsistent {
         fixture: String::from(manifest_path.as_str()),
         detail: format!("the file is not valid UTF-8: {error}"),
@@ -179,33 +165,34 @@ fn collect_files(
     names.sort();
     for name in names {
         let child = join_relative(relative, &name);
-        let metadata = directory
-            .symlink_metadata(&name)
-            .map_err(|error| HarnessError::read(root.join(&child), error))?;
+        let path = root.join(&child);
+        let metadata = match directory.symlink_metadata(&name) {
+            Ok(metadata) => metadata,
+            Err(error) => return Err(HarnessError::read(&path, error)),
+        };
         if metadata.file_type().is_symlink() {
             return Err(HarnessError::Inconsistent {
                 fixture: String::from(root.as_str()),
-                detail: format!(
-                    "`{}` is a symbolic link, which fixtures refuse",
-                    root.join(&child)
-                ),
+                detail: format!("`{path}` is a symbolic link, which fixtures refuse"),
             });
         }
         if metadata.is_dir() {
-            let handle = directory
-                .open_dir(&name)
-                .map_err(|error| HarnessError::read(root.join(&child), error))?;
+            let handle = open_entry_directory(directory, &name)
+                .map_err(|error| fixture_entry_error(&path, error))?;
             collect_files(root, &handle, &child, sources)?;
         } else if is_fixture_file(&name) {
-            let path =
+            let entry =
                 WorkspaceRelativePath::new(&child).map_err(|fault| HarnessError::Inconsistent {
                     fixture: String::from(root.as_str()),
                     detail: format!("`{child}` is not workspace-relative: {fault}"),
                 })?;
-            let text = directory
-                .read_to_string(&name)
-                .map_err(|error| HarnessError::read(root.join(&child), error))?;
-            sources.insert(path, text);
+            let bytes = super::loader_entry::read_regular_file(directory, &name)
+                .map_err(|error| fixture_entry_error(&path, error))?;
+            let text = String::from_utf8(bytes).map_err(|error| HarnessError::Inconsistent {
+                fixture: String::from(root.as_str()),
+                detail: format!("`{path}` is not valid UTF-8: {error}"),
+            })?;
+            sources.insert(entry, text);
         }
     }
     Ok(())

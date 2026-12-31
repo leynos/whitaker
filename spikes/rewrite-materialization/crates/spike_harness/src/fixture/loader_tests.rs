@@ -381,3 +381,23 @@ fn a_side_root_swapped_to_an_in_directory_symlink_is_refused() {
         "the refusal must report the symbolic link"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_fifo_named_like_a_fixture_file_is_refused_without_blocking() {
+    let directory = corpus();
+    let root = root_of(&directory);
+    let fifo = root.join("own001-clone-only-borrow/before/src/lib.rs");
+    fs::remove_file(&fifo).expect("the fixture source must be removable");
+    let status = std::process::Command::new("mkfifo")
+        .arg(fifo.as_std_path())
+        .status()
+        .expect("mkfifo must be runnable");
+    assert!(status.success(), "mkfifo must create the FIFO");
+    let violation = load_fixture(&root, "own001-clone-only-borrow")
+        .expect_err("a FIFO named like a fixture file must be refused");
+    assert!(
+        violation.to_string().contains("regular file"),
+        "the refusal must report a non-regular file, got {violation}"
+    );
+}

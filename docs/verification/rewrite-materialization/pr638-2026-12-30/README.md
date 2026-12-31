@@ -326,14 +326,14 @@ tolerance definition; `b2001d117` (710 documentation lines) and `b2322714e`
 | Category      | Budget | Measured at `b2001d117` | Measured at `b2322714e` | Measured in this round | Status            |
 | ------------- | ------ | ----------------------: | ----------------------: | ---------------------: | ----------------- |
 | Files         | 120    | 141                     | 143                     | 159                    | **over by 39**    |
-| Code          | 6,000  | 18,229                  | 18,809                  | 22,809                 | **over by ~280%** |
+| Code          | 6,000  | 18,229                  | 18,809                  | 22,983                 | **over by ~283%** |
 | Fixture data  | 1,200  | 1,106                   | 1,106                   | 1,106                  | within budget     |
 | Configuration | 450    | 323                     | 319                     | 323                    | within budget     |
-| Documentation | 600    | 710                     | 836                     | 1,611                  | over by 1,011     |
+| Documentation | 600    | 710                     | 836                     | 1,641                  | over by 1,041     |
 
-The `Measured in this round` column is the twenty-second-round working-tree
-measurement against `bfda74f9f`: 159 files, code 22,809, fixture data 1,106,
-configuration 323 and documentation 1,611 net, the last including this record
+The `Measured in this round` column is the twenty-third-round working-tree
+measurement against `bfda74f9f`: 159 files, code 22,983, fixture data 1,106,
+configuration 323 and documentation 1,641 net, the last including this record
 (`corpus_check_tests.rs`, `loader_checks.rs`, `loader_tree.rs`,
 `loader_checks_tests.rs`, `loader_sources.rs` and `loader_sources_tests.rs` are
 new files, extracted from `loader.rs` and `loader_tests.rs` to keep every file
@@ -343,7 +343,7 @@ head `7ce5fcde9` the figures were 151 files, 20,862 code, 1,106 fixture data,
 `8c03c1eba` they were 151 files, 20,748 code, 1,106 fixture data, 323
 configuration and 1,179 documentation net.
 
-Code by area: `spike_harness/src` 11,373, `spike_contract/src` 3,327,
+Code by area: `spike_harness/src` 11,547, `spike_contract/src` 3,327,
 `spike_cli/tests` 2,429, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
 Verus 964, `spike_cli/src` 939, `spike_contract/tests` 683,
 `spike_test_backends/src` 386, root wiring 136, `spike_harness/tests` 93.
@@ -1091,6 +1091,36 @@ directory, or a recreated directory.
 All fixture files stay under 400 lines and CodeScene health is 10.00 for each
 changed file. Budget figures are recorded in the budget table;
 `loader_entry_tests.rs` is the 159th file.
+
+## Twenty-third repair round: no-follow entry opens and regular-file reads
+
+The ExecPlan assessment of `36db74b40`
+(`14-1-1-execplan-36db74b40-20261231T2315Z`, reply comment `8263900659`) raised
+two findings: `cap-std` 4.0.3's `open_dir` can follow an in-directory relative
+symbolic link, so a transient symlink at the name could be traversed before
+verification; and descendant reads (`collect_files`, `read_manifest_text`)
+inspected then opened separately, and a FIFO named like a fixture file could
+block the loader. The proof assessment
+(`14-1-1-proof-36db74b40-20261231T2315Z`, reply comment `8263959617`) again
+answered "Yes. The proof supports the stated sequence model".
+
+`open_entry_candidate` now opens the entry with `OpenOptionsExt::custom_flags`
+carrying `O_NOFOLLOW | O_NONBLOCK` on Unix, through the capability-relative
+`open_with`; the open itself refuses to follow a symbolic link and does not
+block on a FIFO, and non-directory entries are refused by the opened handle's
+metadata. A name that is a symlink is reported as `EntryOpenError::Symlink`
+(the failed open is classified by inspecting the name only on failure). A new
+`read_regular_file` uses the same non-blocking no-follow open and requires the
+opened handle to be a regular file; `read_manifest_text` and the descendant
+reads in `collect_files` use it, and `collect_files` opens subdirectories
+through `open_entry_directory`. The Unix flags are constants selected by target
+OS/architecture; non-Unix targets pass no raw flags and rely on the post-open
+name check. `loader_entry_tests.rs` adds a symlink-open test that replaces the
+symlink with its target afterwards, a FIFO reader test, and a loader-level FIFO
+test (`a_fifo_named_like_a_fixture_file_is_refused_without_blocking`).
+
+All fixture files stay under 400 lines and CodeScene health is 10.00 for each
+changed file. Budget figures are recorded in the budget table.
 
 ## Quiet-host `make test` overhead
 
