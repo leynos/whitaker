@@ -12,7 +12,7 @@ use super::*;
 use crate::fixture::loader::{
     LoadedFixtureTree,
     load_fixture,
-    tests::{cargo_manifest, corpus, root_of},
+    tests::{cargo_manifest, corpus, root_of, root_of_dir},
 };
 
 /// Replace `side/Cargo.toml` and its declared digest with `cargo`, then load.
@@ -89,6 +89,26 @@ fn a_fixture_manifest_without_edition_2024_is_refused(
     );
 }
 
+/// Copy the standard test fixture into `root`.
+fn copy_corpus_fixture(root: &camino::Utf8Path) {
+    let source = corpus();
+    let source_root = root_of(&source);
+    let fixture = source_root.join("own001-clone-only-borrow");
+    let target = root.join("own001-clone-only-borrow");
+    fs::create_dir_all(target.join("before/src")).expect("the tree must be creatable");
+    fs::create_dir_all(target.join("after/src")).expect("the tree must be creatable");
+    for relative in [
+        "before/Cargo.toml",
+        "after/Cargo.toml",
+        "before/src/lib.rs",
+        "after/src/lib.rs",
+        "manifest.toml",
+    ] {
+        fs::copy(fixture.join(relative), target.join(relative))
+            .expect("the fixture file must be copyable");
+    }
+}
+
 /// Insert a `sources` key into the test fixture's manifest.
 fn set_sources(root: &camino::Utf8Path, sources: &str) {
     let manifest_path = root.join("own001-clone-only-borrow/manifest.toml");
@@ -100,9 +120,10 @@ fn set_sources(root: &camino::Utf8Path, sources: &str) {
 
 #[test]
 fn an_outside_fixture_shaped_sources_target_is_refused() {
-    let directory = corpus();
-    let root = root_of(&directory);
-    let outside = root.join("../outside-fixture");
+    let outer = tempfile::tempdir().expect("an outer temporary directory must be creatable");
+    let root = root_of_dir(&outer.path().join("corpus"));
+    copy_corpus_fixture(&root);
+    let outside = outer.path().join("outside-fixture");
     fs::create_dir_all(outside.join("before/src")).expect("the target tree must be creatable");
     fs::write(outside.join("before/src/lib.rs"), "fn main() {}\n")
         .expect("the target source must be writable");

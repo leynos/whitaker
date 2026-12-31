@@ -9,18 +9,11 @@
 
 use std::io::Read as _;
 
-use camino::{Utf8Path, Utf8PathBuf};
+use camino::Utf8Path;
 use cap_std::{ambient_authority, fs_utf8::Dir};
 use spike_contract::{WorkspaceRelativePath, model::SourceMap};
 
-use crate::{
-    fixture::{
-        loader::Side,
-        loader_checks::{authorized_source_target, is_safe_identifier, unauthorized_sources},
-        manifest::{Manifest, parse_manifest},
-    },
-    spike_error::HarnessError,
-};
+use crate::{fixture::loader::Side, spike_error::HarnessError};
 
 /// Open the fixture directory `fixture` under `corpus_root` as a capability.
 ///
@@ -153,79 +146,6 @@ fn open_side(
         .open_dir(name)
         .map(Some)
         .map_err(|error| HarnessError::read(side_path, error))
-}
-
-/// Open the fixture directory named by a manifest's `sources` key.
-///
-/// The key must name another fixture directory: a relative path whose target
-/// is reached without symbolic links, holds a `manifest.toml` declaring the
-/// target directory's own identifier. The returned tuple carries the target
-/// capability and the target's `before/` path.
-///
-/// # Errors
-///
-/// Returns [`HarnessError::Inconsistent`] when the target is not an
-/// authorized fixture directory, and [`HarnessError::Read`] or
-/// [`HarnessError::Manifest`] when it cannot be read or parsed.
-pub(super) fn open_source_fixture(
-    fixture_root: &Utf8Path,
-    corpus_root: &Utf8Path,
-    sources: &str,
-    requested: &str,
-) -> Result<(Dir, Utf8PathBuf), HarnessError> {
-    let target = authorized_source_target(fixture_root, corpus_root, sources, requested)?;
-    let Some(target_name) = target.file_name() else {
-        return Err(unauthorized_sources(requested, &target, "it has no name"));
-    };
-    if !is_safe_identifier(target_name) {
-        return Err(unauthorized_sources(
-            requested,
-            &target,
-            "its name is not a safe fixture identifier",
-        ));
-    }
-    let target_dir = Dir::open_ambient_dir(&target, ambient_authority())
-        .map_err(|error| HarnessError::read(&target, error))?;
-    let manifest_path = target.join("manifest.toml");
-    ensure_fixture_manifest(&target_dir, &manifest_path, requested, &target)?;
-    let text = read_manifest_text(&target_dir, &manifest_path)?;
-    let manifest: Manifest = parse_manifest(&manifest_path, &text)?;
-    if manifest.fixture != target_name {
-        return Err(unauthorized_sources(
-            requested,
-            &target,
-            "its manifest does not declare that directory's identifier",
-        ));
-    }
-    Ok((target_dir, target.join(Side::Before.directory())))
-}
-
-/// Check that `target` holds a regular `manifest.toml`.
-fn ensure_fixture_manifest(
-    target_dir: &Dir,
-    manifest_path: &Utf8Path,
-    requested: &str,
-    target: &Utf8Path,
-) -> Result<(), HarnessError> {
-    match target_dir.symlink_metadata("manifest.toml") {
-        Ok(metadata) if metadata.file_type().is_symlink() => Err(unauthorized_sources(
-            requested,
-            target,
-            "its `manifest.toml` is a symbolic link",
-        )),
-        Ok(metadata) if metadata.is_file() => Ok(()),
-        Ok(_) => Err(unauthorized_sources(
-            requested,
-            target,
-            "its `manifest.toml` is not a regular file",
-        )),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(unauthorized_sources(
-            requested,
-            target,
-            "it holds no `manifest.toml`",
-        )),
-        Err(error) => Err(HarnessError::read(manifest_path, error)),
-    }
 }
 
 /// Collect the files below an opened side capability into a source map.

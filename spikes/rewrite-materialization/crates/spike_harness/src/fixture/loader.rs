@@ -22,13 +22,8 @@ use spike_contract::{Sha256Digest, WorkspaceRelativePath, model::SourceMap};
 use crate::{
     fixture::{
         loader_checks::{check_dependency_free, check_fixture, ensure_safe_identifier},
-        loader_tree::{
-            open_fixture,
-            open_source_fixture,
-            read_manifest_text,
-            read_optional_side,
-            read_side,
-        },
+        loader_sources::open_source_fixture,
+        loader_tree::{open_fixture, read_manifest_text, read_optional_side, read_side},
         manifest::{LoadedFixture, build_intent, build_metadata, parse_manifest},
     },
     spike_error::HarnessError,

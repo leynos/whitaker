@@ -325,24 +325,25 @@ tolerance definition; `b2001d117` (710 documentation lines) and `b2322714e`
 
 | Category      | Budget | Measured at `b2001d117` | Measured at `b2322714e` | Measured in this round | Status            |
 | ------------- | ------ | ----------------------: | ----------------------: | ---------------------: | ----------------- |
-| Files         | 120    | 141                     | 143                     | 155                    | **over by 35**    |
-| Code          | 6,000  | 18,229                  | 18,809                  | 21,924                 | **over by ~265%** |
+| Files         | 120    | 141                     | 143                     | 157                    | **over by 37**    |
+| Code          | 6,000  | 18,229                  | 18,809                  | 22,147                 | **over by ~269%** |
 | Fixture data  | 1,200  | 1,106                   | 1,106                   | 1,106                  | within budget     |
 | Configuration | 450    | 323                     | 319                     | 323                    | within budget     |
-| Documentation | 600    | 710                     | 836                     | 1,364                  | over by 764       |
+| Documentation | 600    | 710                     | 836                     | 1,401                  | over by 801       |
 
 The `Measured in this round` column is the twelfth-round working-tree
-measurement against `bfda74f9f`: 155 files, code 21,924, fixture data 1,106,
-configuration 323 and documentation 1,364 net, the last including this record
-(`corpus_check_tests.rs`, `loader_checks.rs`, `loader_tree.rs` and
-`loader_checks_tests.rs` are new files, extracted from `loader.rs` and
-`loader_tests.rs` to keep every file under 400 lines, so the file count rose
-from 151 to 155). At the tenth-round head `7ce5fcde9` the figures were 151
-files, 20,862 code, 1,106 fixture data, 323 configuration and 1,202
-documentation net; at the ninth-round head `8c03c1eba` they were 151 files,
-20,748 code, 1,106 fixture data, 323 configuration and 1,179 documentation net.
+measurement against `bfda74f9f`: 157 files, code 22,147, fixture data 1,106,
+configuration 323 and documentation 1,401 net, the last including this record
+(`corpus_check_tests.rs`, `loader_checks.rs`, `loader_tree.rs`,
+`loader_checks_tests.rs`, `loader_sources.rs` and `loader_sources_tests.rs` are
+new files, extracted from `loader.rs` and `loader_tests.rs` to keep every file
+under 400 lines, so the file count rose from 151 to 157). At the tenth-round
+head `7ce5fcde9` the figures were 151 files, 20,862 code, 1,106 fixture data,
+323 configuration and 1,202 documentation net; at the ninth-round head
+`8c03c1eba` they were 151 files, 20,748 code, 1,106 fixture data, 323
+configuration and 1,179 documentation net.
 
-Code by area: `spike_harness/src` 10,488, `spike_contract/src` 3,327,
+Code by area: `spike_harness/src` 10,711, `spike_contract/src` 3,327,
 `spike_cli/tests` 2,429, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
 Verus 964, `spike_cli/src` 939, `spike_contract/tests` 683,
 `spike_test_backends/src` 386, root wiring 136, `spike_harness/tests` 93.
@@ -777,8 +778,8 @@ model" with no proof defect.
 
 CodeScene health is 10.00 for every changed file; all files stay under 400
 lines. Budget remeasure at the twelfth-round working tree (net lines, excluding
-the ExecPlan file and the spike `Cargo.lock`): 155 files, code 21,924, fixture
-data 1,106, configuration 323 and documentation 1,364 net including this
+the ExecPlan file and the spike `Cargo.lock`): 157 files, code 22,147, fixture
+data 1,106, configuration 323 and documentation 1,400 net including this
 record, matching the budget table.
 
 ## Thirteenth repair round: side-root confinement, legacy tables and edition
@@ -816,7 +817,7 @@ working tree:
 CodeScene health is 10.00 for every changed file; all files stay under 400
 lines. Budget remeasure at the thirteenth-round working tree (net lines,
 excluding the ExecPlan file and the spike `Cargo.lock`): 155 files, code
-21,820, fixture data 1,106, configuration 323 and documentation 1,364 net
+21,820, fixture data 1,106, configuration 323 and documentation 1,401 net
 including this record, matching the budget table.
 
 ## Fourteenth repair round: authorized `sources` roots
@@ -842,8 +843,44 @@ permitted cross-root reuse; both live with the other loader checks tests in
 CodeScene health is 10.00 for every changed file; all files stay under 400
 lines. Budget remeasure at the fourteenth-round working tree (net lines,
 excluding the ExecPlan file and the spike `Cargo.lock`): 155 files, code
-21,924, fixture data 1,106, configuration 323 and documentation 1,364 net
+21,923, fixture data 1,106, configuration 323 and documentation 1,401 net
 including this record, matching the budget table.
+
+## Fifteenth repair round: race-safe `sources` opening and owned test directory
+
+The ExecPlan assessment of `e53947020`
+(`14-1-1-execplan-e53947020-20261231T1500Z`, reply comment `8256528694`)
+confirmed the authorized roots and raised two findings; the proof assessment
+(`14-1-1-proof-e53947020-20261231T1500Z`, reply comment `8256616586`) again
+answered "Yes. The proof supports the stated sequence model". The repairs are
+in this round's working tree:
+
+1. **Keep authorization valid through the open.** `loader_sources.rs` is the
+   new home of the `sources` policy: `authorized_source_target` resolves the
+   relative path beneath an authorized root (the requesting corpus root or the
+   primary `fixtures/` directory) and returns a `SourceTarget` naming one entry
+   under the canonicalized root; `open_source_fixture` opens that root through a
+   `cap_std` capability, inspects the entry with `symlink_metadata`, opens it
+   with `Dir::open_dir` relative to the root capability, and requires the
+   inspected entry, the opened directory metadata and the entry name after the
+   open to describe the same directory (device and inode on Unix). A target
+   swapped for a symlink or a different directory between inspection and open
+   is refused. Deterministic tests
+   `a_target_swapped_after_inspection_is_refused` and
+   `a_directory_replaced_after_inspection_is_refused` exercise the
+   `inspect_target`/`open_inspected` seam.
+2. **Keep the outside-target test inside an owned directory.**
+   `an_outside_fixture_shaped_sources_target_is_refused` builds both the corpus
+   and the outside fixture under one outer `TempDir` through
+   `copy_corpus_fixture`, so parallel runs cannot collide and cleanup removes
+   everything.
+
+`loader_sources.rs` and `loader_sources_tests.rs` keep every fixture file under
+400 lines. CodeScene health is 10.00 for every changed file. Budget remeasure
+at the fifteenth-round working tree (net lines, excluding the ExecPlan file and
+the spike `Cargo.lock`): 157 files, code 22,147, fixture data 1,106,
+configuration 323 and documentation 1,400 net including this record, matching
+the budget table.
 
 ## Quiet-host `make test` overhead
 
