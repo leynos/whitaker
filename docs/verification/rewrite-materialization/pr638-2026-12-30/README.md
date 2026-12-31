@@ -325,26 +325,26 @@ tolerance definition; `b2001d117` (710 documentation lines) and `b2322714e`
 
 | Category      | Budget | Measured at `b2001d117` | Measured at `b2322714e` | Measured in this round | Status            |
 | ------------- | ------ | ----------------------: | ----------------------: | ---------------------: | ----------------- |
-| Files         | 120    | 141                     | 143                     | 150                    | **over by 30**    |
-| Code          | 6,000  | 18,229                  | 18,809                  | 20,393                 | **over by ~240%** |
+| Files         | 120    | 141                     | 143                     | 151                    | **over by 31**    |
+| Code          | 6,000  | 18,229                  | 18,809                  | 20,748                 | **over by ~246%** |
 | Fixture data  | 1,200  | 1,106                   | 1,106                   | 1,106                  | within budget     |
 | Configuration | 450    | 323                     | 319                     | 323                    | within budget     |
-| Documentation | 600    | 710                     | 836                     | 1,107                  | over by 507       |
+| Documentation | 600    | 710                     | 836                     | 1,179                  | over by 579       |
 
-Code by area: `spike_harness/src` 8,673, `spike_contract/src` 3,327,
-`spike_cli/tests` 2,289, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
+The `Measured in this round` column is the ninth-round working-tree measurement
+against `bfda74f9f`: 151 files, code 20,748, fixture data 1,106, configuration
+323 and documentation 1,179 net, the last including this record.
+
+Code by area: `spike_harness/src` 9,312, `spike_contract/src` 3,327,
+`spike_cli/tests` 2,429, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
 Verus 964, `spike_cli/src` 939, `spike_contract/tests` 683,
-`spike_test_backends/src` 386, root wiring 148, `spike_harness/tests` 93.
-Fixture data: four fixtures 682, test data 74, insta snapshots 350. The
-tolerance overruns are reported, not absorbed; as the plan requires, they
-remain an **owner decision** and are not self-approved by the implementation
-agent. Documentation grew by 126 lines between `b2001d117` and `b2322714e` from
-the notes added here and the spike README updates, and was already over budget
-at the previous head. The third assessment
-(`14-1-1-execplan-b2322714e-20261230T2015Z`) confirmed the 836-line
-documentation figure and flagged the earlier 716-line entry as stale; the table
-above records the measured `b2322714e` value and the final working-tree value
-including the third- through seventh-round records.
+`spike_test_backends/src` 386, root wiring 136, `spike_harness/tests` 93.
+Fixture data: four fixtures 682, insta snapshots 350, test data 58, proptest
+regressions 16 (1,106 total). The tolerance overruns are reported, not
+absorbed; as the plan requires, they remain an **owner decision** and are not
+self-approved by the implementation agent. Documentation grew from 1,107 net at
+`f872c623e` and 1,158 net at `d23c4a67f` through the round records added here
+and in the spike README, and was already over budget at the previous head.
 
 ### Third assessment repair round
 
@@ -638,6 +638,27 @@ defect.
    fixture data 1,106, configuration 323 and documentation 1,156 net before
    this record's final edit; the count is remeasured when the round is
    committed.
+
+## Ninth repair round: preserving helper cleanup failures across a fallback
+
+The assessment of `d23c4a67f` (`14-1-1-execplan-d23c4a67f-20261231T0350Z`,
+reply comment `8243526532`) found one remaining defect:
+`terminate/mod.rs::signal_group_with_timeout` returned `None` as soon as a
+later signal program succeeded, discarding an earlier stalled helper's
+`cleanup failed` diagnostic. It also reconciled the budget figures for
+`d23c4a67f` at 151 files, 20,670 net code lines and 1,158 net documentation
+lines. The proof assessment (`14-1-1-proof-d23c4a67f-20261231T0350Z`, reply
+comment `8243574571`) again answered "Yes. The proof supports the stated
+sequence model" with no proof defect.
+
+`signal_group_with_timeout` now collects helper-group cleanup failures across
+all signal programs and reports them independently of whether the original
+group was eventually signalled, via `signal_group_with` and
+`cleanup_failure_of`.
+`a_helper_cleanup_failure_is_kept_when_the_fallback_succeeds` injects a stalled
+helper whose cleanup fails and a real successful fallback and asserts the
+helper cleanup failure is still reported. The compile-matrix repair was
+confirmed as addressing the previous false-pass case.
 
 ## Quiet-host `make test` overhead
 

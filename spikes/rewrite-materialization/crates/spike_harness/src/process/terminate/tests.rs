@@ -132,6 +132,36 @@ fn a_stalled_fallback_signal_program_is_bounded_without_recursion() {
 }
 
 #[test]
+fn a_helper_cleanup_failure_is_kept_when_the_fallback_succeeds() {
+    let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
+    let stalled_path = directory.path().join("stalled-kill");
+    let fallback = script(directory.path(), "kill-succeeds", "#!/bin/sh\nexit 0\n")
+        .expect("the succeeding script must be written");
+    let stalled_message = format!(
+        "`{}` did not exit within 100ms; cleanup failed: synthetic helper descendant survived",
+        stalled_path.display()
+    );
+    let outcome = signal_group_with(
+        4244,
+        &[stalled_path.as_path(), fallback.as_path()],
+        Duration::from_millis(100),
+        |program, _, _| {
+            if program == stalled_path.as_path() {
+                Err(stalled_message.clone())
+            } else {
+                run_kill(program, "-4244", Duration::from_millis(100))
+            }
+        },
+    );
+    let warning = outcome.expect("the helper cleanup failure must be reported");
+    assert!(
+        warning.contains("could not clean up a stalled signal helper")
+            && warning.contains("synthetic helper descendant survived"),
+        "a successful fallback must not hide the helper cleanup failure, got `{warning}`"
+    );
+}
+
+#[test]
 fn an_unsuccessful_signal_is_reported() {
     let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
     let failing = script(directory.path(), "kill-fails", "#!/bin/sh\nexit 1\n")

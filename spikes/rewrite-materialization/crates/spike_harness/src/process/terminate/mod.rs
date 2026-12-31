@@ -89,18 +89,66 @@ fn signal_group(pid: u32, programs: &[&Path]) -> Option<String> {
 /// bounded without waiting for the production budget.
 #[cfg(unix)]
 fn signal_group_with_timeout(pid: u32, programs: &[&Path], timeout: Duration) -> Option<String> {
+    signal_group_with(pid, programs, timeout, run_kill)
+}
+
+/// Signal `pid`'s group with an injectable signal-program runner.
+///
+/// `run_kill` takes the program, the negative group id, and the per-program
+/// timeout. Tests inject a stalled program whose helper-group cleanup fails
+/// followed by a real successful fallback, proving the cleanup failure is
+/// reported even when the original group is signalled.
+#[cfg(unix)]
+fn signal_group_with<F>(
+    pid: u32,
+    programs: &[&Path],
+    timeout: Duration,
+    run_kill: F,
+) -> Option<String>
+where
+    F: Fn(&Path, &str, Duration) -> Result<(), String>,
+{
     let group = format!("-{pid}");
     let mut failures = Vec::new();
+    let mut helper_cleanup_failures = Vec::new();
     for program in programs {
         match run_kill(program, &group, timeout) {
-            Ok(()) => return None,
-            Err(failure) => failures.push(failure),
+            Ok(()) if helper_cleanup_failures.is_empty() => return None,
+            Ok(()) => {
+                return Some(format!(
+                    "could not clean up a stalled signal helper: {}",
+                    helper_cleanup_failures.join("; ")
+                ));
+            }
+            Err(failure) => {
+                helper_cleanup_failures.extend(cleanup_failure_of(&failure));
+                failures.push(failure);
+            }
         }
     }
-    Some(format!(
+    let group_failure = format!(
         "could not signal process group {group}: {}",
         failures.join("; ")
-    ))
+    );
+    if helper_cleanup_failures.is_empty() {
+        Some(group_failure)
+    } else {
+        Some(format!(
+            "{group_failure}; could not clean up a stalled signal helper: {}",
+            helper_cleanup_failures.join("; ")
+        ))
+    }
+}
+
+/// Return the helper-group cleanup detail when `failure` carries one.
+///
+/// The detail is recorded independently of whether the original group is
+/// later signalled by a fallback program, so a surviving helper descendant is
+/// never hidden by a successful fallback.
+#[cfg(unix)]
+fn cleanup_failure_of(failure: &str) -> Option<String> {
+    let (_, detail) = failure.split_once("cleanup failed: ")?;
+    Some(String::from(detail))
 }
 
 /// Run one signal program against a negative process-group id, bounded by
