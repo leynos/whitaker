@@ -5,7 +5,6 @@
 //! that also bounds draining an inherited pipe.
 
 use std::{
-    path::Path,
     process::Command,
     time::{Duration, Instant},
 };
@@ -22,7 +21,17 @@ use super::{
     run_backend,
     run_backend_call,
     run_command,
+    terminate_with_timeout,
 };
+
+#[cfg(unix)]
+fn make_executable(path: &std::path::Path) {
+    let mut permissions = std::fs::metadata(path)
+        .expect("the test script metadata must be readable")
+        .permissions();
+    std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
+    std::fs::set_permissions(path, permissions).expect("the test script must be executable");
+}
 
 /// Return a slice of `'x'` bytes.
 fn bytes_of(length: usize) -> Vec<u8> { vec![b'x'; length] }
@@ -195,10 +204,10 @@ fn a_timed_out_command_terminates_its_descendants() {
 #[cfg(unix)]
 #[test]
 fn a_stalled_signal_program_cannot_hold_up_cleanup() {
-    // `/bin/kill` fails, so the fallback `kill` from `PATH` runs. If that
-    // fallback stalls, the runner must still kill and reap its direct child
-    // at the deadline and return within the production signal budget instead
-    // of waiting for the stalled program.
+    // Control both signal attempts directly: `/bin/kill` fails and the
+    // fallback stalls. The terminate path must return within the bound and
+    // still kill and reap its direct child, without recursing into another
+    // signal program.
     let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
     let pid_file = directory.path().join("stalled-kill.pid");
     let child_pid_file = directory.path().join("child.pid");
@@ -211,55 +220,52 @@ fn a_stalled_signal_program_cannot_hold_up_cleanup() {
         ),
     )
     .expect("the stalled fake kill must be written");
-    let mut permissions = std::fs::metadata(&fake_kill)
-        .expect("the fake kill metadata must be readable")
-        .permissions();
-    std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
-    std::fs::set_permissions(&fake_kill, permissions).expect("the fake kill must be executable");
-    let inherited = std::env::var_os("PATH").expect("the test process must have a PATH");
-    let path = format!(
-        "{}:{}",
-        directory.path().display(),
-        Path::new(&inherited).display()
-    );
+    make_executable(&fake_kill);
+    let failing_kill = directory.path().join("kill-fails");
+    std::fs::write(&failing_kill, "#!/bin/sh\nexit 1\n")
+        .expect("the failing fake kill must be written");
+    make_executable(&failing_kill);
     let mut command = Command::new("/bin/sh");
     command
         .args([
             "-c",
             &format!("echo $$ > '{}'; exec sleep 30", child_pid_file.display()),
         ])
-        .env("PATH", path);
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    let mut child = command.spawn().expect("the sleeping child must spawn");
     let started = Instant::now();
-    let violation = run_command(command, Duration::from_millis(100), STREAM_CAP)
-        .expect_err("a sleeping child must trip the deadline");
+    let warning = terminate_with_timeout(
+        &mut child,
+        &[failing_kill.as_path(), fake_kill.as_path()],
+        Duration::from_millis(100),
+    )
+    .expect("both failed signal attempts must produce a diagnostic");
     let elapsed = started.elapsed();
     assert!(
-        elapsed < Duration::from_secs(8),
+        elapsed < Duration::from_secs(2),
         "a stalled signal program must not hold up cleanup, took {elapsed:?}"
     );
     assert!(
-        matches!(
-            violation,
-            CommandFailure::Deadline { seconds: 1 } | CommandFailure::Cleanup { .. }
-        ),
-        "the runner must report the deadline, with or without the bounded cleanup diagnostic,          got {violation:?}"
+        warning.contains("exited with") && warning.contains("did not exit within"),
+        "the cleanup diagnostic must report both attempts, got `{warning}`"
     );
     let child_pid = std::fs::read_to_string(&child_pid_file)
         .expect("the child must have recorded its pid")
         .trim()
         .to_owned();
-    let proc_path = format!("/proc/{child_pid}");
-    let mut gone = false;
-    for _ in 0..200 {
-        if !std::path::Path::new(&proc_path).exists() {
-            gone = true;
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
     assert!(
-        gone,
-        "the direct child {child_pid} must be killed and reaped despite the stalled signal program"
+        !std::path::Path::new(&format!("/proc/{child_pid}")).exists(),
+        "the direct child {child_pid} must be killed and reaped despite stalled signalling"
+    );
+    let stalled_pid = std::fs::read_to_string(&pid_file)
+        .expect("the stalled kill must have recorded its pid")
+        .trim()
+        .to_owned();
+    assert!(
+        !std::path::Path::new(&format!("/proc/{stalled_pid}")).exists(),
+        "the stalled kill program {stalled_pid} must be killed and reaped"
     );
 }
 

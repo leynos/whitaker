@@ -321,11 +321,11 @@ the category its `Tolerances` definition names (the two new files
 
 | Category      | Budget | Measured at `b2001d117` | Measured at `b2322714e` | Measured in this round | Status            |
 | ------------- | ------ | ----------------------: | ----------------------: | ---------------------: | ----------------- |
-| Files         | 120    | 141                     | 143                     | 148                    | **over by 28**    |
-| Code          | 6,000  | 18,229                  | 18,809                  | 19,900                 | **over by ~232%** |
+| Files         | 120    | 141                     | 143                     | 150                    | **over by 30**    |
+| Code          | 6,000  | 18,229                  | 18,809                  | 20,405                 | **over by ~240%** |
 | Fixture data  | 1,200  | 1,106                   | 1,106                   | 1,106                  | within budget     |
 | Configuration | 450    | 323                     | 319                     | 323                    | within budget     |
-| Documentation | 600    | 710                     | 836                     | 1,051                  | over by 451       |
+| Documentation | 600    | 710                     | 836                     | 1,152                  | over by 552       |
 
 Code by area: `spike_harness/src` 8,673, `spike_contract/src` 3,327,
 `spike_cli/tests` 2,289, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
@@ -340,7 +340,7 @@ at the previous head. The third assessment
 (`14-1-1-execplan-b2322714e-20261230T2015Z`) confirmed the 836-line
 documentation figure and flagged the earlier 716-line entry as stale; the table
 above records the measured `b2322714e` value and the final working-tree value
-including the third- through sixth-round records.
+including the third- through seventh-round records.
 
 ### Third assessment repair round
 
@@ -491,10 +491,12 @@ the already-authorized `cap-std` crate:
   deterministic by swapping the path between `symlink_metadata` and
   `open_inspected`; the earlier symlink, FIFO, and path-swap tests remain.
 
-The spike manifests and `Cargo.lock` are back to the authorized dependency set
-(only the `spike_harness` lock entry changes, dropping `libc`). No dependency
-escalation is needed because the final tree uses only authorized dependencies.
-The spike README's process-protocol paragraph now describes the `cap-std` open.
+The spike manifests are back to the authorized dependency set, and the
+`Cargo.lock` entry for `spike_harness` no longer lists `libc` as a direct
+dependency; `libc` and `rustix` remain present as transitive packages of the
+authorized `cap-std` graph. No dependency escalation is needed because the
+final tree uses only authorized dependencies. The spike README's
+process-protocol paragraph now describes the `cap-std` open.
 
 ## Sixth repair round: bounded signalling and target-specific dependency guard
 
@@ -542,6 +544,53 @@ The long durations reflect compile-admission queueing
 `cs check` reports 10.00 for each changed file and
 `cs delta bfda74f9f --output-format json` reports no findings; `make check-fmt`,
 `make markdownlint`, `make spelling`, and `make nixie` pass.
+
+## Seventh repair round: non-recursive signalling, no-follow re-inspection and dependency aliases
+
+The assessment of `087760a72` (`14-1-1-execplan-087760a72-20261231T0040Z`,
+reply comment `8239648218`) raised three further findings; the proof assessment
+(`14-1-1-proof-087760a72-20261231T0040Z`, reply comment `8239670231`) again
+answered "Yes. The proof supports the stated sequence model" with no proof
+defect.
+
+1. **Non-recursive cleanup of a stalled signal program.**
+   `process/terminate.rs` no longer calls `terminate` when a signal program
+   times out; `kill_signal_program` sends one raw `/bin/kill -s KILL -- -<pid>`
+   to the stalled program's own process group and then calls `child.kill()` and
+   `child.wait()`, so the fallback program can never recurse into another
+   signalling sequence. `raw_kill_group` bounds its own `/bin/kill` wait too.
+   The runner test was replaced by `terminate_with_timeout`, a test seam that
+   injects both signal programs directly (a failing program and a stalling
+   program) so the host's `/bin/kill` and `PATH` do not decide the case;
+   `a_stalled_fallback_signal_program_is_bounded_without_recursion` proves the
+   two-attempt sequence returns within the bound and reaps the stalled program,
+   and `a_stalled_signal_program_cannot_hold_up_cleanup` proves the direct
+   child is still killed and reaped.
+2. **Same-inode symlink swap after inspection.** `cap-std` resolves an
+   in-directory relative symlink during `open_with`, so comparing only the
+   opened descriptor's device and inode cannot by itself prove the final path
+   was not a symlink. `open_inspected` now re-inspects the name after the open
+   through `still_same_file`, requiring the name to still be a regular file
+   with the inspected device and inode; a swap that renames the inspected file
+   and links the old name to it is therefore refused. The deterministic test
+   `a_symlink_to_the_renamed_inspected_file_is_refused` covers exactly that
+   case, and the reader's documentation states the remaining bound: a swap
+   after the re-inspection cannot redirect the already-open descriptor.
+3. **Dependency aliases and workspace inheritance.**
+   `dependency_rule.rs::dependencies` now resolves each dependency entry to its
+   real package name: `package = "..."` renames it, and `workspace = true`
+   inherits from `[workspace.dependencies]` (including that entry's own
+   `package` rename). `a_dependency_alias_is_resolved_to_its_package` checks
+   top-level and target-specific aliases, including an inherited alias, against
+   both the backend-reach rule and the candidate-library check. To keep every
+   source file under 400 lines, the workspace-isolation tests moved to
+   `spike_cli/tests/workspace_isolation.rs` and the dependency graph helpers
+   were factored out.
+
+The `outcome` module was split into `process/outcome/mod.rs` and
+`process/outcome/tests.rs` for the same 400-line limit, with no behaviour
+change. Local `cs check` reports 10.00 for each changed file and
+`cs delta bfda74f9f --output-format json` reports no findings.
 
 ## Quiet-host `make test` overhead
 

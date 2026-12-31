@@ -37,6 +37,8 @@ mod terminate;
 
 pub(crate) use bounded::run_command;
 use outcome::read_outcome;
+#[cfg(all(test, unix))]
+use terminate::terminate_with_timeout;
 
 /// The largest outcome file the harness will read.
 pub const OUTCOME_CAP: usize = 1024 * 1024;

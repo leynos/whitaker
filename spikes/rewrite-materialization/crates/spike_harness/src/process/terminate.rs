@@ -42,9 +42,29 @@ pub(super) fn configure_process_group(_command: &mut Command) {}
 /// the direct child is still killed and reaped.
 pub(super) fn terminate(child: &mut Child) -> Option<String> {
     let failure = kill_group(child.id());
+    finish_terminate(child, failure)
+}
+
+/// Kill and reap the direct child after a signalling attempt.
+fn finish_terminate(child: &mut Child, failure: Option<String>) -> Option<String> {
     drop(child.kill());
     drop(child.wait());
     failure
+}
+
+/// Terminate `child` with explicit signal programs and timeout.
+///
+/// Tests use this seam to control both signal attempts without depending on
+/// the host's `/bin/kill` or `PATH`, proving the direct child is still killed
+/// and reaped when signalling fails or stalls.
+#[cfg(all(test, unix))]
+pub(super) fn terminate_with_timeout(
+    child: &mut Child,
+    programs: &[&Path],
+    timeout: Duration,
+) -> Option<String> {
+    let failure = signal_group_with_timeout(child.id(), programs, timeout);
+    finish_terminate(child, failure)
 }
 
 /// Signal the process group led by `pid`, when Unix process groups exist.
@@ -101,7 +121,7 @@ fn run_kill(program: &Path, group: &str, timeout: Duration) -> Result<(), String
         Ok(exit_status) if exit_status.success() => Ok(()),
         Ok(exit_status) => Err(format!("`{}` exited with {exit_status}", program.display())),
         Err(wait_failure) => {
-            terminate(&mut child);
+            kill_signal_program(&mut child);
             Err(format!("`{}` {wait_failure}", program.display()))
         }
     }
@@ -124,6 +144,49 @@ fn wait_bounded(
             Err(error) => return Err(format!("could not be waited on: {error}")),
         }
         std::thread::sleep(SIGNAL_POLL_INTERVAL);
+    }
+}
+
+/// Kill a stalled signal program without starting another signal program.
+///
+/// Calling `terminate` here would run `kill_group` again; if the fallback
+/// `kill` is the program that stalled, that cleanup would recurse. The
+/// signal program was placed at the head of its own process group, so one
+/// raw `/bin/kill -s KILL -- -<pid>` is enough; `child.kill()` and
+/// `child.wait()` then reap it.
+#[cfg(unix)]
+fn kill_signal_program(child: &mut Child) {
+    drop(raw_kill_group(child.id()));
+    drop(child.kill());
+    drop(child.wait());
+}
+
+/// Send `SIGKILL` to the process group led by `pid` with `/bin/kill` only.
+///
+/// `run_kill` bounds the wait for that program, but the program itself is
+/// not waited on without a bound, so a malicious `/bin/kill` cannot stall
+/// this path either.
+#[cfg(unix)]
+fn raw_kill_group(pid: u32) -> Result<(), String> {
+    let group = format!("-{pid}");
+    let mut command = Command::new("/bin/kill");
+    command
+        .args(["-s", "KILL", "--", &group])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    configure_process_group(&mut command);
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("`/bin/kill` could not be started: {error}"))?;
+    match wait_bounded(&mut child, Instant::now(), SIGNAL_TIMEOUT) {
+        Ok(exit_status) if exit_status.success() => Ok(()),
+        Ok(exit_status) => Err(format!("`/bin/kill` exited with {exit_status}")),
+        Err(wait_failure) => {
+            drop(child.kill());
+            drop(child.wait());
+            Err(format!("`/bin/kill` {wait_failure}"))
+        }
     }
 }
 
@@ -213,6 +276,47 @@ mod tests {
         assert!(
             gone,
             "the stalled signal program {pid} must be killed and reaped"
+        );
+    }
+
+    #[test]
+    fn a_stalled_fallback_signal_program_is_bounded_without_recursion() {
+        let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
+        let pid_file = directory.path().join("stalled-fallback.pid");
+        let failing = script(directory.path(), "kill-fails", "#!/bin/sh\nexit 1\n")
+            .expect("the failing script must be written");
+        let stalled = script(
+            directory.path(),
+            "kill-stalls",
+            &format!(
+                "#!/bin/sh\necho $$ > '{}'\nexec sleep 30\n",
+                pid_file.display()
+            ),
+        )
+        .expect("the stalled script must be written");
+        let started = Instant::now();
+        let warning = signal_group_with_timeout(
+            4243,
+            &[failing.as_path(), stalled.as_path()],
+            Duration::from_millis(100),
+        )
+        .expect("both failed signal attempts must produce a diagnostic");
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "a stalled fallback must be bounded without recursion, took {elapsed:?}"
+        );
+        assert!(
+            warning.contains("exited with") && warning.contains("did not exit within"),
+            "the diagnostic must report both attempts, got `{warning}`"
+        );
+        let pid = std::fs::read_to_string(&pid_file)
+            .expect("the stalled script must have recorded its pid")
+            .trim()
+            .to_owned();
+        assert!(
+            !std::path::Path::new(&format!("/proc/{pid}")).exists(),
+            "the stalled fallback {pid} must be killed and reaped"
         );
     }
 
