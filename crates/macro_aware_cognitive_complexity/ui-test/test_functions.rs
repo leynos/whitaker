@@ -1,9 +1,8 @@
-//! UI fixture for a `--test` build, where the harness consumes `#[test]`.
+//! UI fixture for a `--test` build: tests meet the same limit as other code.
 //!
-//! In a `--test` build rustc removes the authored `#[test]` attribute during
-//! expansion and leaves a generated descriptor beside the function, so an
-//! attribute scan alone cannot identify a test. The configured limit is one:
-//! both functions below score above it, and only the test must stay silent.
+//! In a `--test` build rustc removes the authored `#[test]` attribute and
+//! leaves a generated descriptor beside the function. The configured limit is
+//! one: the descriptor stays silent, and both branching functions report.
 
 /// Branch above the configured limit without being a test.
 fn ordinary_above_limit(value: Option<u8>) -> u8 {
@@ -23,4 +22,10 @@ fn harness_test_above_limit() {
     if ordinary_above_limit(Some(0)) == 0 {
         assert_eq!(ordinary_above_limit(None), 1);
     }
+}
+
+/// A test that does not branch stays within the limit.
+#[test]
+fn harness_test_at_limit() {
+    assert_eq!(ordinary_above_limit(None), 1);
 }

@@ -3362,6 +3362,13 @@ without a design decision:
 - The shared policy has three mark kinds, `Desugaring`, `Macro` and `AstPass`.
   There is no separate generating-desugaring kind, so every desugaring is
   transparent.
+- A function is skipped as a scoring unit when its anchor is generated, not
+  when its item span is: a re-emitting attribute macro generates the span of a
+  function a person wrote. Where the body block is generated too, the function
+  reports only if `policy::has_authored_charge` holds. The
+  `attributed_functions` and `rewritten_tests` fixtures pin this with the
+  macros in the crate's `auxiliary/` directory, which every UI lane copies
+  beside its fixtures.
 - A generated function or closure is skipped as a scoring unit, but the
   enclosing body's walker enters a macro-generated closure and every `async`
   block, so their authored contents are charged to the enclosing function (RFC

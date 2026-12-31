@@ -6,8 +6,8 @@
 //! fallback run without disturbing the default-locale expectations.
 //!
 //! `ui-test/` needs a separate lane because its fixtures compile as `--test`
-//! crates. That build consumes `#[test]` during expansion, which is the only
-//! way to exercise the harness-test exemption.
+//! crates. That build consumes `#[test]` during expansion and adds the harness
+//! descriptors, and it is the only one in which a test function exists to score.
 #![cfg_attr(feature = "dylint-driver", feature(rustc_private))]
 
 #[cfg(feature = "dylint-driver")]
@@ -18,7 +18,12 @@ use std::path::Path;
 use camino::Utf8Path;
 use dylint_testing::ui::Test;
 use serial_test::serial;
-use whitaker_common::test_support::{prepare_fixture, run_fixtures_with, run_test_runner};
+use whitaker_common::test_support::{
+    copy_directory,
+    prepare_fixture,
+    run_fixtures_with,
+    run_test_runner,
+};
 use whitaker_lint_core::testing::ui::{HarnessError, child_test_path, run_in_locale_child};
 
 /// Run the curated fixtures under the default locale.
@@ -128,6 +133,9 @@ fn run_fixture_in(spec: FixtureSpec<'_>, source: &Path) -> Result<(), String> {
     let mut environment = prepare_fixture(spec.directory, source)
         .map_err(|error| format!("failed to prepare {fixture_name}: {error}"))?;
 
+    copy_auxiliary_crates(environment.workdir())
+        .map_err(|error| format!("failed to copy helpers for {fixture_name}: {error}"))?;
+
     let mut test = Test::src_base(spec.crate_name, environment.workdir());
     if let Some(config) = environment.take_config() {
         test.dylint_toml(config);
@@ -137,4 +145,11 @@ fn run_fixture_in(spec: FixtureSpec<'_>, source: &Path) -> Result<(), String> {
     }
 
     run_test_runner(fixture_name, || test.run())
+}
+
+/// Copy the helper crates that `// aux-build:` names next to the prepared
+/// fixture. Every lane shares them, so they live beside the fixture
+/// directories rather than inside one.
+fn copy_auxiliary_crates(workdir: &Path) -> std::io::Result<()> {
+    copy_directory(Path::new("auxiliary"), &workdir.join("auxiliary"))
 }
