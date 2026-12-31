@@ -326,14 +326,14 @@ tolerance definition; `b2001d117` (710 documentation lines) and `b2322714e`
 | Category      | Budget | Measured at `b2001d117` | Measured at `b2322714e` | Measured in this round | Status            |
 | ------------- | ------ | ----------------------: | ----------------------: | ---------------------: | ----------------- |
 | Files         | 120    | 141                     | 143                     | 157                    | **over by 37**    |
-| Code          | 6,000  | 18,229                  | 18,809                  | 22,309                 | **over by ~272%** |
+| Code          | 6,000  | 18,229                  | 18,809                  | 22,391                 | **over by ~273%** |
 | Fixture data  | 1,200  | 1,106                   | 1,106                   | 1,106                  | within budget     |
 | Configuration | 450    | 323                     | 319                     | 323                    | within budget     |
-| Documentation | 600    | 710                     | 836                     | 1,469                  | over by 869       |
+| Documentation | 600    | 710                     | 836                     | 1,487                  | over by 887       |
 
-The `Measured in this round` column is the seventeenth-round working-tree
-measurement against `bfda74f9f`: 157 files, code 22,309, fixture data 1,106,
-configuration 323 and documentation 1,469 net, the last including this record
+The `Measured in this round` column is the eighteenth-round working-tree
+measurement against `bfda74f9f`: 157 files, code 22,391, fixture data 1,106,
+configuration 323 and documentation 1,487 net, the last including this record
 (`corpus_check_tests.rs`, `loader_checks.rs`, `loader_tree.rs`,
 `loader_checks_tests.rs`, `loader_sources.rs` and `loader_sources_tests.rs` are
 new files, extracted from `loader.rs` and `loader_tests.rs` to keep every file
@@ -343,7 +343,7 @@ head `7ce5fcde9` the figures were 151 files, 20,862 code, 1,106 fixture data,
 `8c03c1eba` they were 151 files, 20,748 code, 1,106 fixture data, 323
 configuration and 1,179 documentation net.
 
-Code by area: `spike_harness/src` 10,873, `spike_contract/src` 3,327,
+Code by area: `spike_harness/src` 10,955, `spike_contract/src` 3,327,
 `spike_cli/tests` 2,429, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
 Verus 964, `spike_cli/src` 939, `spike_contract/tests` 683,
 `spike_test_backends/src` 386, root wiring 136, `spike_harness/tests` 93.
@@ -949,6 +949,24 @@ The target change tests are parameterized as
 `a_target_changed_after_inspection_is_refused` (symlink swap and directory
 replacement). CodeScene health is 10.00 for every changed file; all files stay
 under 400 lines. Budget figures are recorded in the budget table.
+
+## Eighteenth repair round: retained authorized roots before target selection
+
+The ExecPlan assessment of `70fc254f1`
+(`14-1-1-execplan-70fc254f1-20261231T1800Z`, reply comment `8259751623`)
+confirmed the post-capture identity checks and raised one finding; the proof
+assessment (`14-1-1-proof-70fc254f1-20261231T1800Z`, reply comment
+`8259797765`) again answered "Yes. The proof supports the stated sequence
+model". `loader_sources.rs` now captures each candidate root's identity and
+opens its capability (`open_authorized_roots`, `finish_authorized_root`) before
+target selection; `verify_root_identity_at` requires the canonical path to keep
+the captured identity, and `select_authorized_root` chooses among the retained
+`AuthorizedRoot` capabilities, so a root replaced between selection and
+identity capture is refused. `a_root_replaced_after_capture_is_refused`
+parameterizes the before-initial-open and before-canonical-selection windows.
+
+All fixture files stay under 400 lines and CodeScene health is 10.00 for each
+changed file. Budget figures are recorded in the budget table.
 
 ## Quiet-host `make test` overhead
 

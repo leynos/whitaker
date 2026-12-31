@@ -46,6 +46,8 @@ pub(super) fn authorized_source_target(
     sources: &str,
     requested: &str,
 ) -> Result<SourceTarget, HarnessError> {
+    let primary = primary_fixture_root();
+    let roots = open_authorized_roots(corpus_root, primary.as_deref())?;
     let relative = Utf8Path::new(sources);
     if relative.is_absolute() {
         return Err(unauthorized_sources(
@@ -80,39 +82,97 @@ pub(super) fn authorized_source_target(
     let Some(name) = target.file_name() else {
         return Err(unauthorized_sources(requested, &target, "it has no name"));
     };
-    let roots = authorized_roots(corpus_root)?;
-    let Some(root) = roots
-        .iter()
-        .find(|root| target.parent() == Some(root.as_path()))
-        .cloned()
-    else {
+    let Some(root) = select_authorized_root(roots, &target) else {
         return Err(unauthorized_sources(
             requested,
             &target,
             "it is not directly inside an authorized fixture root",
         ));
     };
-    let identity = capture_root_identity(&root)?;
-    let root_dir = open_authorized_root(&root, &identity)?;
     Ok(SourceTarget {
-        root_dir,
+        root_dir: root.dir,
         name: String::from(name),
         path: target,
     })
 }
 
-/// Return the fixture roots a `sources` target may lie directly inside.
-fn authorized_roots(corpus_root: &Utf8Path) -> Result<Vec<Utf8PathBuf>, HarnessError> {
-    let mut roots = vec![canonical_path(corpus_root)?];
-    if let Some(primary) = primary_fixture_root()
-        && primary.exists()
-    {
-        let canonical = canonical_path(&primary)?;
-        if !roots.contains(&canonical) {
-            roots.push(canonical);
+/// An authorized fixture root whose capability and identity are retained.
+///
+/// The root is captured and opened before target selection, so selection uses
+/// the retained directory capability rather than a path that can be
+/// redirected afterwards.
+#[derive(Debug)]
+pub(super) struct AuthorizedRoot {
+    /// The canonicalized root path used to match `sources` targets.
+    path: Utf8PathBuf,
+    /// The verified capability of the root as selected.
+    dir: Dir,
+}
+
+/// Open and verify each candidate root before selecting a `sources` target.
+///
+/// Each root's identity is captured from the candidate path first, then the
+/// canonical path is resolved and required to keep that identity, and the root
+/// capability is opened and required to match it. A swap of the root or an
+/// ancestor at any step after capture is therefore refused, and selection
+/// happens only after the retained capability exists.
+pub(super) fn open_authorized_roots(
+    corpus_root: &Utf8Path,
+    primary: Option<&Utf8Path>,
+) -> Result<Vec<AuthorizedRoot>, HarnessError> {
+    let mut roots = vec![open_authorized_root_entry(corpus_root)?];
+    if let Some(primary_root) = primary {
+        match capture_root_identity(primary_root) {
+            Ok(identity) => roots.push(finish_authorized_root(primary_root, identity)?),
+            Err(HarnessError::Read { source, .. })
+                if source.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
         }
     }
     Ok(roots)
+}
+
+/// Capture, canonicalize, verify and open one authorized root candidate.
+fn open_authorized_root_entry(candidate: &Utf8Path) -> Result<AuthorizedRoot, HarnessError> {
+    let identity = capture_root_identity(candidate)?;
+    finish_authorized_root(candidate, identity)
+}
+
+/// Canonicalize a captured root, verify its identity, and open it.
+fn finish_authorized_root(
+    candidate: &Utf8Path,
+    identity: crate::fixture::loader_tree::RootIdentity,
+) -> Result<AuthorizedRoot, HarnessError> {
+    let path = canonical_path(candidate)?;
+    verify_root_identity_at(&path, &identity)?;
+    let dir = open_authorized_root(&path, &identity)?;
+    Ok(AuthorizedRoot { path, dir })
+}
+
+/// Verify that `path` still resolves to the captured `identity`.
+pub(super) fn verify_root_identity_at(
+    path: &Utf8Path,
+    identity: &crate::fixture::loader_tree::RootIdentity,
+) -> Result<(), HarnessError> {
+    let metadata =
+        std::fs::symlink_metadata(path).map_err(|error| HarnessError::read(path, error))?;
+    if !identity.matches_std_metadata(&metadata) {
+        return Err(HarnessError::Inconsistent {
+            fixture: String::from(path.as_str()),
+            detail: format!("`{path}` changed after it was authorized"),
+        });
+    }
+    Ok(())
+}
+
+/// Select the retained root that directly contains `target`.
+pub(super) fn select_authorized_root(
+    roots: Vec<AuthorizedRoot>,
+    target: &Utf8Path,
+) -> Option<AuthorizedRoot> {
+    roots
+        .into_iter()
+        .find(|root| target.parent() == Some(root.path.as_path()))
 }
 
 /// Return the spike's primary `fixtures/` directory, when it can be located.

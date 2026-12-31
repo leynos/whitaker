@@ -313,14 +313,16 @@ impl RootIdentity {
 
     /// Return whether `metadata` describes this identity.
     #[cfg(unix)]
-    fn matches_std(&self, metadata: &std::fs::Metadata) -> bool {
+    pub(super) fn matches_std_metadata(&self, metadata: &std::fs::Metadata) -> bool {
         use std::os::unix::fs::MetadataExt as _;
         metadata.is_dir() && metadata.dev() == self.dev && metadata.ino() == self.ino
     }
 
     /// Return whether `metadata` describes this identity.
     #[cfg(not(unix))]
-    fn matches_std(&self, metadata: &std::fs::Metadata) -> bool { metadata.is_dir() }
+    pub(super) fn matches_std_metadata(&self, metadata: &std::fs::Metadata) -> bool {
+        metadata.is_dir()
+    }
 }
 
 /// Verify that the opened root and the path after the open match `identity`.
@@ -334,7 +336,7 @@ pub(super) fn verify_root_identity(
         .map_err(|error| HarnessError::read(root, error))?;
     let current =
         std::fs::symlink_metadata(root).map_err(|error| HarnessError::read(root, error))?;
-    if !identity.matches_cap(&opened) || !identity.matches_std(&current) {
+    if !identity.matches_cap(&opened) || !identity.matches_std_metadata(&current) {
         return Err(HarnessError::Inconsistent {
             fixture: String::from(root.as_str()),
             detail: format!("`{root}` changed after it was authorized"),
