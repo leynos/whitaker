@@ -17,15 +17,15 @@ fn ordinary_above_limit(value: Option<u8>) -> u8 {
 #[test]
 fn harness_test_above_limit() {
     if ordinary_above_limit(Some(3)) == 3 {
-        assert_eq!(ordinary_above_limit(None), 1);
+        assert_eq!(ordinary_above_limit(None), 1, "`None` must map to 1");
     }
     if ordinary_above_limit(Some(0)) == 0 {
-        assert_eq!(ordinary_above_limit(None), 1);
+        assert_eq!(ordinary_above_limit(None), 1, "`None` must map to 1");
     }
 }
 
-/// A test that does not branch stays within the limit.
+/// Verify that a non-branching test stays within the limit.
 #[test]
 fn harness_test_at_limit() {
-    assert_eq!(ordinary_above_limit(None), 1);
+    assert_eq!(ordinary_above_limit(None), 1, "`None` must map to 1");
 }

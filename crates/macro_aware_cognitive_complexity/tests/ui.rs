@@ -150,6 +150,15 @@ fn run_fixture_in(spec: FixtureSpec<'_>, source: &Path) -> Result<(), String> {
 /// Copy the helper crates that `// aux-build:` names next to the prepared
 /// fixture. Every lane shares them, so they live beside the fixture
 /// directories rather than inside one.
+///
+/// The source path is relative, so this needs the crate root as the working
+/// directory, which Cargo sets for tests.
+///
+/// ```ignore
+/// // auxiliary/rewrite.rs is copied to <workdir>/auxiliary/rewrite.rs
+/// copy_auxiliary_crates(workdir)?;
+/// assert!(workdir.join("auxiliary/rewrite.rs").is_file(), "helper copied");
+/// ```
 fn copy_auxiliary_crates(workdir: &Path) -> std::io::Result<()> {
     copy_directory(Path::new("auxiliary"), &workdir.join("auxiliary"))
 }
