@@ -15,6 +15,9 @@
 //! uses would be dead code in every crate that includes it. Keeping the module
 //! to the common surface means the targets need no dead-code suppression.
 
+#[path = "../host_home/mod.rs"]
+mod host_home;
+
 use std::{
     ffi::OsString,
     path::{Path, PathBuf},
@@ -150,9 +153,14 @@ impl BootstrapFixture {
     /// `HOME` and `XDG_DATA_HOME` still keep it inside this fixture's
     /// temporary tree on Unix.
     ///
+    /// The stub can delegate to a real Cargo, so the child also gets the host's
+    /// rustup home, with downloads blocked. It does not get the host's Cargo
+    /// home: a failed run can start a repair, which must not write there.
+    ///
     /// # Errors
     ///
-    /// Returns an error when the inherited `PATH` cannot be joined.
+    /// Returns an error when the inherited `PATH` cannot be joined, or the
+    /// host's rustup home is unknown.
     pub fn command(&self) -> Result<Command, String> {
         let mut command = Command::new(env!("CARGO_BIN_EXE_whitaker"));
         command
@@ -164,9 +172,11 @@ impl BootstrapFixture {
             .env("STUB_EXIT", "23")
             .env_remove("STUB_SIGNAL")
             .env_remove("STUB_STDOUT")
+            .env_remove("CARGO_HOME")
             .env_remove("DYLINT_LIBRARY_PATH")
             .env_remove("DYLINT_CLIPPY_REPO")
             .env_remove("DYLINT_DRIVER_PATH");
+        host_home::pass_host_homes(&mut command, &[("RUSTUP_HOME", ".rustup")])?;
         if cfg!(debug_assertions) {
             command.env(TEST_DATA_HOME_ENV, self.data_root());
         }
@@ -210,4 +220,28 @@ fn write_executable(path: &Path, contents: &str) -> Result<(), String> {
     std::fs::write(path, contents).map_err(|error| format!("script should be written: {error}"))?;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
         .map_err(|error| format!("script should be executable: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    //! Test that the fixture's child cannot fetch a toolchain of its own.
+
+    use super::BootstrapFixture;
+
+    /// Without the host's rustup home, rustup installs a whole toolchain into
+    /// the fixture's temporary home, inside the test's time limit.
+    #[test]
+    fn the_child_shares_the_rustup_home_but_not_the_cargo_home() {
+        let command = BootstrapFixture::new()
+            .and_then(|fixture| fixture.command())
+            .expect("the fixture should build a command");
+        let set = |name: &str| {
+            command
+                .get_envs()
+                .find_map(|(key, value)| (key == name).then_some(value))
+        };
+
+        assert!(set("RUSTUP_HOME").flatten().is_some());
+        assert_eq!(set("CARGO_HOME"), Some(None));
+    }
 }
