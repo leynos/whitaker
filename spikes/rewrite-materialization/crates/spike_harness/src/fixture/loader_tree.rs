@@ -225,3 +225,107 @@ fn is_fixture_file(name: &str) -> bool {
     // case-insensitive filesystem is still read.
     name.to_ascii_lowercase().ends_with(".rs") || name == "Cargo.toml"
 }
+
+/// Open and verify the capability of an authorized fixture root.
+///
+/// The root entry is inspected without following links, opened as a
+/// capability, and re-inspected; the inspected entry, the opened directory
+/// and the entry after the open must all be the same directory. The returned
+/// capability is retained for the target open, so replacing the root path
+/// after this call cannot affect which directory is read.
+///
+/// # Errors
+///
+/// Returns [`HarnessError::Read`] when the root cannot be inspected or
+/// opened, and [`HarnessError::Inconsistent`] when it is a symbolic link, not
+/// a directory, or changed while it was being opened.
+pub(super) fn open_authorized_root(root: &Utf8Path) -> Result<Dir, HarnessError> {
+    let inspected = inspect_root(root)?;
+    let root_dir = Dir::open_ambient_dir(root, ambient_authority())
+        .map_err(|error| HarnessError::read(root, error))?;
+    verify_root_dir(&root_dir, root, &inspected)?;
+    Ok(root_dir)
+}
+
+/// Inspect an authorized root path without following a symbolic link.
+pub(super) fn inspect_root(root: &Utf8Path) -> Result<std::fs::Metadata, HarnessError> {
+    let inspected =
+        std::fs::symlink_metadata(root).map_err(|error| HarnessError::read(root, error))?;
+    if inspected.file_type().is_symlink() {
+        return Err(HarnessError::Inconsistent {
+            fixture: String::from(root.as_str()),
+            detail: format!("`{root}` is a symbolic link, which fixtures refuse"),
+        });
+    }
+    if !inspected.is_dir() {
+        return Err(HarnessError::Inconsistent {
+            fixture: String::from(root.as_str()),
+            detail: format!("`{root}` is not a directory"),
+        });
+    }
+    Ok(inspected)
+}
+
+/// Verify that `root_dir` is the directory `inspected` at `root` describes.
+pub(super) fn verify_root_dir(
+    root_dir: &Dir,
+    root: &Utf8Path,
+    inspected: &std::fs::Metadata,
+) -> Result<(), HarnessError> {
+    let opened = root_dir
+        .dir_metadata()
+        .map_err(|error| HarnessError::read(root, error))?;
+    let current =
+        std::fs::symlink_metadata(root).map_err(|error| HarnessError::read(root, error))?;
+    if !same_as_std(inspected, &opened) || !same_std(&current, inspected) {
+        return Err(HarnessError::Inconsistent {
+            fixture: String::from(root.as_str()),
+            detail: format!("`{root}` changed while its capability was being opened"),
+        });
+    }
+    Ok(())
+}
+
+/// Return whether `before` and `after` describe the same directory.
+#[cfg(unix)]
+fn same_std(before: &std::fs::Metadata, after: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    after.is_dir() && before.dev() == after.dev() && before.ino() == after.ino()
+}
+
+/// Return whether `before` and `after` describe the same directory.
+#[cfg(not(unix))]
+fn same_std(before: &std::fs::Metadata, after: &std::fs::Metadata) -> bool {
+    before.is_dir() && after.is_dir()
+}
+
+/// Return whether a standard and a capability directory are the same directory.
+#[cfg(unix)]
+fn same_as_std(before: &std::fs::Metadata, after: &cap_std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+
+    use cap_std::fs_utf8::MetadataExt as _;
+    after.is_dir() && before.dev() == after.dev() && before.ino() == after.ino()
+}
+
+/// Return whether a standard and a capability directory are the same directory.
+#[cfg(not(unix))]
+fn same_as_std(before: &std::fs::Metadata, after: &cap_std::fs::Metadata) -> bool {
+    before.is_dir() && after.is_dir()
+}
+
+/// Return whether `before` and `after` describe the same directory.
+#[cfg(unix)]
+pub(super) fn same_directory(
+    before: &cap_std::fs::Metadata,
+    after: &cap_std::fs::Metadata,
+) -> bool {
+    use cap_std::fs::MetadataExt as _;
+    after.is_dir() && before.dev() == after.dev() && before.ino() == after.ino()
+}
+
+/// Return whether `before` and `after` describe the same directory.
+#[cfg(not(unix))]
+fn same_directory(before: &cap_std::fs::Metadata, after: &cap_std::fs::Metadata) -> bool {
+    before.is_dir() && after.is_dir()
+}

@@ -2,19 +2,20 @@
 //!
 //! A manifest's `sources` key may reuse another fixture's `before/` tree, but
 //! only from an authorized fixture root: the requesting corpus root or the
-//! spike's primary `fixtures/` directory. The target path is checked, then
-//! opened relative to that root capability and compared against the inspected
-//! entry before and after the open, so a concurrent replacement cannot
-//! redirect the read.
+//! spike's primary `fixtures/` directory. The root capability is opened and
+//! verified against the authorized path at authorization time and retained
+//! through the target open, so a replacement of the root path cannot redirect
+//! the read; the target entry is then inspected and opened relative to that
+//! retained capability and compared before and after the open.
 
 use camino::{Utf8Component, Utf8Path, Utf8PathBuf};
-use cap_std::{ambient_authority, fs_utf8::Dir};
+use cap_std::fs_utf8::Dir;
 
 use crate::{
     fixture::{
         loader::Side,
         loader_checks::is_safe_identifier,
-        loader_tree::read_manifest_text,
+        loader_tree::{open_authorized_root, read_manifest_text, same_directory},
         manifest::{Manifest, parse_manifest},
     },
     spike_error::HarnessError,
@@ -86,25 +87,12 @@ pub(super) fn authorized_source_target(
             "it is not directly inside an authorized fixture root",
         ));
     };
+    let root_dir = open_authorized_root(&root)?;
     Ok(SourceTarget {
-        root,
+        root_dir,
         name: String::from(name),
         path: target,
     })
-}
-
-/// A `sources` target resolved to one entry of an authorized fixture root.
-///
-/// The caller opens the named entry relative to `root` and verifies the
-/// opened capability against the inspected entry, so the authorization stays
-/// valid if the entry is replaced while the open is in progress.
-pub(super) struct SourceTarget {
-    /// The canonicalized authorized fixture root holding the target.
-    pub(super) root: Utf8PathBuf,
-    /// The target's single entry name under `root`.
-    pub(super) name: String,
-    /// The target's full path, for diagnostics.
-    pub(super) path: Utf8PathBuf,
 }
 
 /// Return the fixture roots a `sources` target may lie directly inside.
@@ -170,6 +158,21 @@ pub(super) fn unauthorized_sources(
     }
 }
 
+/// A `sources` target resolved to one entry of an authorized fixture root.
+///
+/// The caller opens the named entry relative to the retained root capability
+/// and verifies the opened capability against the inspected entry, so the
+/// authorization stays valid if the entry is replaced while the open is in
+/// progress.
+pub(super) struct SourceTarget {
+    /// The retained capability of the verified authorized root.
+    pub(super) root_dir: Dir,
+    /// The target's single entry name under `root`.
+    pub(super) name: String,
+    /// The target's full path, for diagnostics.
+    pub(super) path: Utf8PathBuf,
+}
+
 /// Open the fixture directory named by a manifest's `sources` key.
 ///
 /// The key must name another fixture directory: a relative path whose target
@@ -196,9 +199,7 @@ pub(super) fn open_source_fixture(
             "its name is not a safe fixture identifier",
         ));
     }
-    let root_dir = Dir::open_ambient_dir(&target.root, ambient_authority())
-        .map_err(|error| HarnessError::read(&target.root, error))?;
-    let target_dir = open_authorized_target(&root_dir, &target, requested)?;
+    let target_dir = open_authorized_target(&target.root_dir, &target, requested)?;
     let manifest_path = target.path.join("manifest.toml");
     ensure_fixture_manifest(&target_dir, &manifest_path, requested, &target.path)?;
     let text = read_manifest_text(&target_dir, &manifest_path)?;
@@ -286,22 +287,6 @@ pub(super) fn open_inspected(
         ));
     }
     Ok(opened)
-}
-
-/// Return whether `before` and `after` describe the same directory.
-#[cfg(unix)]
-pub(super) fn same_directory(
-    before: &cap_std::fs::Metadata,
-    after: &cap_std::fs::Metadata,
-) -> bool {
-    use cap_std::fs_utf8::MetadataExt as _;
-    after.is_dir() && before.dev() == after.dev() && before.ino() == after.ino()
-}
-
-/// Return whether `before` and `after` describe the same directory.
-#[cfg(not(unix))]
-fn same_directory(before: &cap_std::fs::Metadata, after: &cap_std::fs::Metadata) -> bool {
-    before.is_dir() && after.is_dir()
 }
 
 /// Check that `target` holds a regular `manifest.toml`.
