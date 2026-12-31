@@ -326,14 +326,14 @@ tolerance definition; `b2001d117` (710 documentation lines) and `b2322714e`
 | Category      | Budget | Measured at `b2001d117` | Measured at `b2322714e` | Measured in this round | Status            |
 | ------------- | ------ | ----------------------: | ----------------------: | ---------------------: | ----------------- |
 | Files         | 120    | 141                     | 143                     | 160                    | **over by 40**    |
-| Code          | 6,000  | 18,229                  | 18,809                  | 23,371                 | **over by ~290%** |
+| Code          | 6,000  | 18,229                  | 18,809                  | 23,348                 | **over by ~289%** |
 | Fixture data  | 1,200  | 1,106                   | 1,106                   | 1,106                  | within budget     |
 | Configuration | 450    | 323                     | 319                     | 323                    | within budget     |
-| Documentation | 600    | 710                     | 836                     | 1,706                  | over by 1,106     |
+| Documentation | 600    | 710                     | 836                     | 1,725                  | over by 1,125     |
 
 The `Measured in this round` column is the twenty-fourth-round working-tree
-measurement against `bfda74f9f`: 160 files, code 23,371, fixture data 1,106,
-configuration 323 and documentation 1,706 net, the last including this record.
+measurement against `bfda74f9f`: 160 files, code 23,348, fixture data 1,106,
+configuration 323 and documentation 1,725 net, the last including this record.
 At the twenty-third-round head `2a97c7214` the figures were 159 files, 22,983
 code, 1,106 fixture data, 323 configuration and 1,641 documentation net
 (`corpus_check_tests.rs`, `loader_checks.rs`, `loader_tree.rs`,
@@ -345,7 +345,7 @@ head `7ce5fcde9` the figures were 151 files, 20,862 code, 1,106 fixture data,
 `8c03c1eba` they were 151 files, 20,748 code, 1,106 fixture data, 323
 configuration and 1,179 documentation net.
 
-Code by area: `spike_harness/src` 11,935, `spike_contract/src` 3,327,
+Code by area: `spike_harness/src` 11,912, `spike_contract/src` 3,327,
 `spike_cli/tests` 2,429, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
 Verus 964, `spike_cli/src` 939, `spike_contract/tests` 683,
 `spike_test_backends/src` 386, root wiring 136, `spike_harness/tests` 93.
@@ -1160,19 +1160,27 @@ Earlier findings from `14-1-1-execplan-2a97c7214-20261231T2415Z` and
 rounds. The proof assessment (`14-1-1-proof-92bf3bd7b-20261231T2510Z`) again
 answered "Yes. The proof supports the stated sequence model".
 
-The timestamp comparison is removed. On Unix the loader opens entries through
-`/proc/self/fd/<parent-fd>/<name>` on Linux and `/dev/fd/<parent-fd>/<name>` on
-other Unix systems with `O_NOFOLLOW | O_NONBLOCK`, through a single
-ordinary-component check (`is_single_component`) and an explicit descriptor
-directory prerequisite (`require_fd_directory`, reporting a clear `NotFound`
-error and covered by `a_missing_descriptor_directory_is_reported`). On Windows
-the open uses `FILE_FLAG_OPEN_REPARSE_POINT` through `cap-std`; on other
-platforms it uses the capability-relative read-only open. In every case the
-opened handle is required to be the expected kind and not a symbolic link, and
-the name is re-checked against the opened handle after the open. The kernel
-open is atomic, so a symbolic link at the name is refused without a resolver,
-and the opened handle is held while the name is checked. The Unix flag
-constants remain in `loader_open_flags.rs`.
+The timestamp comparison is removed. On Linux the loader opens entries through
+`/proc/self/fd/<parent-fd>/<name>` with `O_NOFOLLOW | O_NONBLOCK`, through a
+single ordinary-component check (`is_single_component`) and an explicit
+descriptor-directory prerequisite (`require_fd_directory`, reporting a clear
+`NotFound` error and covered by `a_missing_descriptor_directory_is_reported`).
+On other Unix systems a descriptor path is not traversable (macOS
+`/dev/fd/<fd>` is not a directory alias), so they use the capability-relative
+open with the same flags; on Windows the open uses
+`FILE_FLAG_OPEN_REPARSE_POINT` through `cap-std`; other platforms use the
+capability-relative read-only open. In every case the opened handle is required
+to be the expected kind and not a symbolic link, and the name is re-checked
+against the opened handle after the open. The Linux kernel open is atomic, so a
+symbolic link at the name is refused without a resolver, and the opened handle
+is held while the name is checked. The Unix flag constants remain in
+`loader_open_flags.rs`.
+
+The Linux procfs prerequisite is documented in
+`spikes/rewrite-materialization/README.md` and tested by
+`the_linux_entry_open_uses_the_procfs_descriptor_directory`; the loader returns
+a clear `NotFound` error when `/proc/self/fd` is absent rather than silently
+using a weaker path.
 
 `loader_entry_tests.rs` covers a symlink to the inspected entry for files and
 directories, a swap after inspection before the open
@@ -1180,9 +1188,10 @@ directories, a swap after inspection before the open
 replacement (`a_recreated_entry_after_open_is_refused`), and runs the loader
 functions under
 `strace -f -e trace=openat,openat2 -e inject=openat2:error=ENOSYS`, asserting
-the traced `O_NOFOLLOW` open for the named entry. The `cap-primitives`
-dependency is not added, preserving the ExecPlan's authorized dependency set
-and the intentional cross-root reuse of `own001-clone-only-borrow`.
+the traced `O_NOFOLLOW` open for each named directory and file entry. The
+`cap-primitives` dependency is not added, preserving the ExecPlan's authorized
+dependency set and the intentional cross-root reuse of
+`own001-clone-only-borrow`.
 
 All fixture files stay under 400 lines and CodeScene health is 10.00 for each
 changed file. Budget figures are recorded in the budget table.

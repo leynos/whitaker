@@ -210,6 +210,16 @@ block the read. Reader threads report while the parent polls, so a stream-cap
 breach is returned immediately even if the child then hangs; every breach is a
 typed failure, never a silent truncation.
 
+## Fixture-entry opening prerequisite
+
+On Linux the fixture loader opens fixture, side, and file entries through
+`/proc/self/fd/<parent-fd>/<name>` with `O_NOFOLLOW | O_NONBLOCK`, so the
+kernel refuses a symbolic link atomically. This requires procfs to be mounted
+and the descriptor directory readable; when `/proc/self/fd` is absent the
+loader reports a clear `NotFound` error naming that requirement instead of
+falling back to a weaker open. Other Unix systems and Windows use the
+capability-relative open with their no-follow flags.
+
 ## The compiler profiles
 
 Two profiles are compared: ordinary non-lexical lifetimes (NLL) and Polonius

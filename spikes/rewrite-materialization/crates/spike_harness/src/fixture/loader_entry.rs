@@ -30,27 +30,15 @@ pub(super) enum EntryOpenError {
     Io(std::io::Error),
 }
 
-/// Return the path of the directory holding this process's open descriptors.
-///
-/// Linux exposes them through procfs at `/proc/self/fd`; other Unix systems
-/// use `/dev/fd`. The kernel resolves a child name below the retained
-/// directory descriptor without following a symbolic link in that name.
-#[cfg(unix)]
-fn fd_directory() -> &'static str {
-    if cfg!(target_os = "linux") {
-        "/proc/self/fd"
-    } else {
-        "/dev/fd"
-    }
-}
-
 /// Open `name` beneath `parent` through the kernel's atomic no-follow open.
 ///
-/// The name must be one ordinary component so it cannot escape the retained
-/// parent, and `O_NOFOLLOW | O_NONBLOCK` makes the kernel refuse a symbolic
-/// link and avoid blocking on a FIFO. The open descriptor path requires
-/// procfs on Linux (`/proc/self/fd`) or `/dev/fd` on other Unix systems.
-#[cfg(unix)]
+/// Linux exposes open descriptors through procfs at `/proc/self/fd`, where the
+/// kernel resolves a child name below the retained directory descriptor
+/// without following a symbolic link in that name. `O_NOFOLLOW | O_NONBLOCK`
+/// makes the kernel refuse a symbolic link and avoid blocking on a FIFO. On
+/// other Unix systems a descriptor path is not traversable, so the
+/// capability-relative open with the same flags is used.
+#[cfg(target_os = "linux")]
 fn open_entry_file(parent: &Dir, name: &str) -> Result<cap_std::fs::File, std::io::Error> {
     use std::os::{fd::AsRawFd as _, unix::fs::OpenOptionsExt as _};
     if !is_single_component(name) {
@@ -59,9 +47,8 @@ fn open_entry_file(parent: &Dir, name: &str) -> Result<cap_std::fs::File, std::i
             "fixture entry names must be a single path component",
         ));
     }
-    let fd_dir = fd_directory();
-    require_fd_directory(fd_dir)?;
-    let path = format!("{fd_dir}/{}/{name}", parent.as_raw_fd());
+    require_fd_directory("/proc/self/fd")?;
+    let path = format!("/proc/self/fd/{}/{name}", parent.as_raw_fd());
     let file = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(
@@ -72,8 +59,8 @@ fn open_entry_file(parent: &Dir, name: &str) -> Result<cap_std::fs::File, std::i
     Ok(cap_std::fs::File::from_std(file))
 }
 
-/// Require the descriptor directory to be present, reporting a clear error.
-#[cfg(unix)]
+/// Require the Linux procfs descriptor directory to be present.
+#[cfg(target_os = "linux")]
 fn require_fd_directory(fd_dir: &str) -> Result<(), std::io::Error> {
     std::fs::metadata(fd_dir).map_err(|_| {
         std::io::Error::new(
@@ -85,9 +72,34 @@ fn require_fd_directory(fd_dir: &str) -> Result<(), std::io::Error> {
 }
 
 /// Return whether `name` is one ordinary path component.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn is_single_component(name: &str) -> bool {
     !name.is_empty() && !name.contains('/') && name != "." && name != ".."
+}
+
+/// Open `name` beneath `parent` through the no-follow open on other Unix.
+#[cfg(all(unix, not(target_os = "linux")))]
+fn open_entry_file(parent: &Dir, name: &str) -> Result<cap_std::fs::File, std::io::Error> {
+    open_capability_entry(parent, name)
+}
+
+/// Open `name` beneath `parent` through the capability-relative open with the
+/// no-follow and non-blocking flags where the platform supports them.
+#[cfg(any(all(unix, not(target_os = "linux")), not(any(unix, windows))))]
+fn open_capability_entry(parent: &Dir, name: &str) -> Result<cap_std::fs::File, std::io::Error> {
+    let mut options = cap_std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use cap_std::fs::OpenOptionsExt as _;
+        options.custom_flags(
+            crate::fixture::loader_open_flags::NOFOLLOW
+                | crate::fixture::loader_open_flags::NONBLOCK,
+        );
+    }
+    parent
+        .open_with(name, &options)
+        .map(|file| cap_std::fs::File::from_std(file.into_std()))
 }
 
 /// Open `name` beneath `parent` through a capability-relative open on Windows.
@@ -107,16 +119,9 @@ fn open_entry_file(parent: &Dir, name: &str) -> Result<cap_std::fs::File, std::i
 }
 
 /// Open `name` beneath `parent` through a capability-relative open elsewhere.
-///
-/// The open uses the no-follow and non-blocking flags; the caller refuses a
-/// handle whose metadata reports a symbolic link.
 #[cfg(not(any(unix, windows)))]
 fn open_entry_file(parent: &Dir, name: &str) -> Result<cap_std::fs::File, std::io::Error> {
-    let mut options = cap_std::fs::OpenOptions::new();
-    options.read(true);
-    parent
-        .open_with(name, &options)
-        .map(|file| cap_std::fs::File::from_std(file.into_std()))
+    open_capability_entry(parent, name)
 }
 
 /// Open the directory entry `name` beneath `parent`, retaining its capability.

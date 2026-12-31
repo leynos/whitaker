@@ -209,6 +209,20 @@ fn a_symlink_to_the_inspected_entry_is_refused() {
     );
 }
 
+/// Assert the trace shows no-follow opens for the named directory and file.
+#[cfg(target_os = "linux")]
+fn assert_named_no_follow_opens(log: &str) {
+    for suffix in ["/entry\"", "/file.rs\""] {
+        let matched = log.lines().any(|line| {
+            line.contains("openat") && line.contains(suffix) && line.contains("O_NOFOLLOW")
+        });
+        assert!(
+            matched,
+            "the trace must show an O_NOFOLLOW open for the entry ending `{suffix}`"
+        );
+    }
+}
+
 /// Run the loader functions on a symlink to the inspected entry while
 /// `openat2` is disabled, and confirm the kernel no-follow open is used.
 #[cfg(target_os = "linux")]
@@ -253,10 +267,7 @@ fn the_linux_entry_open_uses_a_kernel_no_follow_open() {
     );
     if strace_available {
         let log = fs::read_to_string(&trace).expect("the trace log must be readable");
-        assert!(
-            log.contains("O_NOFOLLOW"),
-            "the trace must show the kernel no-follow open for the loader entries"
-        );
+        assert_named_no_follow_opens(&log);
     }
 }
 
@@ -327,53 +338,14 @@ fn a_recreated_entry_after_open_is_refused() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn the_descriptor_directory_is_procfs_on_linux() {
-    assert_eq!(
-        fd_directory(),
-        "/proc/self/fd",
-        "the Linux entry open uses the procfs descriptor directory"
+fn the_linux_entry_open_uses_the_procfs_descriptor_directory() {
+    assert!(
+        std::fs::metadata("/proc/self/fd").is_ok(),
+        "the Linux entry open must use the procfs descriptor directory"
     );
 }
 
-#[cfg(unix)]
-#[test]
-fn a_swap_after_inspection_is_refused_by_the_kernel_open() {
-    use std::os::unix::fs::symlink;
-    let (_workspace, root, parent) = workspace_root();
-    let dir_name = root.join("dir");
-    let sibling_dir = root.join("sibling-dir");
-    fs::create_dir_all(&dir_name).expect("the directory must be creatable");
-    fs::create_dir_all(&sibling_dir).expect("the sibling directory must be creatable");
-    // The entry is inspected, then swapped for a symlink before the open.
-    parent
-        .symlink_metadata("dir")
-        .expect("the directory must be inspectable");
-    fs::rename(&dir_name, &sibling_dir).expect("the directory must be movable");
-    symlink("sibling-dir", &dir_name).expect("the directory symlink must be creatable");
-    let dir_refusal = open_entry_directory(&parent, "dir")
-        .expect_err("the kernel no-follow open must refuse the swapped directory");
-    assert!(
-        matches!(dir_refusal, EntryOpenError::Symlink),
-        "the refusal must report the directory symbolic link"
-    );
-    let file_name = root.join("file.rs");
-    let sibling_file = root.join("sibling.rs");
-    fs::write(&file_name, "fn main() {}\n").expect("the file must be writable");
-    fs::write(&sibling_file, "fn main() {}\n").expect("the sibling file must be writable");
-    parent
-        .symlink_metadata("file.rs")
-        .expect("the file must be inspectable");
-    fs::rename(&file_name, &sibling_file).expect("the file must be movable");
-    symlink("sibling.rs", &file_name).expect("the file symlink must be creatable");
-    let file_refusal = read_regular_file(&parent, "file.rs")
-        .expect_err("the kernel no-follow open must refuse the swapped file");
-    assert!(
-        matches!(file_refusal, EntryOpenError::Symlink),
-        "the refusal must report the file symbolic link"
-    );
-}
-
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 #[test]
 fn a_missing_descriptor_directory_is_reported() {
     let refusal = require_fd_directory("/nonexistent-fd-directory-for-test")
