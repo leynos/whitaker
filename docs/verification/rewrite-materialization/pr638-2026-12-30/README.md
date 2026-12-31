@@ -325,22 +325,23 @@ tolerance definition; `b2001d117` (710 documentation lines) and `b2322714e`
 
 | Category      | Budget | Measured at `b2001d117` | Measured at `b2322714e` | Measured in this round | Status            |
 | ------------- | ------ | ----------------------: | ----------------------: | ---------------------: | ----------------- |
-| Files         | 120    | 141                     | 143                     | 152                    | **over by 32**    |
-| Code          | 6,000  | 18,229                  | 18,809                  | 21,096                 | **over by ~252%** |
+| Files         | 120    | 141                     | 143                     | 153                    | **over by 33**    |
+| Code          | 6,000  | 18,229                  | 18,809                  | 21,391                 | **over by ~257%** |
 | Fixture data  | 1,200  | 1,106                   | 1,106                   | 1,106                  | within budget     |
 | Configuration | 450    | 323                     | 319                     | 323                    | within budget     |
-| Documentation | 600    | 710                     | 836                     | 1,248                  | over by 648       |
+| Documentation | 600    | 710                     | 836                     | 1,299                  | over by 699       |
 
-The `Measured in this round` column is the eleventh-round working-tree
-measurement against `bfda74f9f`: 152 files, code 21,096, fixture data 1,106,
-configuration 323 and documentation 1,248 net, the last including this record
-(`corpus_check_tests.rs` is the new file). At the tenth-round head `7ce5fcde9`
-the figures were 151 files, 20,862 code, 1,106 fixture data, 323 configuration
-and 1,202 documentation net; at the ninth-round head `8c03c1eba` they were 151
-files, 20,748 code, 1,106 fixture data, 323 configuration and 1,179
-documentation net.
+The `Measured in this round` column is the twelfth-round working-tree
+measurement against `bfda74f9f`: 153 files, code 21,391, fixture data 1,106,
+configuration 323 and documentation 1,299 net, the last including this record
+(`corpus_check_tests.rs` and `loader_checks.rs` are new files, the latter
+replacing the identifier/declared-file helpers in `loader.rs`, so the file
+count rose from 151 to 153). At the tenth-round head `7ce5fcde9` the figures
+were 151 files, 20,862 code, 1,106 fixture data, 323 configuration and 1,202
+documentation net; at the ninth-round head `8c03c1eba` they were 151 files,
+20,748 code, 1,106 fixture data, 323 configuration and 1,179 documentation net.
 
-Code by area: `spike_harness/src` 9,660, `spike_contract/src` 3,327,
+Code by area: `spike_harness/src` 9,955, `spike_contract/src` 3,327,
 `spike_cli/tests` 2,429, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
 Verus 964, `spike_cli/src` 939, `spike_contract/tests` 683,
 `spike_test_backends/src` 386, root wiring 136, `spike_harness/tests` 93.
@@ -726,8 +727,58 @@ proof defect.
 The loader, corpus check and test files stay under 400 lines and CodeScene
 health is 10.00 for each changed file. Budget remeasure at the eleventh-round
 working tree (net lines, excluding the ExecPlan file and the spike
-`Cargo.lock`): 152 files, code 21,096, fixture data 1,106, configuration 323
-and documentation 1,248 net, the last including this record.
+`Cargo.lock`): 152 files, code 21,230, fixture data 1,106, configuration 323
+and documentation 1,299 net, the last including this record.
+
+## Twelfth repair round: fixture confinement, dependency boundary and cache identity
+
+The assessment of `0296d2af5` (`14-1-1-execplan-0296d2af5-20261231T1110Z`,
+reply comment `8252338447`) confirmed the identifier, `after/`-map and
+undeclared-file repairs and raised three further findings. The proof assessment
+of the same head (`14-1-1-proof-0296d2af5-20261231T1110Z`, reply comment
+`8252381330`) again answered "Yes. The proof supports the stated sequence
+model" with no proof defect.
+
+1. **Confine fixture reads to the intended source tree.**
+   `fixture/loader.rs` now opens the manifest and each `before/`/`after/` tree
+   root once through a `cap_std::fs_utf8::Dir` capability and traverses
+   descendants only through `Dir::open_dir`, `Dir::symlink_metadata` and
+   `Dir::read_to_string` relative to that capability. Every entry is inspected
+   without following links, and a symbolic link (file or directory) is refused
+   with `spike.harness.fixture.inconsistent` before it is opened; a fixture's
+   manifest is opened through its parent capability and refused if it is a
+   symlink. The intentional `sources` reuse still resolves a relative path
+   under the fixture's own directory. The parameterized
+   `symlinks_pointing_outside_the_source_tree_are_refused` covers file and
+   directory symlinks pointing outside the fixture tree.
+2. **Enforce the fixture dependency boundary.**
+   `fixture/loader_checks.rs::check_dependency_free` runs in `load_fixture`
+   over both `before/Cargo.toml` and `after/Cargo.toml` (when present) and
+   refuses any non-empty `dependencies`, `dev-dependencies`,
+   `build-dependencies` or `[target.*.…]` dependency table, reporting the
+   table. Offline Cargo does not stop a local path dependency or build script,
+   so this check precedes every compiler invocation.
+   `a_fixture_manifest_with_dependencies_is_refused` covers ordinary, path,
+   build, dev and target-specific dependencies, and
+   `an_after_tree_manifest_with_dependencies_is_refused` covers the after
+   manifest. The fixture loader tests use a bare `Cargo.toml` like the primary
+   fixtures, and the checks live in `loader_checks.rs` to keep both loader
+   files under 400 lines.
+3. **Include package identity in the compiler cache key.**
+   `profile/executor.rs::cache_key` now keys the compiler cache on
+   `(package, flags, sources_digest)` because `write_sources` renames the
+   manifest to the package name, so identical sources under two package names
+   can compile differently (`env!("CARGO_PKG_NAME")`).
+   `identical_sources_under_two_package_names_are_not_cached_together` checks
+   the key and `identical_sources_under_two_package_names_compile_separately`
+   drives a fake `cargo` that fails only for the second package name, proving
+   the second compile is not served from the first package's cache.
+
+CodeScene health is 10.00 for every changed file; all files stay under 400
+lines. Budget remeasure at the twelfth-round working tree (net lines, excluding
+the ExecPlan file and the spike `Cargo.lock`): 153 files, code 21,391, fixture
+data 1,106, configuration 323 and documentation 1,299 net including this
+record, matching the budget table.
 
 ## Quiet-host `make test` overhead
 

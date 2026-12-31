@@ -52,7 +52,7 @@ pub struct CargoExecutor {
     packages: Utf8PathBuf,
     environment_names: Vec<String>,
     compile_deadline: Duration,
-    cache: BTreeMap<(Vec<String>, Sha256Digest), CompileReport>,
+    cache: BTreeMap<(String, Vec<String>, Sha256Digest), CompileReport>,
 }
 
 impl CargoExecutor {
@@ -196,8 +196,7 @@ impl CommandExecutor for CargoExecutor {
         sources: &spike_contract::SourceMap,
         flags: &[String],
     ) -> Result<CompileReport, HarnessError> {
-        let digest = sources_digest(sources);
-        let key = (flags.to_vec(), digest);
+        let key = cache_key(package, sources, flags);
         if let Some(cached) = self.cache.get(&key) {
             return Ok(cached.clone());
         }
@@ -335,6 +334,22 @@ impl CargoExecutor {
             },
         }
     }
+}
+
+/// Return the compiler cache key for one package's sources and flags.
+///
+/// `write_sources` renames the manifest to `package`, so identical sources
+/// under two package names can compile differently (`env!("CARGO_PKG_NAME")`).
+fn cache_key(
+    package: &str,
+    sources: &spike_contract::SourceMap,
+    flags: &[String],
+) -> (String, Vec<String>, Sha256Digest) {
+    (
+        String::from(package),
+        flags.to_vec(),
+        sources_digest(sources),
+    )
 }
 
 /// Return a stable digest over a source map's paths and bytes.

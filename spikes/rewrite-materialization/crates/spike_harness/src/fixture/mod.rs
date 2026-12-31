@@ -14,6 +14,7 @@
 
 pub mod corpus_check;
 pub mod loader;
+mod loader_checks;
 pub mod manifest;
 pub mod snapshot;
 

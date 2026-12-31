@@ -12,14 +12,17 @@
 //! bytes and decoded as UTF-8 explicitly, so a fixture that is not valid UTF-8
 //! is a harness error rather than a lossy replacement string.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, io::Read as _};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::{ambient_authority, fs_utf8::Dir};
 use spike_contract::{Sha256Digest, WorkspaceRelativePath, model::SourceMap};
 
 use crate::{
-    fixture::manifest::{LoadedFixture, Manifest, build_intent, build_metadata, parse_manifest},
+    fixture::{
+        loader_checks::{check_dependency_free, check_fixture},
+        manifest::{LoadedFixture, build_intent, build_metadata, parse_manifest},
+    },
     spike_error::HarnessError,
 };
 
@@ -101,7 +104,6 @@ pub fn load_fixture(
     let paths = FixturePaths::new(corpus_root, fixture);
     let text = read_text(&paths.manifest)?;
     let manifest = parse_manifest(&paths.manifest, &text)?;
-    check_fixture_identifier(corpus_root, &paths, fixture, &manifest)?;
     // A `sources` path is resolved relative to the manifest's own directory,
     // which is the natural reading of a path inside a file, and allows a
     // test-only fixture to reuse a primary fixture's tree from another root.
@@ -110,13 +112,12 @@ pub fn load_fixture(
         Some(source) => paths.root.join(source).join(Side::Before.directory()),
     };
     let before = read_tree(&before_root)?;
-    check_declared_files(fixture, &manifest, &before)?;
-    check_no_undeclared_files(fixture, &manifest, &before)?;
+    check_fixture(fixture, &manifest, &before)?;
     let digests = digests_of(&before);
     let intent = build_intent(&manifest, &digests)?;
     let metadata = build_metadata(&manifest.fixture, &manifest.recipe)?;
     let after = read_optional_tree(&paths.after)?;
-    Ok(LoadedFixtureTree {
+    let loaded = LoadedFixtureTree {
         fixture: LoadedFixture {
             manifest,
             intent,
@@ -125,7 +126,9 @@ pub fn load_fixture(
         manifest_text: text,
         before,
         after,
-    })
+    };
+    check_dependency_free(&loaded)?;
+    Ok(loaded)
 }
 
 /// Read every fixture in `corpus_root`, in directory-name order.
@@ -219,100 +222,12 @@ pub fn load_after(
     read_optional_tree(&FixturePaths::new(corpus_root, fixture).after)
 }
 
-/// Refuse a fixture whose manifest identifier is unsafe or disagrees with its
-/// directory.
-///
-/// The identifier names a package directory in the compiler workspace, so an
-/// absolute or traversing value could direct a removal outside the run
-/// directory; it must also equal the directory it was loaded from.
-fn check_fixture_identifier(
-    corpus_root: &Utf8Path,
-    paths: &FixturePaths,
-    requested: &str,
-    manifest: &Manifest,
-) -> Result<(), HarnessError> {
-    let identifier = &manifest.fixture;
-    let matches = identifier == requested && paths.root.file_name() == Some(requested);
-    if matches && is_safe_identifier(identifier) {
-        return Ok(());
-    }
-    let location = paths.root.strip_prefix(corpus_root).unwrap_or(&paths.root);
-    let detail =
-        format!("fixture identifier `{identifier}` must be a safe component matching `{location}`");
-    Err(HarnessError::Inconsistent {
-        fixture: identifier.clone(),
-        detail,
-    })
-}
-
-/// Report whether `identifier` is a single safe path component.
-fn is_safe_identifier(identifier: &str) -> bool {
-    !identifier.is_empty()
-        && !identifier.starts_with('.')
-        && !identifier.contains(['/', '\\', ':', '\0'])
-        && !identifier.chars().any(char::is_whitespace)
-}
-
-/// Check that every declared file exists in the `before/` tree.
-fn check_declared_files(
-    fixture: &str,
-    manifest: &Manifest,
-    before: &SourceMap,
-) -> Result<(), HarnessError> {
-    for declared in manifest.files.keys() {
-        let path =
-            WorkspaceRelativePath::new(declared).map_err(|fault| HarnessError::Inconsistent {
-                fixture: String::from(fixture),
-                detail: format!("`{declared}` is not workspace-relative: {fault}"),
-            })?;
-        if !before.contains_key(&path) {
-            return Err(HarnessError::Inconsistent {
-                fixture: String::from(fixture),
-                detail: format!("`{declared}` is declared but the `before/` tree does not hold it"),
-            });
-        }
-    }
-    Ok(())
-}
-
-/// Refuse any `before/` file the manifest does not declare.
-///
-/// The snapshot check hashes only declared files while the compiler copies
-/// the whole source map, so an undeclared `build.rs` would run unverified.
-fn check_no_undeclared_files(
-    fixture: &str,
-    manifest: &Manifest,
-    before: &SourceMap,
-) -> Result<(), HarnessError> {
-    let declared: std::collections::BTreeSet<_> = manifest
-        .files
-        .keys()
-        .filter_map(|raw| WorkspaceRelativePath::new(raw).ok())
-        .collect();
-    before
-        .keys()
-        .find(|path| !declared.contains(*path))
-        .map_or(Ok(()), |undeclared| {
-            Err(HarnessError::Inconsistent {
-                fixture: String::from(fixture),
-                detail: format!("`{undeclared}` is present in `before/` but not declared"),
-            })
-        })
-}
-
 /// Return every file's digest, keyed by path.
 fn digests_of(sources: &SourceMap) -> BTreeMap<WorkspaceRelativePath, Sha256Digest> {
     sources
         .iter()
         .map(|(path, text)| (path.clone(), Sha256Digest::of_bytes(text.as_bytes())))
         .collect()
-}
-
-/// Read a directory tree into a source map, sorted by path.
-fn read_tree(root: &Utf8Path) -> Result<SourceMap, HarnessError> {
-    let mut sources = SourceMap::new();
-    collect_files(root, root, &mut sources)?;
-    Ok(sources)
 }
 
 /// Read `root` if it exists, returning `None` when it does not.
@@ -324,55 +239,84 @@ fn read_optional_tree(root: &Utf8Path) -> Result<Option<SourceMap>, HarnessError
     }
 }
 
-/// Walk `directory`, inserting every regular file's text into `sources`.
+/// Walk `root` through its directory capability, inserting every file's text
+/// into `sources`.
 ///
-/// The path recorded is relative to `base`, which is the tree root, so a
-/// fixture's files are named `src/lib.rs` rather than by host path. Only
-/// `.rs`, `Cargo.toml`, and `README.md` are collected: a fixture is a Cargo
-/// package, and anything else is either build output or an editor file.
+/// The root directory is opened once with ambient authority, and every
+/// descendant is opened relative to its parent capability. No path is
+/// resolved from the host root, each entry is inspected with
+/// `symlink_metadata`, and symbolic links are refused before opening, so a
+/// fixture cannot read outside its source tree.
+fn read_tree(root: &Utf8Path) -> Result<SourceMap, HarnessError> {
+    let handle = Dir::open_ambient_dir(root, ambient_authority())
+        .map_err(|error| HarnessError::read(root, error))?;
+    let mut sources = SourceMap::new();
+    collect_files(root, &handle, "", &mut sources)?;
+    Ok(sources)
+}
+
+/// Collect entries of `directory` (a capability relative to `root`) into
+/// `sources`.
 fn collect_files(
-    base: &Utf8Path,
-    directory: &Utf8Path,
+    root: &Utf8Path,
+    directory: &Dir,
+    relative: &str,
     sources: &mut SourceMap,
 ) -> Result<(), HarnessError> {
-    let handle = Dir::open_ambient_dir(directory, ambient_authority())
-        .map_err(|error| HarnessError::read(directory, error))?;
     let mut names = Vec::new();
-    for entry in handle
+    for entry in directory
         .entries()
-        .map_err(|error| HarnessError::read(directory, error))?
+        .map_err(|error| HarnessError::read(root, error))?
     {
         names.push(
             entry
-                .map_err(|error| HarnessError::read(directory, error))?
+                .map_err(|error| HarnessError::read(root, error))?
                 .file_name()
-                .map_err(|error| HarnessError::read(directory, error))?,
+                .map_err(|error| HarnessError::read(root, error))?,
         );
     }
     names.sort();
     for name in names {
-        let child = directory.join(&name);
-        if child.is_dir() {
-            collect_files(base, &child, sources)?;
+        let child = join_relative(relative, &name);
+        let metadata = directory
+            .symlink_metadata(&name)
+            .map_err(|error| HarnessError::read(root.join(&child), error))?;
+        if metadata.file_type().is_symlink() {
+            return Err(HarnessError::Inconsistent {
+                fixture: String::from(root.as_str()),
+                detail: format!(
+                    "`{}` is a symbolic link, which fixtures refuse",
+                    root.join(&child)
+                ),
+            });
+        }
+        if metadata.is_dir() {
+            let handle = directory
+                .open_dir(&name)
+                .map_err(|error| HarnessError::read(root.join(&child), error))?;
+            collect_files(root, &handle, &child, sources)?;
         } else if is_fixture_file(&name) {
-            let relative =
-                child
-                    .strip_prefix(base)
-                    .map_err(|error| HarnessError::Inconsistent {
-                        fixture: String::from(directory.as_str()),
-                        detail: format!("cannot express `{child}` relative to `{base}`: {error}"),
-                    })?;
-            let path = WorkspaceRelativePath::new(relative.as_str().replace('\\', "/")).map_err(
-                |fault| HarnessError::Inconsistent {
-                    fixture: String::from(base.as_str()),
-                    detail: format!("`{relative}` is not workspace-relative: {fault}"),
-                },
-            )?;
-            let text = read_text(&child)?;
+            let path =
+                WorkspaceRelativePath::new(&child).map_err(|fault| HarnessError::Inconsistent {
+                    fixture: String::from(root.as_str()),
+                    detail: format!("`{child}` is not workspace-relative: {fault}"),
+                })?;
+            let text = directory
+                .read_to_string(&name)
+                .map_err(|error| HarnessError::read(root.join(&child), error))?;
             sources.insert(path, text);
         }
     }
     Ok(())
+}
+
+/// Join a relative directory and a child name into a `/`-separated path.
+fn join_relative(parent: &str, name: &str) -> String {
+    if parent.is_empty() {
+        String::from(name)
+    } else {
+        format!("{parent}/{name}")
+    }
 }
 
 /// Return whether `name` is a file a fixture records.
@@ -382,13 +326,39 @@ fn is_fixture_file(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".rs") || name == "Cargo.toml"
 }
 
-/// Read one file as UTF-8 text.
+/// Read one file as UTF-8 text through its parent directory capability.
 fn read_text(path: &Utf8Path) -> Result<String, HarnessError> {
-    let bytes = std::fs::read(path).map_err(|error| HarnessError::read(path, error))?;
+    let bytes = read_manifest_bytes(path)?;
     String::from_utf8(bytes).map_err(|error| HarnessError::Inconsistent {
         fixture: String::from(path.as_str()),
         detail: format!("the file is not valid UTF-8: {error}"),
     })
+}
+
+/// Read the manifest file through its parent directory capability, refusing
+/// a symbolic manifest so it cannot point outside the fixture directory.
+fn read_manifest_bytes(path: &Utf8Path) -> Result<Vec<u8>, HarnessError> {
+    let Some(parent) = path.parent() else {
+        return Err(HarnessError::read(path, std::io::Error::other("no parent")));
+    };
+    let name = path.file_name().unwrap_or(path.as_str());
+    let directory = Dir::open_ambient_dir(parent, ambient_authority())
+        .map_err(|e| HarnessError::read(path, e))?;
+    let metadata = directory
+        .symlink_metadata(name)
+        .map_err(|error| HarnessError::read(path, error))?;
+    if metadata.file_type().is_symlink() {
+        return Err(HarnessError::Inconsistent {
+            fixture: String::from(path.as_str()),
+            detail: String::from("the manifest is a symbolic link, which fixtures refuse"),
+        });
+    }
+    let mut bytes = Vec::new();
+    directory
+        .open(name)
+        .and_then(|mut file| file.read_to_end(&mut bytes))
+        .map_err(|error| HarnessError::read(path, error))?;
+    Ok(bytes)
 }
 
 #[cfg(test)]

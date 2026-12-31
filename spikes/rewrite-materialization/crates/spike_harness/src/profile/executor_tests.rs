@@ -5,6 +5,8 @@
 
 use std::time::Duration;
 
+use spike_contract::{SourceMap, WorkspaceRelativePath};
+
 use super::*;
 use crate::profile::{
     CargoMessage,
@@ -223,5 +225,64 @@ fn the_toolchain_commit_comes_from_cargo_compiler_selection() {
     assert!(
         args.contains("rustc") && args.contains("-vV"),
         "the identity probe must ask cargo to run the compiler with -vV, got: {args}"
+    );
+}
+
+#[test]
+fn identical_sources_under_two_package_names_are_not_cached_together() {
+    let mut sources = SourceMap::new();
+    sources.insert(
+        WorkspaceRelativePath::new("Cargo.toml").expect("a valid path"),
+        String::from("[package]\nname = \"first\"\n"),
+    );
+    sources.insert(
+        WorkspaceRelativePath::new("src/lib.rs").expect("a valid path"),
+        String::from("pub fn name() -> &'static str { env!(\"CARGO_PKG_NAME\") }\n"),
+    );
+    let flags: Vec<String> = Vec::new();
+    let first = cache_key("first-package", &sources, &flags);
+    let second = cache_key("second-package", &sources, &flags);
+    assert_ne!(
+        first, second,
+        "the package identity must be part of the compiler cache key"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn identical_sources_under_two_package_names_compile_separately() {
+    let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
+    let root = Utf8PathBuf::from_path_buf(directory.path().to_path_buf())
+        .expect("the temporary path must be UTF-8");
+    let cargo = root.join("fake-cargo");
+    // The fake reports an error only when the package directory name is
+    // `second-package`, as a source using `env!("CARGO_PKG_NAME")` would.
+    let body = concat!(
+        "#!/bin/sh\n",
+        "for arg in \"$@\"; do case \"$arg\" in *second-package*) \n",
+        "  printf '{\"reason\":\"compiler-message\",\"message\":{\"code\":{\"code\":\"E0425\"},\"\
+         level\":\"error\"}}\\n'\n",
+        "  printf '{\"reason\":\"build-finished\",\"success\":false}\\n'; exit 1;; esac; done\n",
+        "printf '{\"reason\":\"build-finished\",\"success\":true}\\n'\n",
+    );
+    executable_script(&cargo, body);
+    let packages = root.join("packages");
+    let mut executor = CargoExecutor::new(cargo, root.join("run"), packages);
+    let mut sources = SourceMap::new();
+    sources.insert(
+        WorkspaceRelativePath::new("Cargo.toml").expect("a valid path"),
+        String::from("[package]\nname = \"first-package\"\n"),
+    );
+    let first = executor
+        .compile_sources("first-package", &sources, &[])
+        .expect("the first compile must run");
+    let second = executor
+        .compile_sources("second-package", &sources, &[])
+        .expect("the second compile must run");
+    assert_eq!(first.exit_code, Some(0), "the first package compiles");
+    assert_eq!(
+        second.exit_code,
+        Some(1),
+        "the second package must not reuse the first package's cached report"
     );
 }
