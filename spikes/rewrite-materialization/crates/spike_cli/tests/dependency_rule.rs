@@ -146,8 +146,10 @@ ra_ap_syntax = "0.1.0"
             .any(|offender| offender.contains("spike_plan")),
         "a target-specific backend reach must fail the graph rule, got {offenders:?}"
     );
-    let candidates: Vec<&String> = package_graph["spike_test_backends"]
-        .iter()
+    let candidates: Vec<&String> = package_graph
+        .get("spike_test_backends")
+        .into_iter()
+        .flatten()
         .filter(|name| name.starts_with("ast-grep") || name.starts_with("ra_ap_"))
         .collect();
     assert_eq!(
