@@ -180,51 +180,67 @@ ONE_HUNDRED_OF_EACH: typ.Final[dict[str, object]] = {
 }
 
 
+class ExcessiveRate(typ.NamedTuple):
+    """Counters whose error rate is over the limit, and the message they give."""
+
+    stats: dict[str, object]
+    message: str
+
+
+class Policy(typ.NamedTuple):
+    """Command-line options, and what they do with an excessive rate."""
+
+    options: list[str]
+    level: str
+    status: int
+
+
 @pytest.mark.parametrize(
-    ("stats", "message"),
+    "rate",
     [
         pytest.param(
-            {"cache_writes": 89, "cache_write_errors": 11},
-            "11 write errors in 100 store attempts (11.0%) exceed the 10% limit",
+            ExcessiveRate(
+                {"cache_writes": 89, "cache_write_errors": 11},
+                "11 write errors in 100 store attempts (11.0%) exceed the 10% limit",
+            ),
             id="eleven-percent-of-stores-failed-to-write",
         ),
         pytest.param(
-            {"cache_timeouts": 11},
-            "11 lookup timeouts in 100 reads (11.0%) exceed the 10% limit",
+            ExcessiveRate(
+                {"cache_timeouts": 11},
+                "11 lookup timeouts in 100 reads (11.0%) exceed the 10% limit",
+            ),
             id="eleven-percent-of-reads-timed-out",
         ),
         pytest.param(
-            {"cache_writes": 123, "cache_write_errors": 336},
-            "336 write errors in 459 store attempts (73.2%) exceed the 10% limit",
+            ExcessiveRate(
+                {"cache_writes": 123, "cache_write_errors": 336},
+                "336 write errors in 459 store attempts (73.2%) exceed the 10% limit",
+            ),
             id="the-pull-request-794-run",
         ),
     ],
 )
 @pytest.mark.parametrize(
-    ("options", "level", "expected_status"),
+    "policy",
     [
-        pytest.param([], "error", 1, id="by-default"),
-        pytest.param(["--error-rates", "fail"], "error", 1, id="fail"),
-        pytest.param(["--error-rates", "warn"], "warning", 0, id="warn"),
+        pytest.param(Policy([], "error", 1), id="by-default"),
+        pytest.param(Policy(["--error-rates", "fail"], "error", 1), id="fail"),
+        pytest.param(Policy(["--error-rates", "warn"], "warning", 0), id="warn"),
     ],
 )
 def test_an_error_rate_above_the_limit_does_what_the_option_says(
-    run_checker: RunChecker,
-    stats: dict[str, object],
-    message: str,
-    options: list[str],
-    level: str,
-    expected_status: int,
+    run_checker: RunChecker, rate: ExcessiveRate, policy: Policy
 ) -> None:
     """The option picks the level and the exit status, never the message.
 
     The message carries the counts and the rate, so an outage stays visible on
     a pull request that it no longer fails.
     """
-    document = _document(**(ONE_HUNDRED_OF_EACH | stats))
-    status, output = run_checker(document, *options)
-    assert status == expected_status, output
-    assert f"::{level}::sccache {message}" in output, output
+    document = _document(**(ONE_HUNDRED_OF_EACH | rate.stats))
+    status, output = run_checker(document, *policy.options)
+    assert status == policy.status, output
+    assert f"::{policy.level}::sccache {rate.message}" in output, output
     assert any(line.startswith("::error::") for line in output) is (status == 1)
 
 
