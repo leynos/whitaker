@@ -326,16 +326,18 @@ tolerance definition; `b2001d117` (710 documentation lines) and `b2322714e`
 | Category      | Budget | Measured at `b2001d117` | Measured at `b2322714e` | Measured in this round | Status            |
 | ------------- | ------ | ----------------------: | ----------------------: | ---------------------: | ----------------- |
 | Files         | 120    | 141                     | 143                     | 151                    | **over by 31**    |
-| Code          | 6,000  | 18,229                  | 18,809                  | 20,748                 | **over by ~246%** |
+| Code          | 6,000  | 18,229                  | 18,809                  | 20,862                 | **over by ~248%** |
 | Fixture data  | 1,200  | 1,106                   | 1,106                   | 1,106                  | within budget     |
 | Configuration | 450    | 323                     | 319                     | 323                    | within budget     |
-| Documentation | 600    | 710                     | 836                     | 1,179                  | over by 579       |
+| Documentation | 600    | 710                     | 836                     | 1,202                  | over by 602       |
 
-The `Measured in this round` column is the ninth-round working-tree measurement
-against `bfda74f9f`: 151 files, code 20,748, fixture data 1,106, configuration
-323 and documentation 1,179 net, the last including this record.
+The `Measured in this round` column is the tenth-round working-tree measurement
+against `bfda74f9f`: 151 files, code 20,862, fixture data 1,106, configuration
+323 and documentation 1,202 net, the last including this record. At the
+ninth-round head `8c03c1eba` the figures were 151 files, 20,748 code, 1,106
+fixture data, 323 configuration and 1,179 documentation net.
 
-Code by area: `spike_harness/src` 9,312, `spike_contract/src` 3,327,
+Code by area: `spike_harness/src` 9,426, `spike_contract/src` 3,327,
 `spike_cli/tests` 2,429, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
 Verus 964, `spike_cli/src` 939, `spike_contract/tests` 683,
 `spike_test_backends/src` 386, root wiring 136, `spike_harness/tests` 93.
@@ -659,6 +661,27 @@ group was eventually signalled, via `signal_group_with` and
 helper whose cleanup fails and a real successful fallback and asserts the
 helper cleanup failure is still reported. The compile-matrix repair was
 confirmed as addressing the previous false-pass case.
+
+## Tenth repair round: TOML-aware multi-line string detection
+
+The assessment of `8c03c1eba` (`14-1-1-execplan-8c03c1eba-20261231T0630Z`,
+reply comment `8246327489`) found one remaining defect:
+`reject_multiline_strings` split each manifest line at the first `#`, so a
+quoted `#` (`codes = ["#", """..."""]`) hid the multi-line delimiter that
+followed it. The proof assessment of the same head
+(`14-1-1-proof-8c03c1eba-20261231T0630Z`, reply comment `8246350095`) found no
+proof defect.
+
+`reject_multiline_strings` now delegates to `line_opening_multiline_string`,
+which carries TOML single-line string state across lines: a `#` inside a basic
+or literal string is ignored, escaped quotes do not close a basic string, and a
+triple delimiter is reported with its line whether it opens the string or
+follows a quoted string. A `#` inside a multi-line string cannot hide the
+delimiter either, because the opening delimiter is reported first. New tests
+cover a quoted `#` before a basic delimiter, a `#` on a multi-line string's
+first line, literal strings, escaped quotes and a literal triple delimiter.
+File size remains under 400 lines and CodeScene health is 10.00 for both files;
+`make spike-rewrite-check` is re-run before this round is committed.
 
 ## Quiet-host `make test` overhead
 

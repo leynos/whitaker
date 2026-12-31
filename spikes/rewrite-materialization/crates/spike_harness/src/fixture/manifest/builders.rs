@@ -116,22 +116,74 @@ fn compile_matrix_problems(compiles: &[super::model::CompileExpectation]) -> Vec
 /// normalized the value by the time it is visible: a `"""` in the source is
 /// the only place the construct is still observable.
 fn reject_multiline_strings(path: &Utf8Path, text: &str) -> Result<(), HarnessError> {
-    for (line_number, line) in text.lines().enumerate() {
-        let trimmed = line.trim_start();
-        // A `#` comment may legitimately mention the delimiter.
-        let code = trimmed.split('#').next().unwrap_or_default();
-        if code.contains("\"\"\"") || code.contains("'''") {
-            return Err(HarnessError::ManifestConstruct {
-                path: path.to_owned(),
-                detail: format!(
-                    "line {} uses a multi-line string; TOML parsers may normalize newlines inside \
-                     it, so record text with explicit \\n and \\r\\n escapes",
-                    line_number + 1
-                ),
-            });
+    line_opening_multiline_string(text).map_or(Ok(()), |at| Err(multiline_string_error(path, at)))
+}
+
+/// Build the refusal for a multi-line string on a one-based line.
+fn multiline_string_error(path: &Utf8Path, at: usize) -> HarnessError {
+    HarnessError::ManifestConstruct {
+        path: path.to_owned(),
+        detail: format!(
+            "line {at} uses a multi-line string; TOML parsers may normalize newlines inside it, \
+             so record text with explicit \\n and \\r\\n escapes"
+        ),
+    }
+}
+
+/// Find the one-based line where a multi-line string opens, if there is one.
+///
+/// Stopping at the first `#` on a line would treat a `#` inside a quoted
+/// string (`codes = ["#"]`) as a comment and miss a delimiter after it.
+/// String state therefore carries across lines: a quoted `#` is ignored and a
+/// triple delimiter is reported as soon as it opens.
+fn line_opening_multiline_string(text: &str) -> Option<usize> {
+    let mut quote = Quote::None;
+    for (index, line) in text.lines().enumerate() {
+        if scan_line(line, &mut quote) {
+            return Some(index + 1);
         }
     }
-    Ok(())
+    None
+}
+
+/// Advance the open single-line `quote` across one manifest line.
+///
+/// Returns true when the line opens a triple-quoted string.
+fn scan_line(line: &str, quote: &mut Quote) -> bool {
+    let mut chars = line.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match (*quote, ch) {
+            (Quote::None, '#') => return false,
+            (Quote::None, '"' | '\'') => {
+                if two_more_quotes(ch, &chars) {
+                    return true;
+                }
+                *quote = if ch == '"' {
+                    Quote::Basic
+                } else {
+                    Quote::Literal
+                };
+            }
+            (Quote::Basic, '\\') => drop(chars.next()),
+            (Quote::Basic, '"') | (Quote::Literal, '\'') => *quote = Quote::None,
+            (Quote::Basic | Quote::Literal | Quote::None, _) => {}
+        }
+    }
+    false
+}
+
+/// Report whether the next two characters repeat `quote`.
+fn two_more_quotes(quote: char, chars: &std::iter::Peekable<std::str::Chars<'_>>) -> bool {
+    let mut look = chars.clone();
+    look.next() == Some(quote) && look.next() == Some(quote)
+}
+
+/// Which single-line TOML string a manifest scanner is currently inside.
+#[derive(Clone, Copy)]
+enum Quote {
+    None,
+    Basic,
+    Literal,
 }
 
 /// Build the intent a manifest describes.

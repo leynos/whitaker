@@ -108,6 +108,68 @@ fn a_comment_may_mention_the_multiline_delimiter() {
 }
 
 #[test]
+fn a_quoted_hash_does_not_hide_a_multiline_string() {
+    let text = MINIMAL.replace("edits = []", "edits = [\"#\", \"\"\"\n#unsafe\n#\"\"\"]");
+    let violation =
+        parse_manifest(path(), &text).expect_err("a delimiter after a quoted # must be refused");
+    assert_eq!(
+        violation.diagnostic_key(),
+        "spike.harness.manifest.construct",
+        "the refusal must name the construct for a delimiter after a quoted #"
+    );
+    assert!(
+        violation.to_string().contains("uses a multi-line string"),
+        "the refusal must name the multi-line string, got {violation}"
+    );
+}
+
+#[test]
+fn a_hash_inside_a_multiline_string_is_still_refused() {
+    let text = MINIMAL.replace("edits = []", "edits = [\"\"\"#\n\"\"\"]");
+    let violation = parse_manifest(path(), &text)
+        .expect_err("a # on a multi-line string's first line must not end the scan");
+    assert!(
+        violation.to_string().contains("uses a multi-line string"),
+        "the refusal must name the multi-line string, got {violation}"
+    );
+}
+
+#[test]
+fn literal_strings_and_escaped_quotes_are_handled() {
+    let literal = MINIMAL.replace(
+        "line_endings = \"lf\"",
+        "line_endings = 'lf' # a '#' inside quotes then \"\"\" in a comment",
+    );
+    assert!(
+        parse_manifest(path(), &literal).is_ok(),
+        "a delimiter inside a comment after a literal string must not be refused"
+    );
+    let escaped = MINIMAL.replace(
+        "compiler_identity = \"57d06900f\"",
+        "compiler_identity = \"57d06900f\\\"\" # escaped quote before \"\"\"",
+    );
+    assert!(
+        parse_manifest(path(), &escaped).is_ok(),
+        "an escaped quote inside a basic string must not open a multi-line string"
+    );
+    let unescaped = MINIMAL.replace(
+        "compiler_identity = \"57d06900f\"",
+        "compiler_identity = \"57d06900f\" # # then \"\"\"",
+    );
+    assert!(
+        parse_manifest(path(), &unescaped).is_ok(),
+        "a closed string must leave the following # with comment semantics"
+    );
+    let literal_multiline = MINIMAL.replace("edits = []", "edits = ['''a''']");
+    let violation = parse_manifest(path(), &literal_multiline)
+        .expect_err("a triple-literal delimiter must be refused");
+    assert!(
+        violation.to_string().contains("uses a multi-line string"),
+        "the refusal must name the multi-line string, got {violation}"
+    );
+}
+
+#[test]
 fn a_missing_required_key_is_refused() {
     let text = MINIMAL.replace("line_endings = \"lf\"\n", "");
     let violation = parse_manifest(path(), &text).expect_err("the key is required");
