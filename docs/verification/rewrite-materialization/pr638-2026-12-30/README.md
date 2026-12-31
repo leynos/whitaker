@@ -325,19 +325,22 @@ tolerance definition; `b2001d117` (710 documentation lines) and `b2322714e`
 
 | Category      | Budget | Measured at `b2001d117` | Measured at `b2322714e` | Measured in this round | Status            |
 | ------------- | ------ | ----------------------: | ----------------------: | ---------------------: | ----------------- |
-| Files         | 120    | 141                     | 143                     | 151                    | **over by 31**    |
-| Code          | 6,000  | 18,229                  | 18,809                  | 20,862                 | **over by ~248%** |
+| Files         | 120    | 141                     | 143                     | 152                    | **over by 32**    |
+| Code          | 6,000  | 18,229                  | 18,809                  | 21,096                 | **over by ~252%** |
 | Fixture data  | 1,200  | 1,106                   | 1,106                   | 1,106                  | within budget     |
 | Configuration | 450    | 323                     | 319                     | 323                    | within budget     |
-| Documentation | 600    | 710                     | 836                     | 1,202                  | over by 602       |
+| Documentation | 600    | 710                     | 836                     | 1,248                  | over by 648       |
 
-The `Measured in this round` column is the tenth-round working-tree measurement
-against `bfda74f9f`: 151 files, code 20,862, fixture data 1,106, configuration
-323 and documentation 1,202 net, the last including this record. At the
-ninth-round head `8c03c1eba` the figures were 151 files, 20,748 code, 1,106
-fixture data, 323 configuration and 1,179 documentation net.
+The `Measured in this round` column is the eleventh-round working-tree
+measurement against `bfda74f9f`: 152 files, code 21,096, fixture data 1,106,
+configuration 323 and documentation 1,248 net, the last including this record
+(`corpus_check_tests.rs` is the new file). At the tenth-round head `7ce5fcde9`
+the figures were 151 files, 20,862 code, 1,106 fixture data, 323 configuration
+and 1,202 documentation net; at the ninth-round head `8c03c1eba` they were 151
+files, 20,748 code, 1,106 fixture data, 323 configuration and 1,179
+documentation net.
 
-Code by area: `spike_harness/src` 9,426, `spike_contract/src` 3,327,
+Code by area: `spike_harness/src` 9,660, `spike_contract/src` 3,327,
 `spike_cli/tests` 2,429, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
 Verus 964, `spike_cli/src` 939, `spike_contract/tests` 683,
 `spike_test_backends/src` 386, root wiring 136, `spike_harness/tests` 93.
@@ -682,6 +685,49 @@ cover a quoted `#` before a basic delimiter, a `#` on a multi-line string's
 first line, literal strings, escaped quotes and a literal triple delimiter.
 File size remains under 400 lines and CodeScene health is 10.00 for both files;
 `make spike-rewrite-check` is re-run before this round is committed.
+
+## Eleventh repair round: fixture identifiers, complete `after/` maps and declared files
+
+The assessment of `7ce5fcde9` (`14-1-1-execplan-7ce5fcde9-20261231T0900Z`,
+reply comment `8249482945`) confirmed the TOML-aware scanner and raised three
+further findings in fixture loading and the corpus check. The proof assessment
+(`14-1-1-proof-7ce5fcde9-20261231T0900Z`, reply comment `8249510743`) found no
+proof defect.
+
+1. **Validate fixture identifiers before using them as paths.**
+   `fixture/loader.rs::load_fixture` now calls `check_fixture_identifier`,
+   which refuses a manifest whose `fixture` value is not one safe path
+   component (empty, leading `.`, `/`, `\`, `:`, NUL or whitespace) or that
+   differs from the directory it was loaded from. The identifier names a
+   package directory in the compiler workspace, so a traversing or absolute
+   value could otherwise direct a removal outside the temporary run directory.
+   New tests `a_fixture_identifier_must_match_its_directory` (traversing and
+   mismatched values) and
+   `a_traversing_identifier_is_refused_and_keeps_a_sentinel_outside_the_run`
+   cover the refusal and prove a sentinel directory outside the run directory
+   is untouched.
+2. **Compare both sides of the `after/` file set.**
+   `fixture/corpus_check.rs::compare_after` now calls
+   `check_after_paths_match`, which reports a path that `after/` holds or that
+   the applied tree holds and `after/` omits, before the byte comparison. The
+   new `corpus_check_tests.rs` regression
+   `an_after_tree_that_omits_an_unedited_file_is_refused` removes `src/beta.rs`
+   from a copied `own002-owned-param` `after/` tree and asserts the check
+   refuses it naming the omitted file.
+3. **Reject source files that the manifest does not declare.**
+   `fixture/loader.rs::load_fixture` now calls `check_no_undeclared_files` after
+   `check_declared_files`, refusing any file in `before/` absent from the
+   manifest's `files` table so an undeclared `build.rs` or module cannot reach
+   the compiler unverified. The parameterized
+   `an_undeclared_fixture_file_is_refused` covers `build.rs` and
+   `src/extra.rs`; the loader test corpus now declares `Cargo.toml` like the
+   primary fixtures.
+
+The loader, corpus check and test files stay under 400 lines and CodeScene
+health is 10.00 for each changed file. Budget remeasure at the eleventh-round
+working tree (net lines, excluding the ExecPlan file and the spike
+`Cargo.lock`): 152 files, code 21,096, fixture data 1,106, configuration 323
+and documentation 1,248 net, the last including this record.
 
 ## Quiet-host `make test` overhead
 

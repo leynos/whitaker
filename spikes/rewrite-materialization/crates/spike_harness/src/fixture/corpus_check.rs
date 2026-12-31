@@ -10,7 +10,7 @@
 //! 1. every capture's range, digests, and literal text agree;
 //! 2. the declared edits canonicalize;
 //! 3. applying them reproduces `after/` byte for byte;
-//! 4. `after/` holds no file `before/` lacks; and
+//! 4. `after/` and the applied tree hold the same complete file set; and
 //! 5. the declared edits are exactly the canonical range set.
 //!
 //! A mismatch reports the bytes actually found, because a hand-authored
@@ -238,23 +238,33 @@ fn compare_after(
             detail: String::from("a success fixture must have an `after/` tree"),
         });
     };
-    check_after_paths_are_applied(manifest, after, applied)?;
+    check_after_paths_match(manifest, after, applied)?;
+    // `check_after_paths_match` proved every `after/` key is in `applied`.
     compare_after_files(manifest, after, applied, edited)
 }
 
-/// Check that every `after/` path also exists in the applied tree.
-fn check_after_paths_are_applied(
+/// Compare the `after/` map and the applied map for complete equality of
+/// their path sets.
+fn check_after_paths_match(
     manifest: &Manifest,
     after: &SourceMap,
     applied: &SourceMap,
 ) -> Result<(), HarnessError> {
-    for path in after.keys() {
-        if !applied.contains_key(path) {
-            return Err(HarnessError::Inconsistent {
-                fixture: manifest.fixture.clone(),
-                detail: format!("`after/` holds `{path}`, which `before/` does not"),
-            });
-        }
+    if let Some(path) = after.keys().find(|path| !applied.contains_key(path)) {
+        return Err(HarnessError::Inconsistent {
+            fixture: manifest.fixture.clone(),
+            detail: format!("`after/` holds `{path}`, which the applied tree does not"),
+        });
+    }
+    if let Some(path) = applied.keys().find(|path| !after.contains_key(path)) {
+        let detail = format!(
+            "the applied tree holds `{path}`, which `after/` omits; the expected output must \
+             include every file"
+        );
+        return Err(HarnessError::Inconsistent {
+            fixture: manifest.fixture.clone(),
+            detail,
+        });
     }
     Ok(())
 }
@@ -267,9 +277,9 @@ fn compare_after_files(
     edited: &BTreeSet<WorkspaceRelativePath>,
 ) -> Result<(), HarnessError> {
     for (path, expected) in after {
-        // A file the plan does not edit must be identical in `before/`. A file
-        // it does edit is compared against the applied text.
-        let actual = applied.get(path).unwrap_or(expected);
+        let Some(actual) = applied.get(path) else {
+            continue;
+        };
         if actual != expected {
             return Err(HarnessError::Inconsistent {
                 fixture: manifest.fixture.clone(),
@@ -340,3 +350,7 @@ pub fn after_digest(sources: &SourceMap) -> Sha256Digest {
     }
     Sha256Digest::of_bytes(accumulated.as_bytes())
 }
+
+#[cfg(test)]
+#[path = "corpus_check_tests.rs"]
+mod tests;

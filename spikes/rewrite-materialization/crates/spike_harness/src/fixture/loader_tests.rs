@@ -3,7 +3,7 @@
 //! Split out of the module file to keep both within the repository's file-size
 //! budget; the tests exercise the same `super::` items as before.
 
-use std::fs;
+use std::{fs, path::Path};
 
 use super::*;
 
@@ -15,19 +15,13 @@ fn corpus() -> tempfile::TempDir {
     fs::create_dir_all(fixture.join("before/src")).expect("the tree must be creatable");
     fs::create_dir_all(fixture.join("after/src")).expect("the tree must be creatable");
     let source = "fn main() {}\n";
+    let cargo = "[package]\nname = \"own001\"\n";
     fs::write(fixture.join("before/src/lib.rs"), source).expect("the file must be writable");
     fs::write(fixture.join("after/src/lib.rs"), source).expect("the file must be writable");
-    fs::write(
-        fixture.join("before/Cargo.toml"),
-        "[package]\nname = \"own001\"\n",
-    )
-    .expect("the manifest must be writable");
-    fs::write(
-        fixture.join("after/Cargo.toml"),
-        "[package]\nname = \"own001\"\n",
-    )
-    .expect("the manifest must be writable");
+    fs::write(fixture.join("before/Cargo.toml"), cargo).expect("the manifest must be writable");
+    fs::write(fixture.join("after/Cargo.toml"), cargo).expect("the manifest must be writable");
     let digest = Sha256Digest::of_bytes(source.as_bytes());
+    let cargo_digest = Sha256Digest::of_bytes(cargo.as_bytes());
     fs::write(
         fixture.join("manifest.toml"),
         format!(
@@ -44,6 +38,7 @@ fn corpus() -> tempfile::TempDir {
                 "may_change = [\"allocation\"]\n",
                 "signature_change = \"none\"\n",
                 "\n[files]\n",
+                "\"Cargo.toml\" = \"{cargo_digest}\"\n",
                 "\"src/lib.rs\" = \"{digest}\"\n",
                 "\n[expect]\n",
                 "kind = \"success\"\n",
@@ -65,16 +60,18 @@ fn corpus() -> tempfile::TempDir {
                 "side = \"after\"\n",
                 "outcome = \"accepted\"\n",
             ),
-            digest = digest
+            digest = digest,
+            cargo_digest = cargo_digest
         ),
     )
     .expect("the manifest must be writable");
     root
 }
 
-fn root_of(directory: &tempfile::TempDir) -> Utf8PathBuf {
-    Utf8PathBuf::from_path_buf(directory.path().to_path_buf())
-        .expect("the temporary path must be UTF-8")
+fn root_of(directory: &tempfile::TempDir) -> Utf8PathBuf { root_of_dir(directory.path()) }
+
+fn root_of_dir(path: &Path) -> Utf8PathBuf {
+    Utf8PathBuf::from_path_buf(path.to_path_buf()).expect("the temporary path must be UTF-8")
 }
 
 #[test]
@@ -163,5 +160,110 @@ fn an_empty_corpus_is_refused() {
     assert!(
         violation.to_string().contains("no fixture directories"),
         "the refusal must say the corpus is empty, got {violation}"
+    );
+}
+
+#[rstest::rstest]
+#[case::traversing("../outside")]
+#[case::mismatched("another-fixture")]
+fn a_fixture_identifier_must_match_its_directory(#[case] identifier: &str) {
+    let directory = corpus();
+    let root = root_of(&directory);
+    let manifest_path = root.join("own001-clone-only-borrow/manifest.toml");
+    let text = fs::read_to_string(&manifest_path).expect("the manifest must be readable");
+    fs::write(
+        &manifest_path,
+        text.replace(
+            "fixture = \"own001-clone-only-borrow\"",
+            &format!("fixture = \"{identifier}\""),
+        ),
+    )
+    .expect("the manifest must be writable");
+    let violation = load_fixture(&root, "own001-clone-only-borrow")
+        .expect_err("an identifier that does not match its directory must be refused");
+    assert!(
+        violation.to_string().contains("fixture identifier")
+            && violation.to_string().contains(identifier),
+        "the refusal must name the identifier rule and `{identifier}`, got {violation}"
+    );
+}
+
+#[test]
+fn a_traversing_identifier_is_refused_and_keeps_a_sentinel_outside_the_run() {
+    let parent = tempfile::tempdir().expect("a temporary directory must be creatable");
+    let run_root = parent.path().join("corpus");
+    fs::create_dir_all(run_root.join("own001-clone-only-borrow"))
+        .expect("the fixture directory must be creatable");
+    let fixture = run_root.join("own001-clone-only-borrow");
+    fs::create_dir_all(fixture.join("before/src")).expect("the tree must be creatable");
+    fs::write(fixture.join("before/src/lib.rs"), "fn main() {}\n")
+        .expect("the source must be writable");
+    fs::write(
+        fixture.join("before/Cargo.toml"),
+        "[package]\nname = \"own001\"\n",
+    )
+    .expect("the manifest must be writable");
+    let traversal = "../outside";
+    fs::write(
+        fixture.join("manifest.toml"),
+        format!(
+            concat!(
+                "fixture = \"{traversal}\"\n",
+                "compiler_identity = \"57d06900f\"\n",
+                "line_endings = \"lf\"\n\ncaptures = []\n",
+                "\n[recipe]\nkind = \"ownership.clone_only_used_by_borrow\"\n",
+                "version = 1\nconfidence = \"review_required\"\n",
+                "checker_requirement = \"nll\"\nmay_change = [\"allocation\"]\n",
+                "signature_change = \"none\"\n\n[files]\n",
+                "\"src/lib.rs\" = \"{digest}\"\n",
+                "\n[expect]\nkind = \"success\"\nedits = []\n",
+                "\n[[expect.compiles]]\nprofile = \"nll\"\nside = \"before\"\n",
+                "outcome = \"accepted\"\n\n[[expect.compiles]]\n",
+                "profile = \"polonius-next\"\nside = \"before\"\noutcome = \"accepted\"\n",
+                "\n[[expect.compiles]]\nprofile = \"nll\"\nside = \"after\"\n",
+                "outcome = \"accepted\"\n\n[[expect.compiles]]\n",
+                "profile = \"polonius-next\"\nside = \"after\"\noutcome = \"accepted\"\n",
+            ),
+            traversal = traversal,
+            digest = Sha256Digest::of_bytes(b"fn main() {}\n")
+        ),
+    )
+    .expect("the manifest must be writable");
+    let sentinel = parent.path().join("outside");
+    fs::create_dir_all(&sentinel).expect("the sentinel directory must be creatable");
+    let keep = sentinel.join("keep.txt");
+    fs::write(&keep, "sentinel").expect("the sentinel must be writable");
+    let root = root_of_dir(&run_root);
+    let violation = load_fixture(&root, "own001-clone-only-borrow")
+        .expect_err("a traversing identifier must be refused");
+    assert!(
+        violation.to_string().contains("safe component"),
+        "the refusal must name the identifier rule, got {violation}"
+    );
+    assert_eq!(
+        fs::read_to_string(&keep).expect("the sentinel must remain readable"),
+        "sentinel",
+        "the sentinel outside the run directory must be untouched"
+    );
+}
+
+#[rstest::rstest]
+#[case::build_script("build.rs", "fn main() {}\n", "build.rs")]
+#[case::rust_module("src/extra.rs", "pub fn extra() {}\n", "src/extra.rs")]
+fn an_undeclared_fixture_file_is_refused(
+    #[case] added: &str,
+    #[case] contents: &str,
+    #[case] expected_path: &str,
+) {
+    let directory = corpus();
+    let root = root_of(&directory);
+    let path = root.join("own001-clone-only-borrow/before").join(added);
+    fs::write(&path, contents).expect("the undeclared file must be writable");
+    let violation = load_fixture(&root, "own001-clone-only-borrow")
+        .expect_err("an undeclared fixture file must be refused");
+    assert!(
+        violation.to_string().contains(expected_path)
+            && violation.to_string().contains("not declared"),
+        "the refusal must name the undeclared file `{expected_path}`, got {violation}"
     );
 }

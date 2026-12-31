@@ -101,6 +101,7 @@ pub fn load_fixture(
     let paths = FixturePaths::new(corpus_root, fixture);
     let text = read_text(&paths.manifest)?;
     let manifest = parse_manifest(&paths.manifest, &text)?;
+    check_fixture_identifier(corpus_root, &paths, fixture, &manifest)?;
     // A `sources` path is resolved relative to the manifest's own directory,
     // which is the natural reading of a path inside a file, and allows a
     // test-only fixture to reuse a primary fixture's tree from another root.
@@ -110,6 +111,7 @@ pub fn load_fixture(
     };
     let before = read_tree(&before_root)?;
     check_declared_files(fixture, &manifest, &before)?;
+    check_no_undeclared_files(fixture, &manifest, &before)?;
     let digests = digests_of(&before);
     let intent = build_intent(&manifest, &digests)?;
     let metadata = build_metadata(&manifest.fixture, &manifest.recipe)?;
@@ -217,8 +219,41 @@ pub fn load_after(
     read_optional_tree(&FixturePaths::new(corpus_root, fixture).after)
 }
 
-/// Check that every declared digest matches a file the `before/` tree holds,
-/// and that no declared file is missing.
+/// Refuse a fixture whose manifest identifier is unsafe or disagrees with its
+/// directory.
+///
+/// The identifier names a package directory in the compiler workspace, so an
+/// absolute or traversing value could direct a removal outside the run
+/// directory; it must also equal the directory it was loaded from.
+fn check_fixture_identifier(
+    corpus_root: &Utf8Path,
+    paths: &FixturePaths,
+    requested: &str,
+    manifest: &Manifest,
+) -> Result<(), HarnessError> {
+    let identifier = &manifest.fixture;
+    let matches = identifier == requested && paths.root.file_name() == Some(requested);
+    if matches && is_safe_identifier(identifier) {
+        return Ok(());
+    }
+    let location = paths.root.strip_prefix(corpus_root).unwrap_or(&paths.root);
+    let detail =
+        format!("fixture identifier `{identifier}` must be a safe component matching `{location}`");
+    Err(HarnessError::Inconsistent {
+        fixture: identifier.clone(),
+        detail,
+    })
+}
+
+/// Report whether `identifier` is a single safe path component.
+fn is_safe_identifier(identifier: &str) -> bool {
+    !identifier.is_empty()
+        && !identifier.starts_with('.')
+        && !identifier.contains(['/', '\\', ':', '\0'])
+        && !identifier.chars().any(char::is_whitespace)
+}
+
+/// Check that every declared file exists in the `before/` tree.
 fn check_declared_files(
     fixture: &str,
     manifest: &Manifest,
@@ -238,6 +273,31 @@ fn check_declared_files(
         }
     }
     Ok(())
+}
+
+/// Refuse any `before/` file the manifest does not declare.
+///
+/// The snapshot check hashes only declared files while the compiler copies
+/// the whole source map, so an undeclared `build.rs` would run unverified.
+fn check_no_undeclared_files(
+    fixture: &str,
+    manifest: &Manifest,
+    before: &SourceMap,
+) -> Result<(), HarnessError> {
+    let declared: std::collections::BTreeSet<_> = manifest
+        .files
+        .keys()
+        .filter_map(|raw| WorkspaceRelativePath::new(raw).ok())
+        .collect();
+    before
+        .keys()
+        .find(|path| !declared.contains(*path))
+        .map_or(Ok(()), |undeclared| {
+            Err(HarnessError::Inconsistent {
+                fixture: String::from(fixture),
+                detail: format!("`{undeclared}` is present in `before/` but not declared"),
+            })
+        })
 }
 
 /// Return every file's digest, keyed by path.
