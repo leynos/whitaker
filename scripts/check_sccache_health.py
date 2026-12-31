@@ -3,26 +3,29 @@
 # requires-python = ">=3.12"
 # dependencies = []
 # ///
-"""Fail a lane whose compiler cache is structurally broken, and warn on noise.
+"""Fail a lane whose compiler cache is broken, and warn when it only struggles.
 
 `scripts/record-sccache-effectiveness.sh` publishes sccache's statistics; this
 reads the JSON it writes and decides whether the lane's cache integration is
 working. A green build says nothing about that: sccache falls back to local
 disk, or fails every store, and still compiles.
 
-Three conditions fail the job, because each is a broken integration rather
-than a bad day:
+Three conditions always fail the job, because each is a broken integration
+rather than a bad day:
 
 - the cache location is not the expected backend, so the server bound
   something other than the store the lane was configured for;
 - sccache handled no compile requests, so it wrapped nothing;
 - every store attempt failed, or every read did, which is the signature of an
   endpoint the server cannot use (Whitaker's runs 33748602187 and 33756048103
-  failed 3,788 of 3,788 stores against GitHub's v2 service);
-- write errors exceed `ERROR_RATE_LIMIT` of the store attempts, or lookup
-  timeouts exceed it of the reads, which is an endpoint failing often enough
-  that the lane is no longer cached in any useful sense, even though some
-  operations still succeed.
+  failed 3,788 of 3,788 stores against GitHub's v2 service).
+
+A fourth condition is a store that works only some of the time: write errors
+exceed `ERROR_RATE_LIMIT` of the store attempts, or lookup timeouts exceed it
+of the reads. `--error-rates` says what that does. `fail`, the default, is for
+`main`, whose writes every branch reads. `warn` is for pull requests: a lost
+write there costs a later compile on the same branch and says nothing about the
+change under review. Either way the message carries the counts and the rate.
 
 sccache records a timed-out lookup as a miss, so timeouts are judged against
 the reads, never the stores: a warm lane stores almost nothing, and one timeout
@@ -60,10 +63,9 @@ from pathlib import Path
 DEFAULT_STATISTICS = Path("sccache-stats.json")
 
 #: The share of store attempts that may fail to write, or of reads that may
-#: time out, before the lane fails. Exceeding it, not reaching it, fails.
+#: time out, before the rate is reported. Exceeding it, not reaching it, counts.
 #: Ten per cent is two orders of magnitude above the measured healthy rate
-#: of about 0.1%, so a noisy proxy still only warns, while a store that
-#: loses one compile in ten is reported as the broken integration it is.
+#: of about 0.1%, so ordinary noise stays below it.
 ERROR_RATE_LIMIT = Fraction(1, 10)
 
 #: Counters whose nonzero value is worth a warning on its own.
@@ -116,8 +118,29 @@ def _exceeds_limit(errors: int, attempts: int) -> bool:
     return attempts > 0 and Fraction(errors, attempts) > ERROR_RATE_LIMIT
 
 
-def _error_rate_failures(stats: Mapping[str, object]) -> list[str]:
-    """Return the failures for error rates above `ERROR_RATE_LIMIT`.
+def _excessive_rate(
+    errors: int, attempts: int, error_name: str, attempt_name: str
+) -> list[str]:
+    """Return one message when ``errors`` exceed the limit, and none otherwise.
+
+    Example
+    -------
+        >>> _excessive_rate(336, 459, "write errors", "store attempts")
+        ['336 write errors in 459 store attempts (73.2%) exceed the 10% limit']
+        >>> _excessive_rate(0, 0, "write errors", "store attempts")
+        []
+    """
+    if not _exceeds_limit(errors, attempts):
+        return []
+    rate = errors / attempts
+    return [
+        f"{errors} {error_name} in {attempts} {attempt_name} ({rate:.1%}) "
+        f"exceed the {float(ERROR_RATE_LIMIT):.0%} limit"
+    ]
+
+
+def _excessive_error_rates(stats: Mapping[str, object]) -> list[str]:
+    """Return a message for each error rate above `ERROR_RATE_LIMIT`.
 
     A store attempt is a write or a write error. sccache counts a lookup that
     timed out as a miss, so the reads are the hits plus the misses and the
@@ -125,7 +148,7 @@ def _error_rate_failures(stats: Mapping[str, object]) -> list[str]:
 
     Example
     -------
-        >>> _error_rate_failures({"cache_hits": 1000, "cache_misses": 1,
+        >>> _excessive_error_rates({"cache_hits": 1000, "cache_misses": 1,
         ...     "cache_timeouts": 1, "cache_writes": 1})
         []
     """
@@ -133,18 +156,10 @@ def _error_rate_failures(stats: Mapping[str, object]) -> list[str]:
     timeouts = _counted(stats.get("cache_timeouts"))
     stores = _counted(stats.get("cache_writes")) + write_errors
     reads = _counted(stats.get("cache_hits")) + _counted(stats.get("cache_misses"))
-    limit = f"{ERROR_RATE_LIMIT.numerator}/{ERROR_RATE_LIMIT.denominator}"
-    checks = (
-        (
-            _exceeds_limit(write_errors, stores),
-            f"{write_errors} write errors in {stores} store attempts exceed {limit}",
-        ),
-        (
-            _exceeds_limit(timeouts, reads),
-            f"{timeouts} lookup timeouts in {reads} reads exceed {limit}",
-        ),
-    )
-    return [message for failed, message in checks if failed]
+    return [
+        *_excessive_rate(write_errors, stores, "write errors", "store attempts"),
+        *_excessive_rate(timeouts, reads, "lookup timeouts", "reads"),
+    ]
 
 
 def _structural_failures(
@@ -176,7 +191,9 @@ def _structural_failures(
     return [message for failed, message in checks if failed]
 
 
-def assess(document: Mapping[str, object], expected: str) -> Assessment:
+def assess(
+    document: Mapping[str, object], expected: str, *, rates_fail: bool = True
+) -> Assessment:
     """Judge one `sccache --show-stats --stats-format json` document.
 
     Parameters
@@ -185,12 +202,15 @@ def assess(document: Mapping[str, object], expected: str) -> Assessment:
         The parsed statistics.
     expected : str
         The prefix the cache location must start with, such as ``ghac``.
+    rates_fail : bool
+        Whether an error rate above `ERROR_RATE_LIMIT` is a failure rather
+        than a warning.
 
     Returns
     -------
     Assessment
-        The structural failures and error rates above `ERROR_RATE_LIMIT`,
-        and a warning for each nonzero error counter.
+        The structural failures, the excessive error rates on the side that
+        ``rates_fail`` names, and a warning for each nonzero error counter.
 
     Example
     -------
@@ -201,16 +221,15 @@ def assess(document: Mapping[str, object], expected: str) -> Assessment:
     stats = document.get("stats", {})
     stats = stats if isinstance(stats, Mapping) else {}
     location = str(document.get("cache_location", ""))
-    failures = [
-        *_structural_failures(stats, location, expected),
-        *_error_rate_failures(stats),
-    ]
+    failures = _structural_failures(stats, location, expected)
+    rates = _excessive_error_rates(stats)
     counters = (*WARNED_COUNTERS, "cache_errors")
     warnings = [
         f"{name} is {count}"
         for name in counters
         if (count := _counted(stats.get(name))) > 0
     ]
+    (failures if rates_fail else warnings).extend(rates)
     return Assessment(tuple(failures), tuple(warnings))
 
 
@@ -221,6 +240,12 @@ def parse_arguments(arguments: Sequence[str] | None = None) -> argparse.Namespac
         "--expect-location",
         required=True,
         help="prefix the reported cache location must start with, such as ghac",
+    )
+    parser.add_argument(
+        "--error-rates",
+        choices=("fail", "warn"),
+        default="fail",
+        help="what an error rate above the limit does (default: %(default)s)",
     )
     parser.add_argument("statistics", nargs="?", type=Path, default=DEFAULT_STATISTICS)
     return parser.parse_args(arguments)
@@ -237,7 +262,11 @@ def main(arguments: Sequence[str] | None = None) -> int:
     if not isinstance(document, Mapping):
         print(f"::error::{options.statistics} is not a statistics object")
         return 1
-    assessment = assess(document, options.expect_location)
+    assessment = assess(
+        document,
+        options.expect_location,
+        rates_fail=options.error_rates == "fail",
+    )
     for warning in assessment.warnings:
         print(f"::warning::sccache {warning}")
     for failure in assessment.failures:

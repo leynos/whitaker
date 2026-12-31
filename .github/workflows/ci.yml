@@ -639,9 +639,12 @@ jobs:
         if: steps.setup-rust.outputs.sccache-status != 'fallback'
         # The statistics are uploaded first, so the evidence survives a
         # failure here. Fails on a broken integration (wrong backend, nothing
-        # wrapped, every store or read failing, or errors above 10% of stores
-        # or reads); isolated errors only warn.
-        run: python3 scripts/check_sccache_health.py --expect-location ghac sccache-stats.json
+        # wrapped, or every store or read failing). Errors above 10% of stores
+        # or reads fail only outside a pull request: every branch reads what
+        # `main` writes, while a pull request's lost writes cost only itself.
+        env:
+          ERROR_RATES: ${{ github.event_name == 'pull_request' && 'warn' || 'fail' }}
+        run: python3 scripts/check_sccache_health.py --expect-location ghac --error-rates "${ERROR_RATES}" sccache-stats.json
 
       - name: Report CI telemetry
         if: always()
