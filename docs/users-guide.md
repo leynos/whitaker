@@ -1463,8 +1463,23 @@ exactly on the limit stays silent.
   the `if` that `assert!` generates.
 - The expansion machinery of formatting and assertion macros. Only authored
   arguments inside them are charged.
-- Functions carrying the built-in `#[test]` attribute. Doctests are not
-  skipped, matching pinned Clippy.
+- Functions a macro makes up: derive output, the test harness, and the wrappers
+  `#[rstest]` writes around a test body and around each case.
+
+**Tests and attributed functions.** Tests meet the same limit as other code.
+`#[test]` functions, `#[rstest]` tests, `#[fixture]` functions, `rstest-bdd`
+step functions, and any other function behind an attribute macro that re-emits
+it are all scored, and each is reported once at its name, however many cases it
+has. This departs from Clippy, which skips `#[test]` functions and every
+function whose span a macro generated. The lint decides by the function's name:
+a name a person wrote is scored. A function whose body braces a macro wrote is
+reported only when it holds an authored `if`, `match`, guard or `return`. An
+expression written inside `#[case(..)]` is charged to the wrapper for that case.
+
+Releases before this rule scored none of these functions, so upgrading the
+suite can report tests that were silent before. Split the test or its helper,
+or, where the branching is the point, annotate the function with
+`#[expect(macro_aware_cognitive_complexity, reason = "…")]`.
 
 **Functions and closures.** Every function, method and closure is a separate
 scoring unit. A closure written in source anchors on its declaration header and
@@ -1485,6 +1500,9 @@ the only record rustc keeps of where a token came from. The consequences are:
   authored, so the lint charges it.
 - A procedural macro that re-emits authored tokens at its own call site makes
   that control flow look generated, so the lint does not charge it.
+- A macro that renames a function, or gives its name a span of the macro's own,
+  leaves nothing to show that a person wrote the function, so it is not scored.
+  The same applies to a `macro_rules!` definition that spells the name itself.
 - Control-flow macros such as `tokio::select!` and `anyhow::ensure!` add no
   charge for the branching they generate. Authored expressions passed to them
   are still charged.
@@ -1516,7 +1534,8 @@ Then replace `#[expect(clippy::cognitive_complexity)]` with
 Scores are usually equal to or lower than Clippy's. They can be higher when a
 macro-generated `return` no longer offsets an authored branch through the
 return adjustment, because generated returns are discarded before the
-adjustment is computed.
+adjustment is computed. The lint also reports functions Clippy never scores:
+tests and functions behind attribute macros.
 
 **Diagnostic.** The warning names the body, its total and the limit, and
 carries a note explaining that macro-generated branching was excluded:

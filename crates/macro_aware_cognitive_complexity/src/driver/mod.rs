@@ -14,12 +14,10 @@ mod traversal;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashSet;
-
 use rustc_hir as hir;
 use rustc_hir::{def_id::LocalDefId, intravisit::FnKind};
 use rustc_lint::{LateContext, LateLintPass};
-use rustc_span::{Span, sym};
+use rustc_span::Span;
 use whitaker_common::{Localizer, get_localizer_for_lint, i18n::MessageKey};
 use whitaker_lint_core::SharedConfig;
 
@@ -33,7 +31,6 @@ const MESSAGE_KEY: MessageKey<'static> = MessageKey::new(LINT_NAME);
 pub struct MacroAwareCognitiveComplexity {
     max_complexity: u64,
     localizer: Localizer,
-    harness_test_functions: HashSet<hir::HirId>,
 }
 
 impl Default for MacroAwareCognitiveComplexity {
@@ -41,7 +38,6 @@ impl Default for MacroAwareCognitiveComplexity {
         Self {
             max_complexity: DEFAULT_MAX_COMPLEXITY,
             localizer: Localizer::new(None),
-            harness_test_functions: HashSet::new(),
         }
     }
 }
@@ -71,41 +67,23 @@ mod registration {
 
 pub use registration::MACRO_AWARE_COGNITIVE_COMPLEXITY;
 
-impl MacroAwareCognitiveComplexity {
-    /// Report whether a function is a `#[test]` function.
-    ///
-    /// Pinned Clippy skips `#[test]` functions but not doctests; this matches
-    /// that choice. Two checks are needed because the marker moves during
-    /// expansion. Outside a test build the function may still carry the
-    /// attribute, and `TyCtxt::has_attr` is unavailable at this pin, so the
-    /// resolved HIR attributes are inspected directly. In a `--test` build
-    /// rustc has already consumed the attribute, so membership in the crate's
-    /// harness-descriptor set is what identifies the test.
-    fn is_test_function(&self, cx: &LateContext<'_>, def_id: LocalDefId) -> bool {
-        let hir_id = cx.tcx.local_def_id_to_hir_id(def_id);
-        self.harness_test_functions.contains(&hir_id)
-            || cx
-                .tcx
-                .hir_attrs(hir_id)
-                .iter()
-                .any(|attribute| attribute.has_name(sym::test))
-    }
+/// Report whether a macro made this function or closure, rather than a person.
+///
+/// The anchor decides (RFC 0010 section 7.5). An attribute macro that re-emits
+/// a function gives the item a generated span, but the name is still the one a
+/// person wrote. A closure has no name, so a macro-made one is recognized by
+/// its own span: the walker enters it, and scoring it here as well would report
+/// its contents twice.
+fn is_macro_made(kind: FnKind<'_>, span: Span, anchor: Span) -> bool {
+    let generated_closure = matches!(kind, FnKind::Closure) && span.from_expansion();
+    generated_closure || whitaker_lint_core::hir::node_origin::is_generated(anchor)
 }
 
 impl<'tcx> LateLintPass<'tcx> for MacroAwareCognitiveComplexity {
-    fn check_crate(&mut self, cx: &LateContext<'tcx>) {
+    fn check_crate(&mut self, _cx: &LateContext<'tcx>) {
         self.max_complexity = load_configuration().max_complexity;
         let shared_config = SharedConfig::load();
         self.localizer = get_localizer_for_lint(LINT_NAME, shared_config.locale());
-        // A `--test` build consumes `#[test]` during expansion and moves the
-        // marker onto a generated descriptor, so the authored function keeps
-        // no attribute to inspect. Collecting the descriptors once per crate
-        // keeps that lookup out of the per-function path.
-        self.harness_test_functions = if cx.tcx.sess.opts.test {
-            whitaker_lint_core::hir::collect_harness_test_functions(cx)
-        } else {
-            HashSet::new()
-        };
     }
 
     // @codescene(disable:"Excess Number of Function Arguments") LateLintPass trait signature
@@ -121,12 +99,7 @@ impl<'tcx> LateLintPass<'tcx> for MacroAwareCognitiveComplexity {
     ) {
         let anchor = anchor::resolve(cx, kind, span, def_id);
 
-        // Both predicates are needed. `from_expansion` is rustc's own
-        // predicate and rejects bodies that a macro generated; `is_generated`
-        // classifies desugarings as authored, so it catches macro-written
-        // source that rustc did not mark on the function span.
-        if span.from_expansion() || whitaker_lint_core::hir::node_origin::is_generated(anchor.span)
-        {
+        if is_macro_made(kind, span, anchor.span) {
             return;
         }
 
@@ -138,15 +111,21 @@ impl<'tcx> LateLintPass<'tcx> for MacroAwareCognitiveComplexity {
             return;
         }
 
-        if self.is_test_function(cx, def_id) {
-            return;
-        }
-
         let Some(root) = traversal::body_root(cx, body, anchor::is_async(kind)) else {
             return;
         };
 
         let events = traversal::collect_events(cx, root);
+
+        // A macro that writes a whole function writes its braces too: the
+        // wrapper `#[rstest]` puts round each case, or a derived method named
+        // after a field. Such a function can carry an authored name, so it
+        // reports only when the author wrote something in it that charges.
+        if whitaker_lint_core::hir::node_origin::is_generated(root.span)
+            && !policy::has_authored_charge(&events)
+        {
+            return;
+        }
         let returns_result = traversal::body_returns_result(cx, root);
         let score = policy::score(&events, returns_result);
 

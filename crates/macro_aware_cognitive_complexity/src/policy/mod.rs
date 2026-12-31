@@ -209,6 +209,26 @@ impl Score {
     pub const fn exceeds(self, limit: u64) -> bool { self.total > limit }
 }
 
+/// Report whether the author wrote any branch, guard or `return` in the body.
+///
+/// # Examples
+///
+/// ```
+/// use macro_aware_cognitive_complexity::policy::{Event, Observed, has_authored_charge};
+/// use whitaker_common::node_origin::NodeOrigin;
+///
+/// let generated = Event::new(Observed::Branch, NodeOrigin::Generated);
+/// let authored = Event::new(Observed::Branch, NodeOrigin::Authored);
+/// assert!(!has_authored_charge(&[generated]));
+/// assert!(has_authored_charge(&[generated, authored]));
+/// ```
+#[must_use]
+pub fn has_authored_charge(events: &[Event]) -> bool {
+    events
+        .iter()
+        .any(|event| !event.origin.is_generated() && ChargeClass::of(event.observed).is_some())
+}
+
 /// Score one selected body's ordered event stream.
 ///
 /// Generated events are discarded before any state changes, so they neither
