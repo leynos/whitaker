@@ -326,14 +326,16 @@ tolerance definition; `b2001d117` (710 documentation lines) and `b2322714e`
 | Category      | Budget | Measured at `b2001d117` | Measured at `b2322714e` | Measured in this round | Status            |
 | ------------- | ------ | ----------------------: | ----------------------: | ---------------------: | ----------------- |
 | Files         | 120    | 141                     | 143                     | 159                    | **over by 39**    |
-| Code          | 6,000  | 18,229                  | 18,809                  | 22,983                 | **over by ~283%** |
+| Code          | 6,000  | 18,229                  | 18,809                  | 23,107                 | **over by ~285%** |
 | Fixture data  | 1,200  | 1,106                   | 1,106                   | 1,106                  | within budget     |
 | Configuration | 450    | 323                     | 319                     | 323                    | within budget     |
-| Documentation | 600    | 710                     | 836                     | 1,641                  | over by 1,041     |
+| Documentation | 600    | 710                     | 836                     | 1,675                  | over by 1,075     |
 
-The `Measured in this round` column is the twenty-third-round working-tree
-measurement against `bfda74f9f`: 159 files, code 22,983, fixture data 1,106,
-configuration 323 and documentation 1,641 net, the last including this record
+The `Measured in this round` column is the twenty-fourth-round working-tree
+measurement against `bfda74f9f`: 159 files, code 23,107, fixture data 1,106,
+configuration 323 and documentation 1,675 net, the last including this record.
+At the twenty-third-round head `2a97c7214` the figures were 159 files, 22,983
+code, 1,106 fixture data, 323 configuration and 1,641 documentation net
 (`corpus_check_tests.rs`, `loader_checks.rs`, `loader_tree.rs`,
 `loader_checks_tests.rs`, `loader_sources.rs` and `loader_sources_tests.rs` are
 new files, extracted from `loader.rs` and `loader_tests.rs` to keep every file
@@ -343,7 +345,7 @@ head `7ce5fcde9` the figures were 151 files, 20,862 code, 1,106 fixture data,
 `8c03c1eba` they were 151 files, 20,748 code, 1,106 fixture data, 323
 configuration and 1,179 documentation net.
 
-Code by area: `spike_harness/src` 11,547, `spike_contract/src` 3,327,
+Code by area: `spike_harness/src` 11,671, `spike_contract/src` 3,327,
 `spike_cli/tests` 2,429, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
 Verus 964, `spike_cli/src` 939, `spike_contract/tests` 683,
 `spike_test_backends/src` 386, root wiring 136, `spike_harness/tests` 93.
@@ -1118,6 +1120,38 @@ OS/architecture; non-Unix targets pass no raw flags and rely on the post-open
 name check. `loader_entry_tests.rs` adds a symlink-open test that replaces the
 symlink with its target afterwards, a FIFO reader test, and a loader-level FIFO
 test (`a_fifo_named_like_a_fixture_file_is_refused_without_blocking`).
+
+All fixture files stay under 400 lines and CodeScene health is 10.00 for each
+changed file. Budget figures are recorded in the budget table.
+
+## Twenty-fourth repair round: post-open identity check for fallback resolvers
+
+The ExecPlan assessment of `2a97c7214`
+(`14-1-1-execplan-2a97c7214-20261231T2415Z`, reply comment `8264668688`) raised
+one finding: `cap-primitives` does not take its final-component follow policy
+from the Unix `O_NOFOLLOW` flag, and its manual resolver can follow a symbolic
+link when `O_NOFOLLOW` is set, so a followed link could pass the open before
+the name check. The assessment asked for the dependency's final-component
+follow policy to be set to no-follow, or for an equivalent capability-safe
+mechanism, while preserving the ExecPlan's dependency authorization. The proof
+assessment (`14-1-1-proof-2a97c7214-20261231T2415Z`, reply comment
+`8264695120`) again answered "Yes. The proof supports the stated sequence
+model".
+
+`cap-std` 4.0.3 does not re-export `FollowSymlinks` or a no-follow open, and a
+direct `cap-primitives` or `cap-fs-ext` dependency would exceed the plan's
+authorized dependency set, so the round uses an equivalent capability-safe
+check instead. `open_entry_candidate` and `read_regular_file` open the entry
+with `O_NOFOLLOW | O_NONBLOCK`, then compare the opened handle's metadata
+(device and inode on Unix) with the non-following metadata of the name. A
+fallback resolver that followed a symbolic link yields the target's identity or
+a symbolic-link entry, which the comparison refuses as
+`EntryOpenError::Symlink` or `EntryOpenError::Changed`. `require_same_entry`,
+`require_same_file` and `require_matching_entry` share this check, and
+`loader_entry_tests.rs` adds a test that opens the link targets directly to
+simulate the follow fallback and confirms both the directory and file checks
+refuse them. The Linux `openat2` path is also covered by the existing
+symlink-open tests.
 
 All fixture files stay under 400 lines and CodeScene health is 10.00 for each
 changed file. Budget figures are recorded in the budget table.

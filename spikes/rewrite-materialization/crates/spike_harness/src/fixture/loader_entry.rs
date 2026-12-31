@@ -103,59 +103,162 @@ fn entry_open_options() -> cap_std::fs::OpenOptions {
 
 /// Open the directory entry `name` beneath `parent`, retaining its capability.
 ///
-/// The open is the only inspection of the entry: no metadata is inspected
-/// before the open, and the open itself refuses to follow a symbolic link, so
-/// a transient symlink at the name cannot be traversed. A name that is a
-/// symbolic link is reported as [`EntryOpenError::Symlink`]; the returned
-/// capability must still be checked with [`verify_entry_name`] before its
-/// contents are read.
+/// The open uses the no-follow and non-blocking flags, and the opened
+/// directory is then required to match the name's non-following metadata.
+/// Because `cap-primitives` can fall back to a manual resolver that follows a
+/// symlink even when `O_NOFOLLOW` is set, the identity check compares the
+/// opened handle with the name's entry without following it: a resolver that
+/// followed a symbolic link reports a different identity and is refused. A
+/// name that is a symbolic link at that check is reported as
+/// [`EntryOpenError::Symlink`]; the returned capability must still be checked
+/// with [`verify_entry_name`] before its contents are read.
 pub(super) fn open_entry_candidate(parent: &Dir, name: &str) -> Result<Dir, EntryOpenError> {
-    match parent.open_with(name, &entry_open_options()) {
-        Ok(file) => {
-            let opened = Dir::from_std_file(file.into_std());
-            let metadata = opened.dir_metadata().map_err(EntryOpenError::Io)?;
-            if metadata.is_dir() {
-                Ok(opened)
-            } else {
-                Err(EntryOpenError::NotDirectory)
-            }
+    let file = parent
+        .open_with(name, &entry_open_options())
+        .map_err(|error| classify_open_error(parent, name, error, false))?;
+    let opened = Dir::from_std_file(file.into_std());
+    let metadata = opened.dir_metadata().map_err(EntryOpenError::Io)?;
+    if !metadata.is_dir() {
+        return Err(EntryOpenError::NotDirectory);
+    }
+    require_same_entry(parent, name, &metadata)?;
+    Ok(opened)
+}
+
+/// Read the non-following metadata of `name`, mapping absence to `Changed`.
+fn current_entry_metadata(
+    parent: &Dir,
+    name: &str,
+) -> Result<cap_std::fs::Metadata, EntryOpenError> {
+    match parent.symlink_metadata(name) {
+        Ok(metadata) => Ok(metadata),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(EntryOpenError::Changed),
+        Err(error) => Err(EntryOpenError::Io(error)),
+    }
+}
+
+/// The kind of entry a post-open identity check expects at a name.
+#[derive(Clone, Copy)]
+enum EntryKind {
+    Directory,
+    RegularFile,
+}
+
+impl EntryKind {
+    /// Return the refusal reported when the entry has the wrong kind.
+    const fn mismatch(self) -> EntryOpenError {
+        match self {
+            Self::Directory => EntryOpenError::NotDirectory,
+            Self::RegularFile => EntryOpenError::NotRegularFile,
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            Err(EntryOpenError::Missing(error))
+    }
+
+    /// Return whether `metadata` describes an entry of this kind.
+    fn accepts(self, metadata: &cap_std::fs::Metadata) -> bool {
+        match self {
+            Self::Directory => metadata.is_dir(),
+            Self::RegularFile => metadata.is_file(),
         }
-        Err(error) => match parent.symlink_metadata(name) {
-            Ok(metadata) if metadata.file_type().is_symlink() => Err(EntryOpenError::Symlink),
-            Ok(metadata) if !metadata.is_dir() => Err(EntryOpenError::NotDirectory),
-            _ => Err(EntryOpenError::Io(error)),
-        },
+    }
+
+    /// Return whether `opened` and `current` describe the same entry.
+    fn same(self, opened: &cap_std::fs::Metadata, current: &cap_std::fs::Metadata) -> bool {
+        match self {
+            Self::Directory => same_directory(opened, current),
+            Self::RegularFile => same_file(opened, current),
+        }
+    }
+}
+
+/// Require the entry at `name` to be a non-symlink directory matching `opened`.
+fn require_same_entry(
+    parent: &Dir,
+    name: &str,
+    opened: &cap_std::fs::Metadata,
+) -> Result<(), EntryOpenError> {
+    require_matching_entry(parent, name, opened, EntryKind::Directory)
+}
+
+/// Require the entry at `name` to be a regular file matching `opened`.
+fn require_same_file(
+    parent: &Dir,
+    name: &str,
+    opened: &cap_std::fs::Metadata,
+) -> Result<(), EntryOpenError> {
+    require_matching_entry(parent, name, opened, EntryKind::RegularFile)
+}
+
+/// Require `name` to be a non-symlink entry of `kind` whose identity matches `opened`.
+fn require_matching_entry(
+    parent: &Dir,
+    name: &str,
+    opened: &cap_std::fs::Metadata,
+    kind: EntryKind,
+) -> Result<(), EntryOpenError> {
+    if !kind.accepts(opened) {
+        return Err(kind.mismatch());
+    }
+    let current = current_entry_metadata(parent, name)?;
+    if current.file_type().is_symlink() {
+        return Err(EntryOpenError::Symlink);
+    }
+    if !kind.accepts(&current) {
+        return Err(kind.mismatch());
+    }
+    if !kind.same(opened, &current) {
+        return Err(EntryOpenError::Changed);
+    }
+    Ok(())
+}
+
+/// Classify an open failure by the name's current non-following metadata.
+fn classify_open_error(
+    parent: &Dir,
+    name: &str,
+    error: std::io::Error,
+    expect_file: bool,
+) -> EntryOpenError {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        return EntryOpenError::Missing(error);
+    }
+    match parent.symlink_metadata(name) {
+        Ok(metadata) if metadata.file_type().is_symlink() => EntryOpenError::Symlink,
+        Ok(metadata) if metadata.is_dir() => EntryOpenError::NotDirectory,
+        Ok(metadata) if metadata.is_file() && expect_file => EntryOpenError::Io(error),
+        Ok(_) => EntryOpenError::NotRegularFile,
+        Err(_) => EntryOpenError::Io(error),
     }
 }
 
 /// Open and read a regular file entry without following a symbolic link.
 ///
 /// The open is non-blocking and the opened handle's metadata must report a
-/// regular file, so a FIFO or device named like a fixture file is refused
-/// without blocking and a symbolic link is refused by the open itself.
+/// regular file, and it must match the name's non-following metadata, so a
+/// FIFO or device named like a fixture file is refused without blocking and a
+/// symbolic link followed by a fallback resolver is refused by the comparison.
 pub(super) fn read_regular_file(parent: &Dir, name: &str) -> Result<Vec<u8>, EntryOpenError> {
     use std::io::Read as _;
     let mut file = parent
         .open_with(name, &entry_open_options())
-        .map_err(|error| match error.kind() {
-            std::io::ErrorKind::NotFound => EntryOpenError::Missing(error),
-            _ => match parent.symlink_metadata(name) {
-                Ok(metadata) if metadata.file_type().is_symlink() => EntryOpenError::Symlink,
-                Ok(metadata) if metadata.is_file() => EntryOpenError::Io(error),
-                Ok(_) => EntryOpenError::NotRegularFile,
-                Err(_) => EntryOpenError::Io(error),
-            },
-        })?;
+        .map_err(|error| classify_open_error(parent, name, error, true))?;
     let metadata = file.metadata().map_err(EntryOpenError::Io)?;
-    if !metadata.is_file() {
-        return Err(EntryOpenError::NotRegularFile);
-    }
+    require_same_file(parent, name, &metadata)?;
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).map_err(EntryOpenError::Io)?;
     Ok(bytes)
+}
+
+/// Return whether `opened` and `current` describe the same regular file.
+#[cfg(unix)]
+fn same_file(opened: &cap_std::fs::Metadata, current: &cap_std::fs::Metadata) -> bool {
+    use cap_std::fs::MetadataExt as _;
+    current.is_file() && opened.dev() == current.dev() && opened.ino() == current.ino()
+}
+
+/// Return whether `opened` and `current` describe the same regular file.
+#[cfg(not(unix))]
+fn same_file(opened: &cap_std::fs::Metadata, current: &cap_std::fs::Metadata) -> bool {
+    opened.is_file() && current.is_file() && opened.len() == current.len()
 }
 
 /// Verify that `name` beneath `parent` still names `opened`.
@@ -170,23 +273,7 @@ pub(super) fn verify_entry_name(
     opened: &Dir,
 ) -> Result<(), EntryOpenError> {
     let opened_metadata = opened.dir_metadata().map_err(EntryOpenError::Io)?;
-    let current = match parent.symlink_metadata(name) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Err(EntryOpenError::Changed);
-        }
-        Err(error) => return Err(EntryOpenError::Io(error)),
-    };
-    if current.file_type().is_symlink() {
-        return Err(EntryOpenError::Symlink);
-    }
-    if !current.is_dir() {
-        return Err(EntryOpenError::NotDirectory);
-    }
-    if !same_directory(&opened_metadata, &current) {
-        return Err(EntryOpenError::Changed);
-    }
-    Ok(())
+    require_same_entry(parent, name, &opened_metadata)
 }
 
 /// Open `name` beneath `parent` and verify the name still refers to it.

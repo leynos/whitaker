@@ -175,3 +175,40 @@ fn a_regular_file_reader_refuses_a_fifo_without_blocking() {
         "the refusal must report a non-regular file"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_followed_by_a_fallback_resolver_is_refused_by_the_post_open_check() {
+    use std::os::unix::fs::symlink;
+    let (_workspace, root, parent) = workspace_root();
+    let real_dir = root.join("real-dir");
+    fs::create_dir_all(&real_dir).expect("the target directory must be creatable");
+    fs::write(real_dir.join("real.rs"), "fn main() {}\n")
+        .expect("the target file must be writable");
+    symlink("real-dir", root.join("link-dir")).expect("the directory symlink must be creatable");
+    symlink("real-dir/real.rs", root.join("link.rs")).expect("the file symlink must be creatable");
+    // Simulate the manual resolver following the symlinks: the opened handles
+    // are the targets, and the post-open checks must still refuse the links.
+    let followed_dir = parent
+        .open_dir("link-dir")
+        .expect("open_dir follows a directory symlink");
+    let dir_metadata = followed_dir
+        .dir_metadata()
+        .expect("the followed directory must have metadata");
+    let dir_refusal = require_same_entry(&parent, "link-dir", &dir_metadata)
+        .expect_err("a followed directory symlink must be refused");
+    assert!(
+        matches!(dir_refusal, EntryOpenError::Symlink),
+        "the refusal must report the symbolic link"
+    );
+    let followed_file = parent.open("link.rs").expect("open follows a file symlink");
+    let file_metadata = followed_file
+        .metadata()
+        .expect("the followed file must have metadata");
+    let file_refusal = require_same_file(&parent, "link.rs", &file_metadata)
+        .expect_err("a followed file symlink must be refused");
+    assert!(
+        matches!(file_refusal, EntryOpenError::Symlink),
+        "the refusal must report the symbolic link"
+    );
+}
