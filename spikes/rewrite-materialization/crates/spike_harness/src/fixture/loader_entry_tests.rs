@@ -178,81 +178,6 @@ fn a_regular_file_reader_refuses_a_fifo_without_blocking() {
 
 #[cfg(unix)]
 #[test]
-fn a_followed_symlink_with_the_target_moved_into_the_name_is_refused() {
-    assert_followed_symlink_with_moved_target_is_refused();
-}
-
-/// Simulate a fallback resolver following a transient symlink and the target
-/// being moved into the checked name before the identity check.
-#[cfg(unix)]
-fn assert_followed_symlink_with_moved_target_is_refused() {
-    use std::os::unix::fs::symlink;
-    let (_workspace, root, parent) = workspace_root();
-    let inside = root.join("inside");
-    let target_dir = root.join("target-dir");
-    fs::create_dir_all(&inside).expect("the inspected directory must be creatable");
-    fs::create_dir_all(&target_dir).expect("the target directory must be creatable");
-    let inspected_dir = parent
-        .symlink_metadata("inside")
-        .expect("the inspected directory must have metadata");
-    // Simulate the manual resolver: inspection sees `inside`, the name is
-    // swapped for a symlink to `target-dir`, the open follows the symlink,
-    // and the target is then moved into the checked name before the identity
-    // check.
-    fs::remove_dir_all(&inside).expect("the inspected directory must be removable");
-    symlink("target-dir", &inside).expect("the directory symlink must be creatable");
-    let opened_dir = parent
-        .open_dir("inside")
-        .expect("open_dir follows the directory symlink");
-    fs::remove_file(&inside).expect("the symlink must be removable");
-    fs::rename(&target_dir, &inside).expect("the target directory must be movable");
-    let opened_dir_metadata = opened_dir
-        .dir_metadata()
-        .expect("the followed directory must have metadata");
-    // The post-open name check alone would accept this sequence; the pre-open
-    // inspection identity is what refuses it.
-    require_same_entry(&parent, "inside", &opened_dir_metadata)
-        .expect("the name check alone would accept the moved target");
-    let dir_refusal =
-        require_same_as_inspected(&opened_dir_metadata, &inspected_dir, EntryKind::Directory)
-            .expect_err("a followed symlink with the target moved into the name must be refused");
-    assert!(
-        matches!(dir_refusal, EntryOpenError::Changed),
-        "the refusal must report the changed directory"
-    );
-
-    let target_file = root.join("target.rs");
-    fs::write(root.join("real.rs"), "fn main() {}\n").expect("the inspected file must be writable");
-    fs::write(&target_file, "fn other() {}\n").expect("the target file must be writable");
-    let inspected_file = parent
-        .symlink_metadata("real.rs")
-        .expect("the inspected file must have metadata");
-    fs::remove_file(root.join("real.rs")).expect("the inspected file must be removable");
-    symlink("target.rs", root.join("real.rs")).expect("the file symlink must be creatable");
-    let followed_file = parent
-        .open("real.rs")
-        .expect("open follows the file symlink");
-    fs::remove_file(root.join("real.rs")).expect("the symlink must be removable");
-    fs::rename(&target_file, root.join("real.rs")).expect("the target file must be movable");
-    let opened_file_metadata = followed_file
-        .metadata()
-        .expect("the followed file must have metadata");
-    require_same_file(&parent, "real.rs", &opened_file_metadata)
-        .expect("the name check alone would accept the moved target");
-    let file_refusal = require_same_as_inspected(
-        &opened_file_metadata,
-        &inspected_file,
-        EntryKind::RegularFile,
-    )
-    .expect_err("a followed file symlink with the target moved into the name must be refused");
-    assert!(
-        matches!(file_refusal, EntryOpenError::Changed),
-        "the refusal must report the changed file"
-    );
-}
-
-#[cfg(unix)]
-#[test]
 fn a_symlink_to_the_inspected_entry_is_refused() {
     use std::os::unix::fs::symlink;
     let (_workspace, root, parent) = workspace_root();
@@ -365,5 +290,101 @@ fn manual_resolver_follow_scenario_is_refused() {
     assert!(
         matches!(file_refusal, EntryOpenError::Symlink),
         "the refusal must report the file symbolic link"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_recreated_entry_after_open_is_refused() {
+    let (_workspace, root, parent) = workspace_root();
+    let dir_name = root.join("dir");
+    fs::create_dir_all(&dir_name).expect("the directory must be creatable");
+    let opened_dir = open_entry_candidate(&parent, "dir").expect("the directory must open");
+    fs::remove_dir_all(&dir_name).expect("the opened directory must be removable");
+    fs::create_dir_all(&dir_name).expect("the replacement directory must be creatable");
+    let dir_refusal = verify_entry_name(&parent, "dir", &opened_dir)
+        .expect_err("a directory recreated after its open must be refused");
+    assert!(
+        matches!(dir_refusal, EntryOpenError::Changed),
+        "the refusal must report the changed directory"
+    );
+
+    let file_name = root.join("file.rs");
+    fs::write(&file_name, "fn main() {}\n").expect("the file must be writable");
+    let opened_file = open_entry_file(&parent, "file.rs").expect("the file must open");
+    let file_metadata = opened_file
+        .metadata()
+        .expect("the opened file must have metadata");
+    fs::remove_file(&file_name).expect("the opened file must be removable");
+    fs::write(&file_name, "fn other() {}\n").expect("the replacement file must be writable");
+    let file_refusal = require_same_file(&parent, "file.rs", &file_metadata)
+        .expect_err("a file recreated after its open must be refused");
+    assert!(
+        matches!(file_refusal, EntryOpenError::Changed),
+        "the refusal must report the changed file"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_descriptor_directory_is_procfs_on_linux() {
+    assert_eq!(
+        fd_directory(),
+        "/proc/self/fd",
+        "the Linux entry open uses the procfs descriptor directory"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_swap_after_inspection_is_refused_by_the_kernel_open() {
+    use std::os::unix::fs::symlink;
+    let (_workspace, root, parent) = workspace_root();
+    let dir_name = root.join("dir");
+    let sibling_dir = root.join("sibling-dir");
+    fs::create_dir_all(&dir_name).expect("the directory must be creatable");
+    fs::create_dir_all(&sibling_dir).expect("the sibling directory must be creatable");
+    // The entry is inspected, then swapped for a symlink before the open.
+    parent
+        .symlink_metadata("dir")
+        .expect("the directory must be inspectable");
+    fs::rename(&dir_name, &sibling_dir).expect("the directory must be movable");
+    symlink("sibling-dir", &dir_name).expect("the directory symlink must be creatable");
+    let dir_refusal = open_entry_directory(&parent, "dir")
+        .expect_err("the kernel no-follow open must refuse the swapped directory");
+    assert!(
+        matches!(dir_refusal, EntryOpenError::Symlink),
+        "the refusal must report the directory symbolic link"
+    );
+    let file_name = root.join("file.rs");
+    let sibling_file = root.join("sibling.rs");
+    fs::write(&file_name, "fn main() {}\n").expect("the file must be writable");
+    fs::write(&sibling_file, "fn main() {}\n").expect("the sibling file must be writable");
+    parent
+        .symlink_metadata("file.rs")
+        .expect("the file must be inspectable");
+    fs::rename(&file_name, &sibling_file).expect("the file must be movable");
+    symlink("sibling.rs", &file_name).expect("the file symlink must be creatable");
+    let file_refusal = read_regular_file(&parent, "file.rs")
+        .expect_err("the kernel no-follow open must refuse the swapped file");
+    assert!(
+        matches!(file_refusal, EntryOpenError::Symlink),
+        "the refusal must report the file symbolic link"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_missing_descriptor_directory_is_reported() {
+    let refusal = require_fd_directory("/nonexistent-fd-directory-for-test")
+        .expect_err("a missing descriptor directory must be refused");
+    assert_eq!(
+        refusal.kind(),
+        std::io::ErrorKind::NotFound,
+        "the refusal must report a missing descriptor directory"
+    );
+    assert!(
+        refusal.to_string().contains("requires the"),
+        "the refusal must name the descriptor-directory requirement"
     );
 }
