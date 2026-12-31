@@ -1469,17 +1469,25 @@ exactly on the limit stays silent.
 **Tests and attributed functions.** Tests meet the same limit as other code.
 `#[test]` functions, `#[rstest]` tests, `#[fixture]` functions, `rstest-bdd`
 step functions, and any other function behind an attribute macro that re-emits
-it are all scored, and each is reported once at its name, however many cases it
-has. This departs from Clippy, which skips `#[test]` functions and every
-function whose span a macro generated. The lint decides by the function's name:
-a name a person wrote is scored. A function whose body braces a macro wrote is
-reported only when it holds an authored `if`, `match`, guard or `return`. An
-expression written inside `#[case(..)]` is charged to the wrapper for that case.
+it are all scored, each at its name. This departs from Clippy, which skips
+`#[test]` functions and every function whose span a macro generated. The lint
+decides by the function's name: a name a person wrote is scored. A function
+whose body braces a macro wrote is reported only when it holds an authored `if`,
+`match`, guard or `return`.
 
-Releases before this rule scored none of these functions, so upgrading the
-suite can report tests that were silent before. Split the test or its helper,
-or, where the branching is the point, annotate the function with
-`#[expect(macro_aware_cognitive_complexity, reason = "…")]`.
+A test body is reported once, however many cases it has, because the wrappers
+`#[rstest]` writes hold nothing the author wrote. The exception is an
+expression written inside `#[case(..)]`: it is authored, and it is charged to
+the wrapper for that case. A branching case expression can therefore report in
+addition to the body.
+
+Releases before this rule skipped `#[test]` functions and functions whose item
+span a macro generated, as `#[rstest]`, `#[fixture]` and `rstest-bdd` do, so
+upgrading the suite can report them. A function that an attribute macro
+re-emits with its item span intact, as `#[tracing::instrument]` does, was
+already scored. Split the function or its helper. `whitaker_suite` does not
+honour in-source `#[allow]` or `#[expect]` for this lint; only the standalone
+library does.
 
 **Functions and closures.** Every function, method and closure is a separate
 scoring unit. A closure written in source anchors on its declaration header and
@@ -1500,9 +1508,10 @@ the only record rustc keeps of where a token came from. The consequences are:
   authored, so the lint charges it.
 - A procedural macro that re-emits authored tokens at its own call site makes
   that control flow look generated, so the lint does not charge it.
-- A macro that renames a function, or gives its name a span of the macro's own,
-  leaves nothing to show that a person wrote the function, so it is not scored.
-  The same applies to a `macro_rules!` definition that spells the name itself.
+- Scoring follows the span of the function's name. A macro that gives the name a
+  span of its own leaves nothing to show that a person wrote the function, so
+  it is not scored, while a rename that keeps the authored span is. A
+  `macro_rules!` definition that spells the name itself is not scored either.
 - Control-flow macros such as `tokio::select!` and `anyhow::ensure!` add no
   charge for the branching they generate. Authored expressions passed to them
   are still charged.
@@ -1528,8 +1537,9 @@ max_complexity = 25
 ```
 
 Then replace `#[expect(clippy::cognitive_complexity)]` with
-`#[expect(macro_aware_cognitive_complexity)]`, and disable
-`clippy::cognitive_complexity` in your lint configuration.
+`#[expect(macro_aware_cognitive_complexity)]` (standalone library only; remove
+them under `whitaker_suite`), and disable `clippy::cognitive_complexity` in
+your lint configuration.
 
 Scores are usually equal to or lower than Clippy's. They can be higher when a
 macro-generated `return` no longer offsets an authored branch through the

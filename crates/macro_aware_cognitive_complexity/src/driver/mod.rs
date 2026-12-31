@@ -74,6 +74,13 @@ pub use registration::MACRO_AWARE_COGNITIVE_COMPLEXITY;
 /// person wrote. A closure has no name, so a macro-made one is recognized by
 /// its own span: the walker enters it, and scoring it here as well would report
 /// its contents twice.
+///
+/// ```ignore
+/// // `#[reemit] fn parse() {}`: generated item span, authored name.
+/// assert!(!is_macro_made(kind, item_span, name_span), "a person wrote `parse`");
+/// // A derived method: the name is the macro's own.
+/// assert!(is_macro_made(kind, item_span, derived_name_span), "the derive wrote it");
+/// ```
 fn is_macro_made(kind: FnKind<'_>, span: Span, anchor: Span) -> bool {
     let generated_closure = matches!(kind, FnKind::Closure) && span.from_expansion();
     generated_closure || whitaker_lint_core::hir::node_origin::is_generated(anchor)

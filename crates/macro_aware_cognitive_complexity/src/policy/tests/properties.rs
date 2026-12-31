@@ -4,7 +4,7 @@ use proptest::prelude::*;
 use whitaker_common::node_origin::NodeOrigin;
 
 use super::oracle::expected_score;
-use crate::policy::{ChargeLedger, Claim, Event, Observed, score};
+use crate::policy::{ChargeLedger, Claim, Event, Observed, has_authored_charge, score};
 
 /// Generate either provenance.
 fn origin_strategy() -> impl Strategy<Value = NodeOrigin> {
@@ -61,6 +61,44 @@ proptest! {
         extended.insert(insert_at, Event::new(observed, NodeOrigin::Generated));
 
         prop_assert_eq!(score(&extended, returns_result), expected);
+    }
+
+    /// Verify that a charge is found exactly when some authored event is not neutral.
+    #[test]
+    fn has_authored_charge_matches_the_oracle(
+        events in prop::collection::vec(event_strategy(), 0..=256_usize),
+    ) {
+        let expected = events.iter().any(|event| {
+            event.origin == NodeOrigin::Authored && event.observed != Observed::Neutral
+        });
+
+        prop_assert_eq!(has_authored_charge(&events), expected);
+    }
+
+    /// Verify that a generated event inserted anywhere never creates or hides a charge.
+    #[test]
+    fn inserting_a_generated_event_preserves_the_authored_charge(
+        events in prop::collection::vec(event_strategy(), 0..=256_usize),
+        position in 0..=256_usize,
+        observed in observed_strategy(),
+    ) {
+        let expected = has_authored_charge(&events);
+        let insert_at = position.min(events.len());
+        let mut extended = events;
+        extended.insert(insert_at, Event::new(observed, NodeOrigin::Generated));
+
+        prop_assert_eq!(has_authored_charge(&extended), expected);
+    }
+
+    /// Verify that appending an authored charge to any stream makes one present.
+    #[test]
+    fn appending_an_authored_charge_is_always_found(
+        mut events in prop::collection::vec(event_strategy(), 0..=256_usize),
+        charge in authored_charge_strategy(),
+    ) {
+        events.push(charge);
+
+        prop_assert!(has_authored_charge(&events), "the appended charge was missed");
     }
 
     /// Verify that an authored neutral between two returns separates their adjacency.

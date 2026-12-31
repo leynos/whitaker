@@ -219,8 +219,14 @@ impl Score {
 ///
 /// let generated = Event::new(Observed::Branch, NodeOrigin::Generated);
 /// let authored = Event::new(Observed::Branch, NodeOrigin::Authored);
-/// assert!(!has_authored_charge(&[generated]));
-/// assert!(has_authored_charge(&[generated, authored]));
+/// assert!(
+///     !has_authored_charge(&[generated]),
+///     "generated events alone are not authored charges"
+/// );
+/// assert!(
+///     has_authored_charge(&[generated, authored]),
+///     "one authored branch among generated events is a charge"
+/// );
 /// ```
 #[must_use]
 pub fn has_authored_charge(events: &[Event]) -> bool {
