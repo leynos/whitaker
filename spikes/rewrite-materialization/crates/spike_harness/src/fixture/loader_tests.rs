@@ -8,11 +8,13 @@ use std::{fs, path::Path};
 use super::*;
 
 /// Return the `before/Cargo.toml` text with empty dependency tables for tests.
-fn cargo_manifest() -> String { String::from("[package]\nname = \"own001\"\n") }
+pub(crate) fn cargo_manifest() -> String {
+    String::from("[package]\nname = \"own001\"\nedition = \"2024\"\n")
+}
 
 /// Build a temporary corpus holding one fixture with `before/` and
 /// `after/` trees.
-fn corpus() -> tempfile::TempDir {
+pub(crate) fn corpus() -> tempfile::TempDir {
     let root = tempfile::tempdir().expect("a temporary directory must be creatable");
     let fixture = root.path().join("own001-clone-only-borrow");
     fs::create_dir_all(fixture.join("before/src")).expect("the tree must be creatable");
@@ -71,9 +73,11 @@ fn corpus() -> tempfile::TempDir {
     root
 }
 
-fn root_of(directory: &tempfile::TempDir) -> Utf8PathBuf { root_of_dir(directory.path()) }
+pub(crate) fn root_of(directory: &tempfile::TempDir) -> Utf8PathBuf {
+    root_of_dir(directory.path())
+}
 
-fn root_of_dir(path: &Path) -> Utf8PathBuf {
+pub(crate) fn root_of_dir(path: &Path) -> Utf8PathBuf {
     Utf8PathBuf::from_path_buf(path.to_path_buf()).expect("the temporary path must be UTF-8")
 }
 
@@ -271,17 +275,25 @@ fn an_undeclared_fixture_file_is_refused(
     );
 }
 
+/// Create a directory outside the corpus holding one source file.
+#[cfg(unix)]
+fn outside_tree(file: &str) -> tempfile::TempDir {
+    let outside = tempfile::tempdir().expect("a temporary directory must be creatable");
+    let src = outside.path().join("src");
+    fs::create_dir_all(&src).expect("the outside directory must be creatable");
+    fs::write(src.join(file), "pub fn secret() {}\n").expect("the outside file must be writable");
+    outside
+}
+
 #[cfg(unix)]
 #[rstest::rstest]
 #[case::file_symlink("src/link.rs")]
 #[case::directory_symlink("escape")]
 fn symlinks_pointing_outside_the_source_tree_are_refused(#[case] name: &str) {
     use std::os::unix::fs::symlink;
-    let outside = tempfile::tempdir().expect("a temporary directory must be creatable");
+    let outside = outside_tree("secret.rs");
     let outside_src = outside.path().join("src");
-    fs::create_dir_all(&outside_src).expect("the outside directory must be creatable");
     let secret = outside_src.join("secret.rs");
-    fs::write(&secret, "pub fn secret() {}\n").expect("the outside file must be writable");
     let directory = corpus();
     let root = root_of(&directory);
     let before = root.join("own001-clone-only-borrow/before");
@@ -299,58 +311,51 @@ fn symlinks_pointing_outside_the_source_tree_are_refused(#[case] name: &str) {
     );
 }
 
-/// Replace `side/Cargo.toml` and its declared digest with `cargo`, then load.
-fn load_with_cargo(side: &str, cargo: &str) -> Result<LoadedFixtureTree, HarnessError> {
-    let directory = corpus();
-    let root = root_of(&directory);
-    let fixture = root.join("own001-clone-only-borrow");
-    fs::write(fixture.join(side).join("Cargo.toml"), cargo)
-        .expect("the Cargo manifest must be writable");
-    let manifest_path = fixture.join("manifest.toml");
+/// Insert a `sources` key into the test fixture's manifest.
+fn set_sources(root: &Utf8Path, sources: &str) {
+    let manifest_path = root.join("own001-clone-only-borrow/manifest.toml");
     let text = fs::read_to_string(&manifest_path).expect("the manifest must be readable");
-    let old = cargo_manifest();
-    let old_digest = Sha256Digest::of_bytes(old.as_bytes()).to_string();
-    let new_digest = Sha256Digest::of_bytes(cargo.as_bytes()).to_string();
-    fs::write(&manifest_path, text.replace(&old_digest, &new_digest))
-        .expect("the manifest must be writable");
-    load_fixture(&root, "own001-clone-only-borrow")
+    let marker = "line_endings = \"lf\"\n";
+    let updated = text.replace(marker, &format!("{marker}sources = \"{sources}\"\n"));
+    fs::write(&manifest_path, updated).expect("the manifest must be writable");
 }
 
+#[cfg(unix)]
 #[rstest::rstest]
-#[case::dependencies("[dependencies]\nserde = \"1\"\n", "dependencies")]
-#[case::path_dependency("[dependencies]\nlocal = { path = \"../outside\" }\n", "dependencies")]
-#[case::build_dependencies("[build-dependencies]\ncc = \"1\"\n", "build-dependencies")]
-#[case::target_dependencies(
-    "[target.'cfg(unix)'.dependencies]\nlibc = \"0.2\"\n",
-    "target.cfg(unix).dependencies"
-)]
-#[case::dev_dependencies("[dev-dependencies]\nrstest = \"0.18\"\n", "dev-dependencies")]
-fn a_fixture_manifest_with_dependencies_is_refused(
-    #[case] extra: &str,
-    #[case] expected_table: &str,
-) {
-    let cargo = format!("{}{}", cargo_manifest(), extra);
-    let violation = load_with_cargo("before", &cargo)
-        .expect_err("a fixture package with dependencies must be refused");
+#[case::before_root(Side::Before)]
+#[case::after_root(Side::After)]
+fn a_symlinked_side_root_is_refused(#[case] side: Side) {
+    use std::os::unix::fs::symlink;
+    let outside = outside_tree("lib.rs");
+    let directory = corpus();
+    let root = root_of(&directory);
+    let side_path = root.join("own001-clone-only-borrow").join(side.directory());
+    fs::remove_dir_all(&side_path).expect("the side tree must be removable");
+    symlink(outside.path(), &side_path).expect("the symlink must be creatable");
+    let violation = load_fixture(&root, "own001-clone-only-borrow")
+        .expect_err("a symlinked side root must be refused");
     assert!(
-        violation.to_string().contains(expected_table),
-        "the refusal must name `{expected_table}`, got {violation}"
+        violation.to_string().contains("symbolic link"),
+        "the refusal must name the symbolic link, got {violation}"
     );
 }
 
 #[test]
-fn an_after_tree_manifest_with_dependencies_is_refused() {
+fn an_unauthorized_sources_target_is_refused() {
     let directory = corpus();
     let root = root_of(&directory);
-    let after = root.join("own001-clone-only-borrow/after/Cargo.toml");
-    let baseline = cargo_manifest();
-    fs::write(&after, format!("{baseline}[dependencies]\nserde = \"1\"\n"))
-        .expect("the after Cargo manifest must be writable");
+    let outside = root.join("outside");
+    fs::create_dir_all(outside.join("before/src")).expect("the target tree must be creatable");
+    fs::write(outside.join("before/src/lib.rs"), "fn main() {}\n")
+        .expect("the target source must be writable");
+    set_sources(&root, "../outside");
     let violation = load_fixture(&root, "own001-clone-only-borrow")
-        .expect_err("an after manifest with dependencies must be refused");
+        .expect_err("a sources target without a fixture manifest must be refused");
     assert!(
-        violation.to_string().contains("after/Cargo.toml")
-            && violation.to_string().contains("dependencies"),
-        "the refusal must name the after manifest, got {violation}"
+        violation.to_string().contains("`sources`")
+            && violation
+                .to_string()
+                .contains("not an authorized fixture directory"),
+        "the refusal must name the sources target, got {violation}"
     );
 }

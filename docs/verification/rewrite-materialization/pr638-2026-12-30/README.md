@@ -325,23 +325,24 @@ tolerance definition; `b2001d117` (710 documentation lines) and `b2322714e`
 
 | Category      | Budget | Measured at `b2001d117` | Measured at `b2322714e` | Measured in this round | Status            |
 | ------------- | ------ | ----------------------: | ----------------------: | ---------------------: | ----------------- |
-| Files         | 120    | 141                     | 143                     | 153                    | **over by 33**    |
-| Code          | 6,000  | 18,229                  | 18,809                  | 21,391                 | **over by ~257%** |
+| Files         | 120    | 141                     | 143                     | 155                    | **over by 35**    |
+| Code          | 6,000  | 18,229                  | 18,809                  | 21,820                 | **over by ~264%** |
 | Fixture data  | 1,200  | 1,106                   | 1,106                   | 1,106                  | within budget     |
 | Configuration | 450    | 323                     | 319                     | 323                    | within budget     |
-| Documentation | 600    | 710                     | 836                     | 1,299                  | over by 699       |
+| Documentation | 600    | 710                     | 836                     | 1,338                  | over by 738       |
 
 The `Measured in this round` column is the twelfth-round working-tree
-measurement against `bfda74f9f`: 153 files, code 21,391, fixture data 1,106,
-configuration 323 and documentation 1,299 net, the last including this record
-(`corpus_check_tests.rs` and `loader_checks.rs` are new files, the latter
-replacing the identifier/declared-file helpers in `loader.rs`, so the file
-count rose from 151 to 153). At the tenth-round head `7ce5fcde9` the figures
-were 151 files, 20,862 code, 1,106 fixture data, 323 configuration and 1,202
+measurement against `bfda74f9f`: 155 files, code 21,820, fixture data 1,106,
+configuration 323 and documentation 1,338 net, the last including this record
+(`corpus_check_tests.rs`, `loader_checks.rs`, `loader_tree.rs` and
+`loader_checks_tests.rs` are new files, extracted from `loader.rs` and
+`loader_tests.rs` to keep every file under 400 lines, so the file count rose
+from 151 to 155). At the tenth-round head `7ce5fcde9` the figures were 151
+files, 20,862 code, 1,106 fixture data, 323 configuration and 1,202
 documentation net; at the ninth-round head `8c03c1eba` they were 151 files,
 20,748 code, 1,106 fixture data, 323 configuration and 1,179 documentation net.
 
-Code by area: `spike_harness/src` 9,955, `spike_contract/src` 3,327,
+Code by area: `spike_harness/src` 10,384, `spike_contract/src` 3,327,
 `spike_cli/tests` 2,429, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
 Verus 964, `spike_cli/src` 939, `spike_contract/tests` 683,
 `spike_test_backends/src` 386, root wiring 136, `spike_harness/tests` 93.
@@ -776,9 +777,47 @@ model" with no proof defect.
 
 CodeScene health is 10.00 for every changed file; all files stay under 400
 lines. Budget remeasure at the twelfth-round working tree (net lines, excluding
-the ExecPlan file and the spike `Cargo.lock`): 153 files, code 21,391, fixture
-data 1,106, configuration 323 and documentation 1,299 net including this
+the ExecPlan file and the spike `Cargo.lock`): 155 files, code 21,820, fixture
+data 1,106, configuration 323 and documentation 1,338 net including this
 record, matching the budget table.
+
+## Thirteenth repair round: side-root confinement, legacy tables and edition
+
+The ExecPlan assessment of `83a074a92`
+(`14-1-1-execplan-83a074a92-20261231T1230Z`, reply comment `8254028427`)
+confirmed the package-identity cache repair and raised two findings; the proof
+assessment (`14-1-1-proof-83a074a92-20261231T1230Z`, reply comment
+`8254029195`) again found no proof defect. The repairs are in this round's
+working tree:
+
+1. **Confine root selection before opening a tree.** `fixture/loader_tree.rs`
+   opens the fixture directory through a corpus capability after
+   `symlink_metadata` refuses a symlinked fixture, and `read_side` refuses a
+   symlinked `before/` or `after/` root before opening it. `load_fixture` now
+   validates the requested identifier before any path is built. A manifest's
+   `sources` target must be a relative path to another real fixture directory
+   (lexically normalized, canonicalized without change, a directory, holding a
+   regular `manifest.toml` whose identifier matches the directory); otherwise
+   `open_source_fixture` refuses it. The parameterized
+   `a_symlinked_side_root_is_refused` covers symlinked `before/` and `after/`
+   roots and `an_unauthorized_sources_target_is_refused` covers an outside
+   target.
+2. **Refuse legacy Cargo dependency table names and enforce edition 2024.**
+   `DEPENDENCY_SECTIONS` now includes `dev_dependencies` and
+   `build_dependencies` for top-level and `[target.*]` tables, and
+   `package_declarations` also refuses any `package.edition` other than 2024
+   (including unset). `a_fixture_manifest_with_dependencies_is_refused` adds
+   both legacy spellings and
+   `a_fixture_manifest_without_edition_2024_is_refused` covers edition 2021 and
+   an unset edition. The dependency and edition checks and their tests moved to
+   `loader_checks.rs` and `loader_checks_tests.rs`; the loader tests now
+   declare edition 2024.
+
+CodeScene health is 10.00 for every changed file; all files stay under 400
+lines. Budget remeasure at the thirteenth-round working tree (net lines,
+excluding the ExecPlan file and the spike `Cargo.lock`): 155 files, code
+21,820, fixture data 1,106, configuration 323 and documentation 1,338 net
+including this record, matching the budget table.
 
 ## Quiet-host `make test` overhead
 

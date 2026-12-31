@@ -34,12 +34,29 @@ pub(super) fn check_fixture(
             detail,
         });
     }
-    check_declared_files(requested, manifest, before)?;
-    check_no_undeclared_files(requested, manifest, before)
+    check_declared_files(manifest, before)?;
+    check_no_undeclared_files(manifest, before)
+}
+
+/// Refuse a fixture identifier that is not one safe path component.
+///
+/// # Errors
+///
+/// Returns [`HarnessError::Inconsistent`] naming the identifier when it is
+/// empty, starts with `.`, or contains a path separator, `:` or whitespace.
+pub(super) fn ensure_safe_identifier(fixture: &str) -> Result<(), HarnessError> {
+    if is_safe_identifier(fixture) {
+        Ok(())
+    } else {
+        Err(HarnessError::Inconsistent {
+            fixture: String::from(fixture),
+            detail: format!("fixture identifier `{fixture}` must be a safe component"),
+        })
+    }
 }
 
 /// Report whether `identifier` is a single safe path component.
-fn is_safe_identifier(identifier: &str) -> bool {
+pub(super) fn is_safe_identifier(identifier: &str) -> bool {
     !identifier.is_empty()
         && !identifier.starts_with('.')
         && !identifier.contains(['/', '\\', ':', '\0'])
@@ -47,20 +64,16 @@ fn is_safe_identifier(identifier: &str) -> bool {
 }
 
 /// Check that every declared file exists in the `before/` tree.
-fn check_declared_files(
-    fixture: &str,
-    manifest: &Manifest,
-    before: &SourceMap,
-) -> Result<(), HarnessError> {
+fn check_declared_files(manifest: &Manifest, before: &SourceMap) -> Result<(), HarnessError> {
     for declared in manifest.files.keys() {
         let path =
             WorkspaceRelativePath::new(declared).map_err(|fault| HarnessError::Inconsistent {
-                fixture: String::from(fixture),
+                fixture: manifest.fixture.clone(),
                 detail: format!("`{declared}` is not workspace-relative: {fault}"),
             })?;
         if !before.contains_key(&path) {
             return Err(HarnessError::Inconsistent {
-                fixture: String::from(fixture),
+                fixture: manifest.fixture.clone(),
                 detail: format!("`{declared}` is declared but the `before/` tree does not hold it"),
             });
         }
@@ -72,11 +85,7 @@ fn check_declared_files(
 ///
 /// The snapshot check hashes only declared files while the compiler copies
 /// the whole source map, so an undeclared `build.rs` would run unverified.
-fn check_no_undeclared_files(
-    fixture: &str,
-    manifest: &Manifest,
-    before: &SourceMap,
-) -> Result<(), HarnessError> {
+fn check_no_undeclared_files(manifest: &Manifest, before: &SourceMap) -> Result<(), HarnessError> {
     let declared: std::collections::BTreeSet<_> = manifest
         .files
         .keys()
@@ -87,7 +96,7 @@ fn check_no_undeclared_files(
         .find(|path| !declared.contains(*path))
         .map_or(Ok(()), |undeclared| {
             Err(HarnessError::Inconsistent {
-                fixture: String::from(fixture),
+                fixture: manifest.fixture.clone(),
                 detail: format!("`{undeclared}` is present in `before/` but not declared"),
             })
         })
@@ -115,7 +124,10 @@ pub(super) fn check_dependency_free(
         else {
             continue;
         };
-        if let Some(table) = dependency_table(manifest_text) {
+        let Some(declarations) = package_declarations(manifest_text) else {
+            continue;
+        };
+        if let Some(table) = declarations.dependency_table {
             return Err(HarnessError::Inconsistent {
                 fixture: loaded.fixture.manifest.fixture.clone(),
                 detail: format!(
@@ -124,16 +136,40 @@ pub(super) fn check_dependency_free(
                 ),
             });
         }
+        if let Some(edition) = declarations.edition {
+            return Err(HarnessError::Inconsistent {
+                fixture: loaded.fixture.manifest.fixture.clone(),
+                detail: format!(
+                    "`{side}/Cargo.toml` uses edition `{edition}` instead of 2024, but fixture \
+                     packages must use edition 2024"
+                ),
+            });
+        }
     }
     Ok(())
 }
 
-/// Return the first dependency table in `manifest_text` that holds an entry.
-fn dependency_table(manifest_text: &str) -> Option<String> {
+/// The package facts a fixture's `Cargo.toml` must state.
+///
+/// Cargo reads a fixture manifest only through this view, so the dependency
+/// and edition checks share one parse of the TOML document.
+struct PackageDeclarations {
+    dependency_table: Option<String>,
+    edition: Option<String>,
+}
+
+/// Parse the fixture `Cargo.toml` into the facts the checks inspect.
+fn package_declarations(manifest_text: &str) -> Option<PackageDeclarations> {
     let table: toml::Table = toml::from_str(manifest_text).ok()?;
-    if let Some(section) = first_non_empty_section(&table) {
-        return Some(section);
-    }
+    let dependency_table = some_section(&table).or_else(|| target_dependency(&table));
+    Some(PackageDeclarations {
+        dependency_table,
+        edition: non_2024_edition(&table),
+    })
+}
+
+/// Return the first dependency table below any `[target.*]` table.
+fn target_dependency(table: &toml::Table) -> Option<String> {
     let targets = table.get("target").and_then(toml::Value::as_table)?;
     targets.iter().find_map(|(target, value)| {
         let target_table = value.as_table()?;
@@ -141,11 +177,28 @@ fn dependency_table(manifest_text: &str) -> Option<String> {
     })
 }
 
-/// The dependency tables Cargo consults, ordinary and target-specific.
-const DEPENDENCY_SECTIONS: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
+/// Return the package edition when it is not 2024.
+fn non_2024_edition(table: &toml::Table) -> Option<String> {
+    let package = table.get("package")?.as_table()?;
+    let edition = package
+        .get("edition")
+        .and_then(toml::Value::as_str)
+        .unwrap_or("<unset>");
+    (edition != "2024").then(|| String::from(edition))
+}
 
-/// Return the first dependency section of `table` that holds an entry.
-fn first_non_empty_section(table: &toml::Table) -> Option<String> { some_section(table) }
+/// The dependency tables Cargo consults, ordinary and target-specific.
+///
+/// Cargo accepts the underscore spellings `dev_dependencies` and
+/// `build_dependencies` for editions before 2024, so both spellings are
+/// refused here instead of relying on the edition guard alone.
+const DEPENDENCY_SECTIONS: [&str; 5] = [
+    "dependencies",
+    "dev-dependencies",
+    "build-dependencies",
+    "dev_dependencies",
+    "build_dependencies",
+];
 
 /// Return the first dependency section of `table` that holds an entry.
 fn some_section(table: &toml::Table) -> Option<String> {
@@ -159,3 +212,7 @@ fn some_section(table: &toml::Table) -> Option<String> {
         })
         .map(String::from)
 }
+
+#[cfg(test)]
+#[path = "loader_checks_tests.rs"]
+mod tests;

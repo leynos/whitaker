@@ -6,13 +6,14 @@
 //! is how the rejection fixtures avoid duplicating a primary fixture's sources
 //! while changing one capture.
 //!
-//! Reading is confined to `cap_std`'s capability-owned directory rather than
-//! `std::fs`, and every path is normalized into
-//! [`WorkspaceRelativePath`] before it reaches the backend. Files are read as
-//! bytes and decoded as UTF-8 explicitly, so a fixture that is not valid UTF-8
-//! is a harness error rather than a lossy replacement string.
+//! Reading is confined to `cap_std` directory capabilities: the fixture's own
+//! directory and each side root are opened through a capability after
+//! `symlink_metadata` refuses symbolic links, and every path is normalized
+//! into [`WorkspaceRelativePath`] before it reaches the backend. Files are read
+//! as bytes and decoded as UTF-8 explicitly, so a fixture that is not valid
+//! UTF-8 is a harness error rather than a lossy replacement string.
 
-use std::{collections::BTreeMap, io::Read as _};
+use std::collections::BTreeMap;
 
 use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::{ambient_authority, fs_utf8::Dir};
@@ -20,7 +21,14 @@ use spike_contract::{Sha256Digest, WorkspaceRelativePath, model::SourceMap};
 
 use crate::{
     fixture::{
-        loader_checks::{check_dependency_free, check_fixture},
+        loader_checks::{check_dependency_free, check_fixture, ensure_safe_identifier},
+        loader_tree::{
+            open_fixture,
+            open_source_fixture,
+            read_manifest_text,
+            read_optional_side,
+            read_side,
+        },
         manifest::{LoadedFixture, build_intent, build_metadata, parse_manifest},
     },
     spike_error::HarnessError,
@@ -101,22 +109,28 @@ pub fn load_fixture(
     corpus_root: &Utf8Path,
     fixture: &str,
 ) -> Result<LoadedFixtureTree, HarnessError> {
+    ensure_safe_identifier(fixture)?;
     let paths = FixturePaths::new(corpus_root, fixture);
-    let text = read_text(&paths.manifest)?;
+    let fixture_dir = open_fixture(corpus_root, fixture)?;
+    let text = read_manifest_text(&fixture_dir, &paths.manifest)?;
     let manifest = parse_manifest(&paths.manifest, &text)?;
     // A `sources` path is resolved relative to the manifest's own directory,
     // which is the natural reading of a path inside a file, and allows a
     // test-only fixture to reuse a primary fixture's tree from another root.
-    let before_root = match &manifest.sources {
-        None => paths.before.clone(),
-        Some(source) => paths.root.join(source).join(Side::Before.directory()),
+    // The target must be another fixture directory; `open_source_fixture`
+    // enforces that before the tree is opened.
+    let before = match &manifest.sources {
+        None => read_side(&fixture_dir, Side::Before, &paths.before)?,
+        Some(source) => {
+            let (source_dir, source_before) = open_source_fixture(&paths.root, source, fixture)?;
+            read_side(&source_dir, Side::Before, &source_before)?
+        }
     };
-    let before = read_tree(&before_root)?;
     check_fixture(fixture, &manifest, &before)?;
     let digests = digests_of(&before);
     let intent = build_intent(&manifest, &digests)?;
     let metadata = build_metadata(&manifest.fixture, &manifest.recipe)?;
-    let after = read_optional_tree(&paths.after)?;
+    let after = read_optional_side(&fixture_dir, Side::After, &paths.after)?;
     let loaded = LoadedFixtureTree {
         fixture: LoadedFixture {
             manifest,
@@ -205,21 +219,31 @@ impl LoadedCorpus {
 ///
 /// # Errors
 ///
-/// Returns [`HarnessError::Read`] for an unreadable directory or file.
+/// Returns [`HarnessError::Read`] for an unreadable directory or file, and
+/// [`HarnessError::Inconsistent`] when the tree root or an entry is a symbolic
+/// link.
 pub fn load_before(corpus_root: &Utf8Path, fixture: &str) -> Result<SourceMap, HarnessError> {
-    read_tree(&FixturePaths::new(corpus_root, fixture).before)
+    ensure_safe_identifier(fixture)?;
+    let paths = FixturePaths::new(corpus_root, fixture);
+    let fixture_dir = open_fixture(corpus_root, fixture)?;
+    read_side(&fixture_dir, Side::Before, &paths.before)
 }
 
 /// Read the `after/` tree of `fixture` under `corpus_root`.
 ///
 /// # Errors
 ///
-/// Returns [`HarnessError::Read`] for an unreadable directory or file.
+/// Returns [`HarnessError::Read`] for an unreadable directory or file, and
+/// [`HarnessError::Inconsistent`] when the tree root or an entry is a symbolic
+/// link.
 pub fn load_after(
     corpus_root: &Utf8Path,
     fixture: &str,
 ) -> Result<Option<SourceMap>, HarnessError> {
-    read_optional_tree(&FixturePaths::new(corpus_root, fixture).after)
+    ensure_safe_identifier(fixture)?;
+    let paths = FixturePaths::new(corpus_root, fixture);
+    let fixture_dir = open_fixture(corpus_root, fixture)?;
+    read_optional_side(&fixture_dir, Side::After, &paths.after)
 }
 
 /// Return every file's digest, keyed by path.
@@ -230,137 +254,6 @@ fn digests_of(sources: &SourceMap) -> BTreeMap<WorkspaceRelativePath, Sha256Dige
         .collect()
 }
 
-/// Read `root` if it exists, returning `None` when it does not.
-fn read_optional_tree(root: &Utf8Path) -> Result<Option<SourceMap>, HarnessError> {
-    if root.exists() {
-        read_tree(root).map(Some)
-    } else {
-        Ok(None)
-    }
-}
-
-/// Walk `root` through its directory capability, inserting every file's text
-/// into `sources`.
-///
-/// The root directory is opened once with ambient authority, and every
-/// descendant is opened relative to its parent capability. No path is
-/// resolved from the host root, each entry is inspected with
-/// `symlink_metadata`, and symbolic links are refused before opening, so a
-/// fixture cannot read outside its source tree.
-fn read_tree(root: &Utf8Path) -> Result<SourceMap, HarnessError> {
-    let handle = Dir::open_ambient_dir(root, ambient_authority())
-        .map_err(|error| HarnessError::read(root, error))?;
-    let mut sources = SourceMap::new();
-    collect_files(root, &handle, "", &mut sources)?;
-    Ok(sources)
-}
-
-/// Collect entries of `directory` (a capability relative to `root`) into
-/// `sources`.
-fn collect_files(
-    root: &Utf8Path,
-    directory: &Dir,
-    relative: &str,
-    sources: &mut SourceMap,
-) -> Result<(), HarnessError> {
-    let mut names = Vec::new();
-    for entry in directory
-        .entries()
-        .map_err(|error| HarnessError::read(root, error))?
-    {
-        names.push(
-            entry
-                .map_err(|error| HarnessError::read(root, error))?
-                .file_name()
-                .map_err(|error| HarnessError::read(root, error))?,
-        );
-    }
-    names.sort();
-    for name in names {
-        let child = join_relative(relative, &name);
-        let metadata = directory
-            .symlink_metadata(&name)
-            .map_err(|error| HarnessError::read(root.join(&child), error))?;
-        if metadata.file_type().is_symlink() {
-            return Err(HarnessError::Inconsistent {
-                fixture: String::from(root.as_str()),
-                detail: format!(
-                    "`{}` is a symbolic link, which fixtures refuse",
-                    root.join(&child)
-                ),
-            });
-        }
-        if metadata.is_dir() {
-            let handle = directory
-                .open_dir(&name)
-                .map_err(|error| HarnessError::read(root.join(&child), error))?;
-            collect_files(root, &handle, &child, sources)?;
-        } else if is_fixture_file(&name) {
-            let path =
-                WorkspaceRelativePath::new(&child).map_err(|fault| HarnessError::Inconsistent {
-                    fixture: String::from(root.as_str()),
-                    detail: format!("`{child}` is not workspace-relative: {fault}"),
-                })?;
-            let text = directory
-                .read_to_string(&name)
-                .map_err(|error| HarnessError::read(root.join(&child), error))?;
-            sources.insert(path, text);
-        }
-    }
-    Ok(())
-}
-
-/// Join a relative directory and a child name into a `/`-separated path.
-fn join_relative(parent: &str, name: &str) -> String {
-    if parent.is_empty() {
-        String::from(name)
-    } else {
-        format!("{parent}/{name}")
-    }
-}
-
-/// Return whether `name` is a file a fixture records.
-fn is_fixture_file(name: &str) -> bool {
-    // Extension comparison is case-insensitive so a `.RS` file on a
-    // case-insensitive filesystem is still read.
-    name.to_ascii_lowercase().ends_with(".rs") || name == "Cargo.toml"
-}
-
-/// Read one file as UTF-8 text through its parent directory capability.
-fn read_text(path: &Utf8Path) -> Result<String, HarnessError> {
-    let bytes = read_manifest_bytes(path)?;
-    String::from_utf8(bytes).map_err(|error| HarnessError::Inconsistent {
-        fixture: String::from(path.as_str()),
-        detail: format!("the file is not valid UTF-8: {error}"),
-    })
-}
-
-/// Read the manifest file through its parent directory capability, refusing
-/// a symbolic manifest so it cannot point outside the fixture directory.
-fn read_manifest_bytes(path: &Utf8Path) -> Result<Vec<u8>, HarnessError> {
-    let Some(parent) = path.parent() else {
-        return Err(HarnessError::read(path, std::io::Error::other("no parent")));
-    };
-    let name = path.file_name().unwrap_or(path.as_str());
-    let directory = Dir::open_ambient_dir(parent, ambient_authority())
-        .map_err(|e| HarnessError::read(path, e))?;
-    let metadata = directory
-        .symlink_metadata(name)
-        .map_err(|error| HarnessError::read(path, error))?;
-    if metadata.file_type().is_symlink() {
-        return Err(HarnessError::Inconsistent {
-            fixture: String::from(path.as_str()),
-            detail: String::from("the manifest is a symbolic link, which fixtures refuse"),
-        });
-    }
-    let mut bytes = Vec::new();
-    directory
-        .open(name)
-        .and_then(|mut file| file.read_to_end(&mut bytes))
-        .map_err(|error| HarnessError::read(path, error))?;
-    Ok(bytes)
-}
-
 #[cfg(test)]
 #[path = "loader_tests.rs"]
-mod tests;
+pub(crate) mod tests;
