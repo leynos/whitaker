@@ -5,20 +5,35 @@
 //! a missing entry that must not become a host fault, a symlink that must be
 //! followed, and a plain directory whose files must be described accurately.
 
-use std::ffi::OsString;
+use std::{ffi::OsString, path::Path};
 
 use camino::Utf8PathBuf;
 use rstest::rstest;
 use tempfile::TempDir;
 use whitaker_installer::{crate_name::CrateName, resolution::SUITE_CRATE, stager::Stager};
 
-use super::{EntryKind, classify_entry, inspect};
+use super::{EntryKind, LibraryContents, classify_entry, inspect, library_contents};
 use crate::library_path::{EntryListing, has_suite_name};
 
-/// The staged name of the Whitaker suite library for `toolchain`.
-fn staged_name(toolchain: &str) -> String {
-    Stager::new(Utf8PathBuf::from("unused"), toolchain)
-        .staged_filename(&CrateName::from(SUITE_CRATE))
+/// A lint library an installation can stage.
+#[derive(Debug, Clone, Copy)]
+enum Library {
+    /// The whole Whitaker suite.
+    Suite,
+    /// One lint, installed on its own.
+    SingleLint,
+}
+
+impl Library {
+    /// The file name the installer stages this library under.
+    fn staged_name(self) -> String {
+        let krate = match self {
+            Self::Suite => SUITE_CRATE,
+            Self::SingleLint => "module_max_lines",
+        };
+        Stager::new(Utf8PathBuf::from("unused"), "nightly-2026-05-28")
+            .staged_filename(&CrateName::from(krate))
+    }
 }
 
 /// Join `directories` into one platform path list.
@@ -84,7 +99,7 @@ fn an_entry_that_is_not_a_directory_is_described(
 #[test]
 fn a_directory_reports_its_files_and_their_kind() {
     let directory = TempDir::new().expect("a temporary directory is available");
-    let suite = staged_name("nightly-2026-05-28");
+    let suite = Library::Suite.staged_name();
     std::fs::write(directory.path().join(&suite), b"").expect("the suite file can be created");
     std::fs::create_dir(directory.path().join("nested"))
         .expect("the nested directory can be created");
@@ -120,7 +135,7 @@ fn a_directory_reports_its_files_and_their_kind() {
 #[test]
 fn a_symlink_is_reported_as_the_file_it_resolves_to() {
     let target = TempDir::new().expect("a temporary directory is available");
-    let suite = staged_name("nightly-2026-05-28");
+    let suite = Library::Suite.staged_name();
     let file = target.path().join(&suite);
     std::fs::write(&file, b"").expect("the suite file can be created");
     let linked = TempDir::new().expect("a temporary directory is available");
@@ -142,7 +157,7 @@ fn a_symlink_is_reported_as_the_file_it_resolves_to() {
 #[test]
 fn a_suite_named_directory_is_not_a_regular_file() {
     let directory = TempDir::new().expect("a temporary directory is available");
-    let suite = staged_name("nightly-2026-05-28");
+    let suite = Library::Suite.staged_name();
     std::fs::create_dir(directory.path().join(&suite))
         .expect("the suite-named directory can be created");
 
@@ -159,6 +174,63 @@ fn a_suite_named_directory_is_not_a_regular_file() {
         Some(false),
         "a directory carrying the suite's name is not a library file"
     );
+}
+
+/// Tell the suite from an individual lint, and both from other files.
+#[rstest]
+#[case::suite(&[Library::Suite, Library::SingleLint], LibraryContents::Suite)]
+#[case::individual_lint(&[Library::SingleLint], LibraryContents::IndividualLints)]
+#[case::unrelated_file(&[], LibraryContents::Nothing)]
+fn library_contents_reports_what_the_files_are(
+    #[case] libraries: &[Library],
+    #[case] expected: LibraryContents,
+) {
+    let directory = TempDir::new().expect("a temporary directory is available");
+    std::fs::write(directory.path().join("notes.txt"), b"").expect("the file can be created");
+    for library in libraries {
+        std::fs::write(directory.path().join(library.staged_name()), b"")
+            .expect("the library can be created");
+    }
+
+    assert_eq!(
+        library_contents(directory.path()),
+        Ok(expected),
+        "the staged libraries decide the answer"
+    );
+}
+
+/// Check that an entry `create` makes under `library`'s name is not counted.
+fn assert_not_a_library(library: Library, create: impl FnOnce(&Path)) {
+    let directory = TempDir::new().expect("a temporary directory is available");
+    create(&directory.path().join(library.staged_name()));
+
+    assert_eq!(
+        library_contents(directory.path()),
+        Ok(LibraryContents::Nothing),
+        "an entry named after {library:?} that is not a file cannot be loaded"
+    );
+}
+
+/// Ignore a directory that carries a library's name.
+#[rstest]
+fn a_directory_with_a_library_name_is_not_a_library(
+    #[values(Library::Suite, Library::SingleLint)] library: Library,
+) {
+    assert_not_a_library(library, |path| {
+        std::fs::create_dir(path).expect("the library-named directory can be created");
+    });
+}
+
+/// Ignore a dangling symlink that carries a library's name.
+#[cfg(unix)]
+#[rstest]
+fn a_dangling_symlink_is_not_a_library(
+    #[values(Library::Suite, Library::SingleLint)] library: Library,
+) {
+    assert_not_a_library(library, |path| {
+        std::os::unix::fs::symlink(path.with_file_name("gone"), path)
+            .expect("the symlink can be created");
+    });
 }
 
 /// Classify a real entry once, for every caller that asks.

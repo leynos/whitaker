@@ -20,14 +20,11 @@ if typ.TYPE_CHECKING:  # pragma: no cover - typing only
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS_DIRECTORY = REPOSITORY_ROOT / ".github/workflows"
 
-#: `actions/cache` v6.1.0. Ubicloud's transparent cache intercepts this
-#: version, so Linux archives land in Ubicloud's store and Windows archives
-#: land in GitHub's, from one action and one pin. The deprecated
+#: The cache actions, matched by name at whatever revision the workflow pins.
+#: Ubicloud's transparent cache intercepts `actions/cache`; the deprecated
 #: `ubicloud/cache` fork is deliberately not used.
-CACHE_ACTION_SHA = "55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
-RESTORE_ACTION = f"actions/cache/restore@{CACHE_ACTION_SHA}"
-SAVE_ACTION = f"actions/cache/save@{CACHE_ACTION_SHA}"
-INSTALL_ACTION = "taiki-e/install-action@18b1216eba7f8039b0f8d131d5473787f0edce68"
+RESTORE_ACTION = "actions/cache/restore@"
+SAVE_ACTION = "actions/cache/save@"
 #: Every Ubicloud job, mapped to the workflow that declares it.
 UBICLOUD_JOBS: dict[str, str] = {
     "coverage-check": "ci.yml",
@@ -70,7 +67,7 @@ CACHING_JOBS: dict[str, str] = UBICLOUD_JOBS | {"windows-compat": "ci.yml"}
 
 #: The single job permitted to save each cache key family.
 CACHE_KEY_WRITERS: dict[str, str] = {
-    "cargo-registry-lint-v1-": "linux-full",
+    "cargo-registry-lint-v2-": "linux-full",
     "tools-lint-v1-": "linux-full",
     "dylint-tools-v1-": "linux-full",
     "clippy-snapshot-v1-": "linux-full",
@@ -312,12 +309,20 @@ def key_family(key: str, families: Iterable[str]) -> str | None:
 
 def restore_steps(job: dict[str, Any]) -> list[dict[str, Any]]:
     """Return the job's cache restore steps in declaration order."""
-    return [step for step in job_steps(job) if step.get("uses") == RESTORE_ACTION]
+    return [
+        step
+        for step in job_steps(job)
+        if str(step.get("uses", "")).startswith(RESTORE_ACTION)
+    ]
 
 
 def save_steps(job: dict[str, Any]) -> list[dict[str, Any]]:
     """Return the job's cache save steps in declaration order."""
-    return [step for step in job_steps(job) if step.get("uses") == SAVE_ACTION]
+    return [
+        step
+        for step in job_steps(job)
+        if str(step.get("uses", "")).startswith(SAVE_ACTION)
+    ]
 
 
 def run_scripts(job: dict[str, Any]) -> str:

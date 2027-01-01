@@ -5,11 +5,10 @@ name: Proofs
 # compile, the `.stderr` fixtures are re-blessed as "diagnostic drift", and
 # nothing notices that the proof now describes code which no longer exists.
 #
-# This is its own workflow rather than a fourth job in `ci.yml`. Three
-# contracts pin `ci.yml`'s job set — `ci_telemetry_test` holds every job there
-# to the shared start/report telemetry pair, which a hosted proof lane has no
-# endpoint for, and `lane_deduplication_contract_test` reads every job in the
-# tree for a second execution of the Rust suite. A job that runs on a
+# This is its own workflow rather than a fourth job in `ci.yml`. Every job
+# there carries the shared start/report telemetry pair, which a hosted proof
+# lane has no endpoint for, and `lane_deduplication_contract_test` reads every
+# job in the tree for a second execution of the Rust suite. A job that runs on a
 # path-filtered trigger also cannot be expressed in `ci.yml`, whose triggers
 # are unconditional.
 on:
@@ -81,15 +80,12 @@ jobs:
       # rust-prover-tools (digest-checked), caching the verified archives. The
       # run scripts install nothing.
       - name: Install Kani and Verus
-        uses: leynos/shared-actions/.github/actions/install-prover-tools@203eedc136c14c28041e92c06a929383807b3a3f
+        uses: leynos/shared-actions/.github/actions/install-prover-tools@e4193921e37f79a246609f55f0c8eff17a81c23f
         with:
           tools: kani verus
           runner-image: ubuntu2404
-          # The estate default pins rust-prover-tools@592558f, whose Kani
-          # 0.67.0 frontend digest no longer matches the asset cargo-quickinstall
-          # publishes. `b7e3c3e1` installs that frontend from rust-prover-tools'
-          # own attested release instead; pin it here until the shared
-          # action's default advances.
+          # The revision `tools/rust-prover-tools/REF` names, so CI and local
+          # runs install through the same installer.
           prover-tools-sha: b7e3c3e1b42f74b0b4742367f2972f813f66d69c
       - name: Run the Kani harnesses
         run: make kani
@@ -113,7 +109,7 @@ jobs:
       group: report-failure-proofs
       cancel-in-progress: false
     steps:
-      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@705e71b7d83d14971184cd0184cc3e3eccf904b6
+      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@e4193921e37f79a246609f55f0c8eff17a81c23f
         with:
           lane: proofs
           needs: ${{ toJSON(needs) }}

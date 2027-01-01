@@ -60,10 +60,10 @@ impl PreparedRun {
 pub struct RunOptions<'a> {
     /// Exports this library path in place of the one the installation records.
     ///
-    /// The root CLI passes the per-toolchain paths it recorded when
-    /// installing, so Dylint can still select the toolchain a project
-    /// declares. The value is a complete `DYLINT_LIBRARY_PATH`; the caller
-    /// checks that its directories exist. `None` keeps the recorded directory.
+    /// The root CLI passes the user's explicit `DYLINT_LIBRARY_PATH`, or the
+    /// path it resolved from the recorded installations. The value is a complete
+    /// `DYLINT_LIBRARY_PATH`; the caller checks that its directories exist. `None` keeps the
+    /// recorded directory.
     pub library_path: Option<&'a OsStr>,
     /// The caller's own `PATH`, which the child inherits.
     ///
@@ -238,9 +238,9 @@ fn prepare(
 
 /// Resolve the library directory the child should export.
 ///
-/// A caller-supplied path wins outright: the root CLI forwards the per-toolchain
-/// directories it recorded during its own install, and checking the install's
-/// single recorded directory instead would reject a perfectly good override.
+/// A caller-supplied path wins outright: the root CLI forwards an explicit
+/// `DYLINT_LIBRARY_PATH`, or the directory it resolved, and checking the
+/// install's recorded directory instead would reject a perfectly good override.
 /// Without an override the recorded directory is used, and must still exist.
 ///
 /// # Errors

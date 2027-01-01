@@ -118,6 +118,11 @@ Rust 1.88. Its dependency configuration enables only the Deflate feature needed
 by the installer, so do not broaden that constraint without rechecking the Rust
 1.88 build.
 
+That check uses the committed lockfile. The
+[fresh consumer check](developers-guide.md#fresh-consumer-check) builds all
+three crates without it, as a user would. Before a release, start it with
+`gh workflow run fresh-consumer.yml` and publish only if it passes.
+
 To validate the release archive path used by the release workflow on the
 current host platform, run:
 

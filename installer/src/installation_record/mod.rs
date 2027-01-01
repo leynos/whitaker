@@ -126,7 +126,8 @@ pub enum RecordContents {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstallationRecord {
     is_present: bool,
-    recorded: Vec<Utf8PathBuf>,
+    /// Each toolchain with the staging directory recorded for it.
+    recorded: Vec<(String, Utf8PathBuf)>,
 }
 
 impl InstallationRecord {
@@ -139,7 +140,7 @@ impl InstallationRecord {
     }
 
     /// A record read from an existing file.
-    const fn present(recorded: Vec<Utf8PathBuf>) -> Self {
+    const fn present(recorded: Vec<(String, Utf8PathBuf)>) -> Self {
         Self {
             is_present: true,
             recorded,
@@ -169,7 +170,11 @@ impl InstallationRecord {
         if self.recorded.is_empty() {
             return RecordContents::Empty;
         }
-        classify_paths(self.recorded.iter().map(|path| path_state(path.as_path())))
+        classify_paths(
+            self.recorded
+                .iter()
+                .map(|(_, path)| path_state(path.as_path())),
+        )
     }
 
     /// Consume the record and keep only the paths that still name directories.
@@ -180,6 +185,7 @@ impl InstallationRecord {
     pub fn into_surviving_paths(self) -> Vec<Utf8PathBuf> {
         self.recorded
             .into_iter()
+            .map(|(_, path)| path)
             .filter(|path| path_state(path) == PathState::Live)
             .collect()
     }
@@ -194,9 +200,34 @@ impl InstallationRecord {
     /// directory.
     #[must_use]
     pub fn into_absolute_paths(self) -> Vec<Utf8PathBuf> {
+        self.into_absolute_entries()
+            .into_iter()
+            .map(|(_, path)| path)
+            .collect()
+    }
+
+    /// Consume the record and keep each absolute path with its toolchain.
+    ///
+    /// The paths are those of [`Self::into_absolute_paths`]. A caller that must
+    /// offer Dylint no more than one directory per toolchain needs the
+    /// toolchain as well.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use whitaker_installer::{dirs::SystemBaseDirs, installation_record::read_installation_record};
+    ///
+    /// let dirs = SystemBaseDirs::new().ok_or("platform data directory unavailable")?;
+    /// for (toolchain, path) in read_installation_record(&dirs)?.into_absolute_entries() {
+    ///     println!("{toolchain}: {path}");
+    /// }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn into_absolute_entries(self) -> Vec<(String, Utf8PathBuf)> {
         self.recorded
             .into_iter()
-            .filter(|path| path.is_absolute())
+            .filter(|(_, path)| path.is_absolute())
             .collect()
     }
 }
@@ -232,8 +263,8 @@ fn path_state(path: &Utf8Path) -> PathState {
 
 /// Decide what a record's path states say about the record as a whole.
 ///
-/// One live directory makes the record current, because Dylint selects among
-/// the toolchains it is given. When none is live, a path that could not be
+/// One live directory makes the record current, because an installation still
+/// exists to run from. When none is live, a path that could not be
 /// inspected outranks the stale ones: a broken data directory must not be
 /// reported as an installation that has been removed.
 fn classify_paths(states: impl IntoIterator<Item = PathState>) -> RecordContents {
@@ -290,8 +321,8 @@ pub fn read_installation_record(
     // method would otherwise shadow it.
     FileExt::lock_shared(&file).map_err(|source| record_io_error("lock", &record_path, source))?;
     let recorded = read_paths(&record_path, &mut file)?
-        .into_values()
-        .map(Utf8PathBuf::from)
+        .into_iter()
+        .map(|(toolchain, path)| (toolchain, Utf8PathBuf::from(path)))
         .collect();
     Ok(InstallationRecord::present(recorded))
 }

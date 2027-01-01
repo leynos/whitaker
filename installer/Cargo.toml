@@ -120,6 +120,17 @@ whitaker-installer = { path = ".", features = ["test-support", "release-tools"] 
 [lints]
 workspace = true
 
+# What the fresh-consumer check builds at `rust-version`, with no lockfile.
+[package.metadata.df12.consumer]
+canary = "consumer/canary.rs"
+# There is no `default` feature, so a build without it would repeat this one.
+no-default-features = false
+feature-sets = [
+    # The API offered to external test suites. `release-tools` only builds this
+    # repository's own release helpers, so it is not a consumer's selection.
+    { name = "test-support", features = ["test-support"] },
+]
+
 [package.metadata.binstall]
 pkg-url = "https://github.com/leynos/whitaker/releases/download/v{version}/{name}-{target}-v{version}.tgz"
 bin-dir = "{name}-{target}-v{version}/{bin}{binary-ext}"

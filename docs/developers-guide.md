@@ -88,6 +88,51 @@ supplied `HOME` and `XDG_CACHE_HOME`, and refuses any other directory. Two
 concurrent runs of one of these targets in the same checkout would still share
 a tree, so do not run them in parallel.
 
+### Fresh consumer check
+
+The installer check above, like every other gate, builds with this repository's
+lockfile. A user does not inherit it: `cargo install` without `--locked`, and a
+project that depends on one of the crates, get the newest dependencies Cargo
+picks. The `Fresh consumer` workflow builds what they would get. It uses the
+shared
+[`fresh-consumer`](https://github.com/leynos/shared-actions/tree/main/.github/actions/fresh-consumer)
+action, which packages the crates and builds each one in a new resolver-2
+workspace, with no lockfile or resolver setting, on exactly the Rust version it
+declares. The only substitution is that the three crates resolve to each
+other's packaged archives. A resolver-3 build of the same consumer is reported
+for comparison and never changes the verdict.
+
+Table: What the fresh consumer check builds
+
+| Crate                | `rust-version` | Canary                         | Features                   |
+| -------------------- | -------------- | ------------------------------ | -------------------------- |
+| `whitaker-common`    | 1.88           | `common/consumer/canary.rs`    | default                    |
+| `whitaker-installer` | 1.88           | `installer/consumer/canary.rs` | default, `test-support`    |
+| `whitaker`           | 1.91           | `src/main.rs`                  | default (it has no others) |
+
+Each crate declares its own row in `[package.metadata.df12.consumer]` in its
+`Cargo.toml`. The canary for `whitaker` is the shipped entry point, because its
+users install the program; it is built and not run. A feature that enables an
+optional dependency, or names `dependency/feature`, must be added to a feature
+set or to `internal-features` with a reason, or the check fails.
+
+The workflow runs on pull requests that change a `Cargo.toml` or a canary, on
+pushes to `main` that change a published crate, and weekly, because a
+dependency's release can break a user with no change here. A weekly failure
+opens an issue. The check is not required. If it is made required, replace the
+`paths` filter with a job-level condition, because a required check that never
+starts blocks the pull request.
+
+When it fails, the job summary names the dependency, the Rust version it needs
+and the path that brings it in. Report that, and choose between them: require a
+dependency version that supports the declared minimum, drop the dependency, or
+raise `rust-version`. Raising a declared minimum is a compatibility decision
+for the maintainer. Do not make the check pass by pinning `Cargo.lock` or by
+changing the resolver, because neither reaches a user. The root crate's
+`cargo_metadata` requirement is an example of the first choice: it stays on
+0.19, because later versions need a `cargo-platform` whose patch releases keep
+raising their minimum Rust version.
+
 ### Linux release compatibility
 
 Published x86_64 GNU/Linux installer, dependency, and lint artefacts target the
@@ -1073,11 +1118,17 @@ Table: Cache ownership for the Ubicloud Linux lanes.
 | Key family                    | Cached paths                                                                    | Writer       | Restore-only lanes             |
 | ----------------------------- | ------------------------------------------------------------------------------- | ------------ | ------------------------------ |
 | `cargo-registry-coverage-v1-` | `~/.cargo/registry`, `~/.cargo/git`                                             | none         | `coverage-check`               |
-| `cargo-registry-lint-v1-`     | `~/.cargo/registry`, `~/.cargo/git`                                             | `linux-full` | `linux-full`                   |
+| `cargo-registry-lint-v2-`     | `~/.cargo/registry/index`, `~/.cargo/registry/cache`, `~/.cargo/git`            | `linux-full` | `linux-full`                   |
 | `tools-coverage-v1-`          | `~/.rustup`, `~/.cargo/bin`, `~/.local/bin`, `~/.cache/uv`, `~/.local/share/uv` | none         | `coverage-check`               |
 | `tools-lint-v1-`              | the same paths plus `~/.cache/merman`                                           | `linux-full` | `linux-full`                   |
 | `dylint-tools-v1-`            | `~/.cache/whitaker-dylint-tools`                                                | `linux-full` | `linux-full`                   |
 | `clippy-snapshot-v1-`         | `~/.cache/whitaker-clippy-snapshot`                                             | `linux-full` | `linux-full`, `coverage-check` |
+
+`linux-full` leaves `~/.cargo/registry/src` out of its archive.
+`make package-root-cli` stages the unreleased crates in a local registry, and
+Cargo unpacks them there. Cargo reuses an unpacked crate while its version is
+unchanged, so an archived copy made the root crate compile against the previous
+`whitaker-installer` sources until the next version bump.
 
 No Ubicloud leg archives a compiler cache, and no `sccache-*` family may appear
 in the table. Every Ubicloud job's sccache reads and writes Ubicloud's cache
@@ -1088,16 +1139,16 @@ sccache on a local directory and, because those legs pass
 saving only on a push to `main`. Those entries belong to the action, not to
 this table.
 
-Each key carries an explicit `v1` schema generation so the whole family can be
-invalidated deliberately. Registry keys hash `rust-toolchain.toml` and
-`Cargo.lock`; tool keys spell out each pinned tool version and hash
-`rust-toolchain.toml`; the Dylint host-tools key names the `cargo-dylint` and
-`dylint-link` versions the Makefile installs; and the Clippy snapshot key hashes
-`installer/clippy-snapshot.toml`, which pins both the snapshot commit and the
-Dylint release whose selection it records. Every key except the Clippy
-snapshot's also carries `runner.os`, `runner.arch`, and `runner.environment`,
-and the compiled-tool keys add the Ubuntu release because a binary built on
-Ubuntu 24.04 must never be restored onto 22.04.
+Each key carries an explicit schema generation, such as `v1`, so the whole
+family can be invalidated deliberately. Registry keys hash
+`rust-toolchain.toml` and `Cargo.lock`; tool keys spell out each pinned tool
+version and hash `rust-toolchain.toml`; the Dylint host-tools key names the
+`cargo-dylint` and `dylint-link` versions the Makefile installs; and the Clippy
+snapshot key hashes `installer/clippy-snapshot.toml`, which pins both the
+snapshot commit and the Dylint release whose selection it records. Every key
+except the Clippy snapshot's also carries `runner.os`, `runner.arch`, and
+`runner.environment`, and the compiled-tool keys add the Ubuntu release because
+a binary built on Ubuntu 24.04 must never be restored onto 22.04.
 
 The Clippy snapshot key omits those discriminators on purpose. Its content is
 platform-independent Git history, and `linux-full` saves and restores it in
@@ -1333,11 +1384,12 @@ measured 3.3% Rust hits on run 35597917956 under that arrangement. The proxy is
 still ref-scoped, so a pull request's first push reads only what `main`'s trunk
 writers compiled; see "Who writes the compiler cache" below.
 
-There is no switch back any more. The health check below fails a lane whose
+There is no switch back any more. The health check below reports a lane whose
 write errors exceed 10% of its store attempts, or whose lookup timeouts exceed
-10% of its reads. Treat a rate well under that but persistently above the
-measured 0.1%, or an Ubicloud cache listing with no `sccache` entries for
-Whitaker, as the signal to look again.
+10% of its reads: as a failure on `main`, and as a warning on a pull request.
+Treat a rate well under that but persistently above the measured 0.1%, or an
+Ubicloud cache listing with no `sccache` entries for Whitaker, as the signal to
+look again.
 
 Each build lane starts from zeroed `sccache` counters and then runs
 `scripts/record-sccache-effectiveness.sh`, which appends the human-readable
@@ -1378,15 +1430,13 @@ it runs, in any job, and refuses one whose condition omits, inverts, negates or
 
 Every job in `ci.yml` also starts `ci-telemetry-start` right after the checkout
 and ends its work with `ci-telemetry-finish` under `if: always()`, both from
-shared-actions and pinned to one commit. Finish prints one `DF12_CI_TELEMETRY`
-line that the central CI observability collector reads from the job log: the
-busy cores (average, 95th percentile and maximum), the peak memory and the
-smallest free disk, plus the sccache hit ratio. It is given `setup-rust`'s
-`sccache-status` and reads the `sccache-stats.json` that
-`scripts/record-sccache-effectiveness.sh` writes, so it asks sccache for
-nothing a second time, and a fallback run carries null counts rather than zeros.
-`ci_telemetry_test.py` holds the placement, the `if: always()`, the status
-wiring and the pin. `windows-compat` carries the pair too; its record says
+shared-actions. Finish prints one `DF12_CI_TELEMETRY` line that the central CI
+observability collector reads from the job log: the busy cores (average, 95th
+percentile and maximum), the peak memory and the smallest free disk, plus the
+sccache hit ratio. It is given `setup-rust`'s `sccache-status` and reads the
+`sccache-stats.json` that `scripts/record-sccache-effectiveness.sh` writes, so
+it asks sccache for nothing a second time, and a fallback run carries null
+counts rather than zeros. `windows-compat` carries the pair too; its record says
 `unsupported-os` and has no CPU figures. A job added to `ci.yml` without the
 pair reads as a missing record to the collector.
 
@@ -1398,24 +1448,29 @@ cache service throttles writes), the statistics are uploaded as a
 fails the job on a broken integration: a cache location other than `ghac`, zero
 compile requests, every store failing, or every read failing. Those last two
 are the signature of an endpoint the server cannot use, which is what runs
-33748602187 and 33756048103 showed. It also fails when write errors exceed
+33748602187 and 33756048103 showed. It also reports write errors above
 `ERROR_RATE_LIMIT`, one tenth, of the store attempts (writes plus write
-errors), or lookup timeouts exceed it of the reads (hits plus misses).
-`sccache` counts a timed-out lookup as a miss, so a timeout is judged against
-the reads and never the stores: a warm lane stores almost nothing, and one
-timeout beside one store would otherwise read as a 100% failure. Read errors
-have no rate of their own. `sccache` declares `cache_read_errors` but never
-increments it, and a failed read lands in `cache_errors` beside compile errors
-that say nothing about the cache. Exceeding the limit fails; reaching it does
-not. The measured healthy rate is about 0.1%: the cold run 35672193433 had one
-write error and one timeout against 1,572 store attempts in `coverage-check`
-and 1,212 in `linux-full`. So the limit sits two orders of magnitude above
-normal noise and still catches an endpoint that loses one compile in ten.
-Isolated errors below it produce warnings instead. A proxy hiccup costs one
-compile, and failing the lane on it would make a pull request depend on an
-external service's good day, which is what moving CodeScene off the
-pull-request lane removed. The upload comes before the check so the evidence
-survives the failure.
+errors), and lookup timeouts above it of the reads (hits plus misses).
+`--error-rates` says what such a rate does. On a pull request the step passes
+`warn`: a lost write there costs a later compile on the same branch, and says
+nothing about the change under review. On every other event it passes `fail`,
+because every branch reads what `main` writes, and a failed `main` run blocks
+no pull request. The message gives the counts and the rate in both cases, so a
+lasting outage stays visible. `sccache` counts a timed-out lookup as a miss, so
+a timeout is judged against the reads and never the stores: a warm lane stores
+almost nothing, and one timeout beside one store would otherwise read as a 100%
+failure. Read errors have no rate of their own. `sccache` declares
+`cache_read_errors` but never increments it, and a failed read lands in
+`cache_errors` beside compile errors that say nothing about the cache. The rate
+must exceed the limit; reaching it is not enough. The measured healthy rate is
+about 0.1%: the cold run 35672193433 had one write error and one timeout
+against 1,572 store attempts in `coverage-check` and 1,212 in `linux-full`. So
+the limit sits two orders of magnitude above normal noise and still catches an
+endpoint that loses one compile in ten. Isolated errors below it produce
+warnings instead. A proxy hiccup costs one compile, and failing the lane on it
+would make a pull request depend on an external service's good day, which is
+what moving CodeScene off the pull-request lane removed. The upload comes
+before the check so the evidence survives the failure.
 `tests/workflow_contracts/sccache_health_contract_test.py` holds that order in
 every gha lane, and `make test-sccache-health` tests the checker, including its
 doctests; `linux-full` runs it.
@@ -1489,9 +1544,8 @@ executable against the SHA-256 pinned in `MDTABLEFIX_LINUX_X64_SHA256` (taken
 from the release's `mdtablefix-linux-x86_64.sha256`), so a replaced release
 fails the job. Update both together when the version moves. The tools cache
 retains the installed executable under `~/.local/bin`; the action reinstalls it
-whenever the cached version differs, without invoking Cargo. The SHA-pinned
-shared `install-nixie` action at `7cb894fe62c40951cccf33819548095e64a1291e`
-(shared-actions PR #423, repinned to `main`) owns Nixie 1.1.0 and Merman 0.7.0
+whenever the cached version differs, without invoking Cargo. The shared
+`install-nixie` action, pinned in `ci.yml`, owns Nixie 1.1.0 and Merman 0.7.0
 setup. It verifies Merman's official release archive and cached executable
 against pinned SHA-256 digests, reconciles the uv-managed Nixie installation,
 and never falls back to a source build.
@@ -1729,6 +1783,7 @@ Table: Runner placement for repository-owned jobs.
 | Job                                               | Workflow                   | Runner                                                                      | Why                                     |
 | ------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------- | --------------------------------------- |
 | `coverage-check`                                  | `ci.yml`                   | `ubuntu-24.04`                                                              | Not required; GitHub-hosted             |
+| `fresh-consumer`                                  | `fresh-consumer.yml`       | `ubuntu-latest`                                                             | Not required; GitHub-hosted             |
 | `linux-full`                                      | `ci.yml`                   | `ubicloud-standard-2-ubuntu-2404`                                           | Blocking Linux gate; trunk cache writer |
 | `coverage-upload`                                 | `coverage-main.yml`        | `ubuntu-24.04`                                                              | Blocks no one; GitHub-hosted            |
 | `windows-compat`                                  | `ci.yml`                   | `windows-latest`                                                            | Ubicloud has no Windows image           |
@@ -3548,10 +3603,12 @@ the vendored `clippy_utils`, which track `rustc_private` APIs of one specific
 nightly. A bare date bump breaks both, so the pin moves only through the
 runbooks below, never through an automated bump or to satisfy the freshness
 window. The same coupling means no stable toolchain builds the Dylint lint
-crates and the root `whitaker` crate, so there is no stable MSRV for RT-025 to
-ask for of them. The exception does not cover the published installer:
-`installer/Cargo.toml` declares `rust-version = "1.88"` and the installer
-compatibility checks above keep validating it on that release.
+crates, so there is no stable MSRV for RT-025 to ask for of them. The exception
+does not cover the three published crates, which build on stable Rust and
+declare their minimum: `whitaker-common` and `whitaker-installer` 1.88, and
+`whitaker` 1.91. The [fresh consumer check](#fresh-consumer-check) validates
+all three, and the [installer check](#installer-compatibility) also validates
+the installer with the committed lockfile.
 
 This section names the pinned channel on purpose. The rule treats an exception
 as current only while it names the channel in `rust-toolchain.toml`, so every
@@ -5875,6 +5932,19 @@ builds, so a release-profile test binary cannot isolate a child and must refuse
 to spawn one; `tests/root_install_fixture` exposes
 `child_isolation_is_available()` for that decision.
 
+A redirected `HOME` also hides the host's toolchains, because Cargo and rustup
+find their own homes through it. A child that reaches either then installs the
+pinned toolchain, about 1 GB, into the temporary home. With `sccache` as the
+compiler wrapper it installs `stable` as well, because `sccache` runs
+`rustc +stable` to find out whether `rustc` is a rustup proxy. A fixture whose
+child can reach rustup calls `pass_host_homes` in `tests/host_home` and names
+only the homes the child needs. The function also points rustup's downloads at
+a closed local port, because the child now shares the user's own toolchains: no
+test can download a toolchain or a component into them. Removing one is not
+blocked, so a test must never do it. The root install test needs `rust-src`,
+`rustc-dev` and `llvm-tools-preview`; when one is missing, it fails and names
+the `rustup` command that adds it.
+
 ### Test environment injection
 
 Installer tests do not change the process environment. They inject it:
@@ -6529,8 +6599,8 @@ Both outcomes increment `whitaker.installation_record.total` with
 `is_installed` reports only whether a bootstrap record exists; an unreadable
 record still counts, so `run` can report the specific defect instead of
 silently falling back. `RunOptions::library_path` replaces the recorded
-`DYLINT_LIBRARY_PATH` for callers that resolved their own per-toolchain list.
-`run` is the options-free entry point and delegates to `run_with_options` with
+`DYLINT_LIBRARY_PATH` for callers that resolved their own library path. `run`
+is the options-free entry point and delegates to `run_with_options` with
 `RunOptions::default()`.
 
 The preflight-then-run pair splits an ordinary run in two. `preflight` checks
@@ -6576,13 +6646,30 @@ forwarded as `DYLINT_LIBRARY_PATH` from these candidates, in order:
 
 - an explicit, non-empty `DYLINT_LIBRARY_PATH`, which wins outright and skips
   the rest;
+- the library directory the bootstrap record names, which is used alone;
 - the per-toolchain staging directories recorded by the installer;
 - the active toolchain's build directory;
 - the prebuilt library directory for the host target and toolchain.
 
-Recorded paths come first, and the build and prebuilt candidates are appended
-only when they are not already present, so a duplicate candidate is collapsed
-once. The joined value retains only absolute directories that exist.
+Dylint does not select among the directories it is given. It loads every
+library in all of them, so with two suites `--lib whitaker_suite` exits `1` and
+`--all` runs the suite once for each toolchain. Two copies for the same
+toolchain make the driver panic, because each lint is registered twice. The
+bootstrap directory comes from the latest installation, is the one
+`whitaker check` uses, and matches the Clippy snapshot and driver the bootstrap
+exports. The project's own toolchain does not change that choice.
+
+The last three sources apply only when there is no bootstrap record, or it
+cannot be read, or its directory cannot be used or does not hold the suite. A
+usable directory is an absolute path to a directory that holds at least one
+Dylint library: a regular file, or a link to one, with a library's name.
+`CandidateSet` then keeps one usable directory for each toolchain: the first
+that holds the suite or, if none does, the first that holds any library. An
+install of individual lints, or an interrupted one, must not hide a complete
+suite. The bootstrap directory comes first in that order, and is used alone if
+no directory holds the suite. When several toolchains remain, it logs a warning
+that names the directories and `whitaker install`, because `--lib` fails if two
+hold the suite.
 
 The result is a `LibraryPath` rather than an `Option`, so the caller can tell
 the three outcomes apart: `Explicit` (the user's setting, passed through
@@ -6591,13 +6678,14 @@ for diagnostics), and `NoCandidate` (nothing installed yet, which leaves Dylint
 to find its own libraries). `LibraryPath::kind` returns the matching
 `LibraryPathKind` label.
 
-Each candidate is classified before it is joined. A path that no longer names a
-directory is `Absent` and is dropped silently, because an earlier install may
-have been removed. A path that exists but cannot be inspected or represented in
-a platform path list is `Unusable`: it is logged, counted, and — when no
-candidate survives — reported as `CliError::LibraryPathUnusable`. Inspecting
-the metadata rather than calling `is_dir()` is what keeps a permission or I/O
-failure from being mistaken for "nothing installed".
+Each candidate is classified before it is joined. A path that names no
+directory, or a directory with no library in it, is `Absent` and is dropped
+silently, because an earlier install may have been removed or interrupted. A
+path that exists but cannot be inspected or represented in a platform path list
+is `Unusable`: it is logged, counted, and — when no candidate survives —
+reported as `CliError::LibraryPathUnusable`. Inspecting the metadata rather
+than calling `is_dir()` is what keeps a permission or I/O failure from being
+mistaken for "nothing installed".
 
 The two library-path questions are answered by separate modules.
 `src/adapters/library_path/listing.rs` is the read-only filesystem seam: it is

@@ -12,12 +12,12 @@ license = "ISC"
 repository = "https://github.com/leynos/whitaker"
 homepage = "https://df12.studio/docs.html"
 documentation = "https://github.com/leynos/whitaker/tree/main/docs/users-guide.md"
-version = "0.4.0"
+version = "0.4.1"
 
 [workspace.dependencies]
-whitaker-common = { path = "common", version = "0.4.0" }
-whitaker-installer = { path = "installer", version = "0.4.0" }
-whitaker_lint_core = { path = "crates/whitaker_lint_core", version = "0.4.0" }
+whitaker-common = { path = "common", version = "0.4.1" }
+whitaker-installer = { path = "installer", version = "0.4.1" }
+whitaker_lint_core = { path = "crates/whitaker_lint_core", version = "0.4.1" }
 ortho_config = "0.12.0"
 googletest = "0.14.3"
 pretty_assertions = "1.4.1"
@@ -63,8 +63,8 @@ rustc_lexer = "0.1.0"
 # the parser schema. Whenever the nightly toolchain changes, bump this version
 # in lockstep to prevent AST hash drift.
 ra_ap_syntax = "=0.0.334"
-whitaker_clones_core = { path = "crates/whitaker_clones_core", version = "0.4.0" }
-whitaker_sarif = { path = "crates/whitaker_sarif", version = "0.4.0" }
+whitaker_clones_core = { path = "crates/whitaker_clones_core", version = "0.4.1" }
+whitaker_sarif = { path = "crates/whitaker_sarif", version = "0.4.1" }
 # Path-only (no `version`): the crate is `publish = false`, and Cargo strips
 # versionless dev-dependencies when packaging, so the published crates do not
 # gain an unresolvable requirement.
@@ -78,20 +78,21 @@ num-bigint = "0.5.1"
 # Promoted from four identical per-crate pins (`SURP-008`); the version here
 # matches them exactly so the migration is a no-op resolution-wise.
 serial_test = "4.0.1"
-clippy_utils = { path = "crates/clippy_utils", version = "0.4.0" }
-rustc_ast = { path = "crates/rustc_ast", version = "0.4.0" }
-rustc_attr_data_structures = { path = "crates/rustc_attr_data_structures", version = "0.4.0" }
-rustc_hir = { path = "crates/rustc_hir", version = "0.4.0" }
-rustc_hir_typeck = { path = "crates/rustc_hir_typeck", version = "0.4.0" }
-rustc_lint = { path = "crates/rustc_lint", version = "0.4.0" }
-rustc_middle = { path = "crates/rustc_middle", version = "0.4.0" }
-rustc_session = { path = "crates/rustc_session", version = "0.4.0" }
-rustc_span = { path = "crates/rustc_span", version = "0.4.0" }
+clippy_utils = { path = "crates/clippy_utils", version = "0.4.1" }
+rustc_ast = { path = "crates/rustc_ast", version = "0.4.1" }
+rustc_attr_data_structures = { path = "crates/rustc_attr_data_structures", version = "0.4.1" }
+rustc_hir = { path = "crates/rustc_hir", version = "0.4.1" }
+rustc_hir_typeck = { path = "crates/rustc_hir_typeck", version = "0.4.1" }
+rustc_lint = { path = "crates/rustc_lint", version = "0.4.1" }
+rustc_middle = { path = "crates/rustc_middle", version = "0.4.1" }
+rustc_session = { path = "crates/rustc_session", version = "0.4.1" }
+rustc_span = { path = "crates/rustc_span", version = "0.4.1" }
 
 [package]
 name = "whitaker"
 version.workspace = true
 edition = "2024"
+rust-version = "1.91"
 description = "Whitaker command-line interface"
 include = ["/README.md", "/LICENSE", "/src/**"]
 license.workspace = true
@@ -106,7 +107,15 @@ path = "src/main.rs"
 
 [dependencies]
 camino.workspace = true
-cargo_metadata.workspace = true
+# Do not raise this without the "Fresh consumer" check passing. It is older than
+# the workspace's version on purpose. From 0.22, `cargo_metadata` needs
+# `cargo-platform` 0.3, whose patch releases keep raising their minimum Rust
+# version (0.3.5 needs 1.97), so `cargo install whitaker` would fail on the
+# `rust-version` declared above. 0.20 and 0.21 add the `url` and ICU crates. It
+# can move up once `rust-version` is at least what the newest `cargo-platform`
+# needs. The lint crates are unpublished and share `dylint_testing`'s version;
+# no `cargo_metadata` type leaves `src/adapters/packages.rs`.
+cargo_metadata = "0.19.2"
 clap = { workspace = true, features = ["derive"] }
 metrics.workspace = true
 ortho_config.workspace = true
@@ -133,6 +142,18 @@ trybuild.workspace = true
 whitaker-common.workspace = true
 whitaker-installer = { workspace = true, features = ["test-support"] }
 whitaker_test_macros.workspace = true
+
+# What the fresh-consumer check builds at `rust-version`, with no lockfile. Users
+# run `cargo install whitaker`, so the canary is the shipped entry point itself.
+# It is built and not run, because running it would lint or install.
+[package.metadata.df12.consumer]
+canary = "src/main.rs"
+run = false
+# The package has no features, so there are no default ones to switch off.
+no-default-features = false
+# Keep this equal to `workspace.dependencies.ortho_config`; the canary fails to
+# compile if they differ in a breaking version.
+dependencies = { ortho_config = "0.12.0" }
 
 [package.metadata.binstall]
 pkg-url = "https://github.com/leynos/whitaker/releases/download/v{version}/{name}-{target}-v{version}.tgz"
