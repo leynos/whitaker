@@ -8,6 +8,8 @@
 //! rewrite is sure to resolve, and the lint reports nothing.
 
 extern crate glob_concat as core;
+//!
+//! Control: fail_glob_import.rs
 
 #[path = "support.rs.inc"]
 mod support;

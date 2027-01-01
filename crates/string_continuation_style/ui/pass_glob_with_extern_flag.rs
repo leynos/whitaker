@@ -6,6 +6,8 @@
 //!
 //! The survey cannot see which crate that names, so with a glob in the crate
 //! the lint reports nothing.
+//!
+//! Control: fail_glob_import.rs
 
 #[path = "support.rs.inc"]
 mod support;
