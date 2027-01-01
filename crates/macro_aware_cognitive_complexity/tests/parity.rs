@@ -20,6 +20,8 @@
 //! - Clippy rejects a body whose span is `from_expansion()`; Whitaker tests the same predicate and
 //!   also rejects a generated anchor. For macro-free source both selections coincide, including the
 //!   desugared `async fn` wrapper.
+//! - Clippy charges the match an `.await` lowers to; Whitaker charges an `.await` nothing. The
+//!   bodies this changes are listed in `KNOWN_DIFFERENCES`.
 //! - Clippy anchors a closure by scanning for `|`; Whitaker uses `fn_decl_span`. Both land on the
 //!   closure header line, so comparison is per line.
 //! - Clippy traverses with `for_each_expr_without_closures`, so it does not descend into closure
@@ -93,6 +95,29 @@ const EXPECTED_SCORES: &[(u32, u64)] = &[
     (52, 4), // for_try_head
 ];
 
+/// `(anchor line, Clippy score, Whitaker score)` where the two models differ
+/// by design.
+const KNOWN_DIFFERENCES: &[(u32, u64, u64)] = &[
+    (37, 2, 1), // async_await: `.await` charges nothing here
+];
+
+/// The Whitaker scores expected from Clippy's, after the known differences.
+///
+/// ```ignore
+/// assert_eq!(expected_whitaker_scores(&[(37, 2)]), vec![(37, 1)], "`.await` is free");
+/// ```
+fn expected_whitaker_scores(clippy_scores: &[(u32, u64)]) -> Vec<(u32, u64)> {
+    clippy_scores
+        .iter()
+        .map(|&(line, score)| {
+            KNOWN_DIFFERENCES
+                .iter()
+                .find(|&&(known, clippy, _)| known == line && clippy == score)
+                .map_or((line, score), |&(_, _, whitaker)| (line, whitaker))
+        })
+        .collect()
+}
+
 /// Assert each run's exit status: Clippy warns, Whitaker denies.
 fn assert_run_status(clippy_run: &RawRun, whitaker_run: &RawRun) {
     assert!(
@@ -159,8 +184,9 @@ fn assert_score_parity(clippy_scores: &[(u32, u64)], whitaker_scores: &[(u32, u6
         "Clippy scores must match the handwritten table"
     );
     assert_eq!(
-        whitaker_scores, clippy_scores,
-        "scores must agree per anchor line"
+        whitaker_scores,
+        expected_whitaker_scores(clippy_scores),
+        "scores must agree per anchor line, apart from the known differences"
     );
 }
 

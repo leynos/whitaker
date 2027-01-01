@@ -119,8 +119,8 @@ pub mod fixture {
         pub fn method(&self, flag: bool) { if flag {} }
     }
 
-    // 2 = baseline + the desugared two-arm poll match of `.await`. The packet
-    // listed one here, but the lowering charges the match; pinned Clippy agrees.
+    // 1 = baseline: `.await` is shorthand for its poll loop and charges
+    // nothing. Pinned Clippy charges the lowered match and reports two.
     pub async fn awaited() { std::future::ready(()).await; }
 
     macro_rules! in_range {
@@ -214,7 +214,7 @@ pub mod fixture {
     // 1: the `await` poll match is generated inside the macro body.
     pub async fn generated_body_await() { body_await!(std::future::ready(())); }
 
-    // 2 = baseline + the authored poll match of the argument's `.await`.
+    // 1 = baseline: an `.await` passed as a macro argument charges nothing.
     pub async fn authored_argument_await(future: impl core::future::Future<Output = u8>) -> u8 {
         identity!(future.await)
     }

@@ -38,7 +38,7 @@ LL | pub fn over_match(flag: bool, left: Vec<u8>, right: Vec<u8>) {
    |        ^^^^^^^^^^
    = help: Split the function into smaller functions with clear names.
 
-warning: `over_await` has a cognitive complexity of 5 (limit 0).
+warning: `over_await` has a cognitive complexity of 4 (limit 0).
   --> $DIR/for_head.rs:27:14
    |
 LL | pub async fn over_await(items: impl Future<Output = Vec<u8>>) {

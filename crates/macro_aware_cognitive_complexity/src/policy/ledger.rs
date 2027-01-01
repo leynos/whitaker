@@ -14,8 +14,8 @@ use super::{Event, Observed};
 /// offsets of its source span. The construct is needed because a `for` loop's
 /// two-arm match takes the span of the head expression, which may itself be a
 /// `?`, an `if` or a `match`: two authored branches at one position.
-/// The syntax context is left out on purpose: each copy of a `for`, `?` or
-/// `.await` is lowered under its own context, so the copies would never
+/// The syntax context is left out on purpose: each copy of a `for` or `?` is
+/// lowered under its own context, so the copies would never
 /// compare equal, and the class already keeps the several nodes one lowering
 /// puts at a position apart. The classes are the branch, the guard and the
 /// `return`; a `return` is one class however its owner classifies it, because
@@ -98,8 +98,6 @@ pub enum Construct {
     ForLoop,
     /// The match a `?` lowers to.
     QuestionMark,
-    /// The match an `.await` lowers to.
-    Await,
     /// A guard, a `return`, or a node that never charges.
     Other,
 }

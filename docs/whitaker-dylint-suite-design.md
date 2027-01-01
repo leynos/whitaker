@@ -999,12 +999,14 @@ absent without an opt-in, and that it runs when listed.
 
 **Separation from the Sonar-style model.** This lint reproduces Clippy's model
 so that pinned Clippy stays an oracle and `cognitive-complexity-threshold`
-keeps its meaning. The Sonar-faithful model, which treats nesting, `else if`
-chains and boolean sequences differently, remains the deferred work in
-[roadmap](roadmap.md) item 15.6 and in the future `brain_type` measure; it is
-not selected by a configuration key here. The shared classifier is the part
-those models have in common, and ADR 0013 permits only the complexity lints to
-consume it.
+keeps its meaning. The exception is `.await`, which charges nothing here: it is
+shorthand for a poll loop, not a decision the author wrote (RFC 0010, open
+question 2), so scores for `async` code no longer match Clippy's. The
+Sonar-faithful model, which treats nesting, `else if` chains and boolean
+sequences differently, remains the deferred work in [roadmap](roadmap.md) item
+15.6 and in the future `brain_type` measure; it is not selected by a
+configuration key here. The shared classifier is the part those models have in
+common, and ADR 0013 permits only the complexity lints to consume it.
 
 **Tests.** The compiler-free policy has `rstest` cases, exhaustive chain
 enumeration, `proptest` properties and an independent arithmetic oracle. A

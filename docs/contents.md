@@ -88,6 +88,8 @@
 
 ## Release migration notes
 
+- [Whitaker 0.5.0 migration](migrations/0.5.0.md) explains the changes to
+  `macro_aware_cognitive_complexity` scores.
 - [Whitaker 0.4.0 migration](migrations/0.4.0.md) explains the switch to
   `whitaker check` as the default linting path and the one source-breaking
   `InstallerError` variant.

@@ -134,13 +134,17 @@ impl<'tcx> ComplexityVisitor<'_, 'tcx> {
 
     /// Record a match as one branch when it has more than one arm.
     ///
+    /// The matches an `.await` lowers to are the exception and charge nothing:
+    /// an `.await` is shorthand for a poll loop, not a decision the author
+    /// wrote. Clippy charges it, so this is a known difference.
+    ///
     /// Guards are not recorded here. They arrive through [`Visitor::visit_arm`]
     /// so that each guard keeps its source position between the preceding arms
     /// and its own arm body; recording them up front would move authored
     /// events out of order and could separate returns that are adjacent in the
     /// source.
     fn record_match(&mut self, expr: &Expr<'_>, arms: &[Arm<'_>], source: MatchSource) -> Visit {
-        let observed = if arms.len() > 1 {
+        let observed = if arms.len() > 1 && !matches!(source, MatchSource::AwaitDesugar) {
             Observed::Branch
         } else {
             Observed::Neutral
@@ -207,7 +211,6 @@ const fn match_construct(source: MatchSource) -> Construct {
     match source {
         MatchSource::ForLoopDesugar => Construct::ForLoop,
         MatchSource::TryDesugar(_) => Construct::QuestionMark,
-        MatchSource::AwaitDesugar => Construct::Await,
         _ => Construct::Match,
     }
 }

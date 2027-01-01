@@ -3393,12 +3393,12 @@ without a design decision:
   both sides of a generated closure. A `return` in a transparent block also
   reads its operand's type, since a block that ends in a diverging expression
   has type `!` and would otherwise lose the `Result` credit. The key leaves out
-  the syntax context because each copy of a `for`, `?` or `.await` is lowered
-  under its own context. The key holds the construct, a `policy::Construct`,
-  because a `for` loop's two-arm match takes the span of its head expression:
-  without it a `?`, `if` or `match` head and the loop look like one node, and
-  the walker would skip the loop body. The `duplicated_arguments` and
-  `for_head` fixtures pin the behaviour.
+  the syntax context because each copy of a `for` or `?` is lowered under its
+  own context. The key holds the construct, a `policy::Construct`, because a
+  `for` loop's two-arm match takes the span of its head expression: without it a
+  `?`, `if` or `match` head and the loop look like one node, and the walker
+  would skip the loop body. The `duplicated_arguments` and `for_head` fixtures
+  pin the behaviour.
 
 Configuration reaches the lint only through the `ConfigReader` seam in
 `src/driver/config.rs`, the shape `no_std_fs_operations` established:

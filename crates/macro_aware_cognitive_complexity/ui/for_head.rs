@@ -23,7 +23,7 @@ pub fn over_match(flag: bool, left: Vec<u8>, right: Vec<u8>) {
     for item in match flag { true => left, false => right } { if item > 1 {} if item > 2 {} }
 }
 
-/// Verify a score of 5: the baseline, the `.await`, the loop and two `if`s.
+/// Verify a score of 4: the baseline, the loop and two `if`s; `.await` is free.
 pub async fn over_await(items: impl Future<Output = Vec<u8>>) {
     for item in items.await { if item > 1 {} if item > 2 {} }
 }
