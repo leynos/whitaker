@@ -97,7 +97,7 @@ jobs:
           persist-credentials: false
 
       - name: Start CI telemetry
-        uses: leynos/shared-actions/.github/actions/ci-telemetry-start@e4193921e37f79a246609f55f0c8eff17a81c23f
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-start@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
 
       # The preinstalled Android SDK and .NET are 16.9 GB on a 73 GB volume and
       # nothing here uses them. A change that misses every Rust compiler-cache
@@ -171,7 +171,7 @@ jobs:
 
       - name: Setup Rust
         id: setup-rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@e4193921e37f79a246609f55f0c8eff17a81c23f
+        uses: leynos/shared-actions/.github/actions/setup-rust@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
         with:
           use-sccache: 'false'
           install-mold: 'true'
@@ -308,7 +308,7 @@ jobs:
 
       - name: Report CI telemetry
         if: always()
-        uses: leynos/shared-actions/.github/actions/ci-telemetry-finish@e4193921e37f79a246609f55f0c8eff17a81c23f
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-finish@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
         with:
           sccache-status: ${{ steps.setup-rust.outputs.sccache-status }}
 
@@ -328,7 +328,7 @@ jobs:
           persist-credentials: false
 
       - name: Start CI telemetry
-        uses: leynos/shared-actions/.github/actions/ci-telemetry-start@e4193921e37f79a246609f55f0c8eff17a81c23f
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-start@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
 
       # The preinstalled Android SDK and .NET are 16.9 GB on a 73 GB volume and
       # nothing here uses them. A change that misses every Rust compiler-cache
@@ -426,7 +426,7 @@ jobs:
 
       - name: Setup Rust
         id: setup-rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@e4193921e37f79a246609f55f0c8eff17a81c23f
+        uses: leynos/shared-actions/.github/actions/setup-rust@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
         with:
           # Ubicloud only, so a missing cache proxy fails the job rather than
           # letting sccache compile against local disk unnoticed.
@@ -481,7 +481,7 @@ jobs:
         # canonical Markdown output, even when the cache restores an older
         # binary; the shared action installs the pinned release and puts it on
         # PATH.
-        uses: leynos/shared-actions/.github/actions/install-mdtablefix@e4193921e37f79a246609f55f0c8eff17a81c23f
+        uses: leynos/shared-actions/.github/actions/install-mdtablefix@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
         with:
           version: ${{ env.MDTABLEFIX_VERSION }}
           sha256: ${{ env.MDTABLEFIX_LINUX_X64_SHA256 }}
@@ -502,7 +502,7 @@ jobs:
         run: make test-clippy-nightly-gap
 
       - name: Install Nixie
-        uses: leynos/shared-actions/.github/actions/install-nixie@e4193921e37f79a246609f55f0c8eff17a81c23f
+        uses: leynos/shared-actions/.github/actions/install-nixie@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
         with:
           nixie-version: '1.1.0'
           merman-version: '0.7.0'
@@ -526,7 +526,7 @@ jobs:
       # step below have a single, unconditional path instead of a
       # compiler fallback that would never have been the intended route.
       - name: Install cargo-binstall
-        uses: leynos/shared-actions/.github/actions/install-binstall@e4193921e37f79a246609f55f0c8eff17a81c23f
+        uses: leynos/shared-actions/.github/actions/install-binstall@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
 
       - name: Cache Whitaker installer
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
@@ -648,7 +648,7 @@ jobs:
 
       - name: Report CI telemetry
         if: always()
-        uses: leynos/shared-actions/.github/actions/ci-telemetry-finish@e4193921e37f79a246609f55f0c8eff17a81c23f
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-finish@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
         with:
           sccache-status: ${{ steps.setup-rust.outputs.sccache-status }}
 
@@ -730,7 +730,7 @@ jobs:
           persist-credentials: false
 
       - name: Start CI telemetry
-        uses: leynos/shared-actions/.github/actions/ci-telemetry-start@e4193921e37f79a246609f55f0c8eff17a81c23f
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-start@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
 
       - name: Restore Cargo registry
         id: cargo-registry
@@ -785,7 +785,7 @@ jobs:
         # This lane keeps the shared action's sccache setup, which installs
         # the binary and exports the Actions cache credentials that a
         # GitHub-hosted `run:` step can already see anyway.
-        uses: leynos/shared-actions/.github/actions/setup-rust@e4193921e37f79a246609f55f0c8eff17a81c23f
+        uses: leynos/shared-actions/.github/actions/setup-rust@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
         with:
           cache-provider: external
           install-mold: 'true'
@@ -856,7 +856,7 @@ jobs:
 
       - name: Report CI telemetry
         if: always()
-        uses: leynos/shared-actions/.github/actions/ci-telemetry-finish@e4193921e37f79a246609f55f0c8eff17a81c23f
+        uses: leynos/shared-actions/.github/actions/ci-telemetry-finish@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
         with:
           sccache-status: ${{ steps.setup-rust.outputs.sccache-status }}
 
