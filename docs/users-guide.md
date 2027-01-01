@@ -1538,8 +1538,8 @@ max_complexity = 25
 
 Then replace `#[expect(clippy::cognitive_complexity)]` with
 `#[expect(macro_aware_cognitive_complexity)]` (standalone library only; remove
-them under `whitaker_suite`), and disable `clippy::cognitive_complexity` in
-your lint configuration.
+them under `whitaker_suite`), and disable `clippy::cognitive_complexity` in the
+lint configuration.
 
 Scores are usually equal to or lower than Clippy's. They can be higher when a
 macro-generated `return` no longer offsets an authored branch through the
