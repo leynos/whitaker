@@ -7,23 +7,23 @@
 //! configured limit is zero, so every function warns, and each comment records
 //! the hand-derived score.
 
-/// Score 5: the baseline, the `?`, the loop and two `if`s.
+/// Verify a score of 5: the baseline, the `?`, the loop and two `if`s.
 pub fn over_question_mark(items: Option<Vec<u8>>) -> Option<()> {
     for item in items? { if item > 1 {} if item > 2 {} }
     Some(())
 }
 
-/// Score 5: the baseline, the `if` head, the loop and two `if`s.
+/// Verify a score of 5: the baseline, the `if` head, the loop and two `if`s.
 pub fn over_if(flag: bool, left: Vec<u8>, right: Vec<u8>) {
     for item in if flag { left } else { right } { if item > 1 {} if item > 2 {} }
 }
 
-/// Score 5: the baseline, the `match` head, the loop and two `if`s.
+/// Verify a score of 5: the baseline, the `match` head, the loop and two `if`s.
 pub fn over_match(flag: bool, left: Vec<u8>, right: Vec<u8>) {
     for item in match flag { true => left, false => right } { if item > 1 {} if item > 2 {} }
 }
 
-/// Score 5: the baseline, the `.await`, the loop and two `if`s.
+/// Verify a score of 5: the baseline, the `.await`, the loop and two `if`s.
 pub async fn over_await(items: impl Future<Output = Vec<u8>>) {
     for item in items.await { if item > 1 {} if item > 2 {} }
 }
@@ -35,7 +35,7 @@ macro_rules! twice {
     }};
 }
 
-/// Score 4, charging each copied node once: the baseline, the `if` head, the
+/// Verify a score of 4, charging each copied node once: the baseline, the `if` head, the
 /// loop and the `if` in its body.
 pub fn duplicated_loop(flag: bool, values: &[u8]) {
     twice!(for value in if flag { values } else { &[] } { if *value > 1 {} });

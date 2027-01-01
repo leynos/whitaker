@@ -194,6 +194,15 @@ impl<'tcx> ComplexityVisitor<'_, 'tcx> {
 
 /// Name what a match was written as. A `?` carries an identity of its own in
 /// its source, which differs between a macro's copies, so only the kind is kept.
+///
+/// ```ignore
+/// let loop_match = match_construct(MatchSource::ForLoopDesugar);
+/// assert_eq!(loop_match, Construct::ForLoop, "a loop is not its head");
+/// // Two copies of one `?` carry different ids and still compare equal.
+/// let first = match_construct(MatchSource::TryDesugar(first_id));
+/// let second = match_construct(MatchSource::TryDesugar(second_id));
+/// assert_eq!(first, second, "both are `Construct::QuestionMark`");
+/// ```
 const fn match_construct(source: MatchSource) -> Construct {
     match source {
         MatchSource::ForLoopDesugar => Construct::ForLoop,
