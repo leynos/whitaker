@@ -24,7 +24,7 @@ LL | #![warn(string_continuation_style)]
    |         ^^^^^^^^^^^^^^^^^^^^^^^^^
 
 warning: Join the physical lines in this cooked string with `concat!()`.
-  --> $DIR/fail_glob_import.rs:27:14
+  --> $DIR/fail_glob_import.rs:31:14
    |
 LL |        println!("gamma /
    |   ______________^      -
@@ -35,7 +35,7 @@ LL | ||         delta{}", MARK);
    |    source-line join
    |
 note: The escaped newline removes the physical line break and following indentation, hiding the fragment boundary inside one literal.
-  --> $DIR/fail_glob_import.rs:27:14
+  --> $DIR/fail_glob_import.rs:31:14
    |
 LL |       println!("gamma /
    |  ______________^

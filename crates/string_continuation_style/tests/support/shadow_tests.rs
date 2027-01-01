@@ -49,7 +49,7 @@ use super::survey_macro_bindings;
 #[path = "glob_binding_tests.rs"]
 mod glob_binding;
 
-/// Reports whether the fixture built by `build` definitely shadows a name.
+/// Report whether the fixture built by `build` definitely shadows a name.
 fn detects_shadowing(build: impl FnOnce() -> Vec<ast::Item>) -> bool {
     create_default_session_globals_then(|| {
         survey_macro_bindings(&krate(build())).shadows_builtins()
@@ -130,12 +130,12 @@ fn source_glob(module: Name) -> UseTree {
     }
 }
 
-/// Returns a span with a real location, distinct from `DUMMY_SP`.
+/// Return a span with a real location, distinct from `DUMMY_SP`.
 fn source_span() -> Span { Span::with_root_ctxt(BytePos(1), BytePos(2)) }
 
 fn macro_def(name: Name) -> ItemKind { macro_item(name, true) }
 
-/// Builds a `macro_rules!` item, or a `macro` item when `is_macro_rules` is off.
+/// Build a `macro_rules!` item, or a `macro` item when `is_macro_rules` is off.
 fn macro_item(name: Name, is_macro_rules: bool) -> ItemKind {
     ItemKind::MacroDef(
         name.ident(),
@@ -186,7 +186,7 @@ fn extern_crate(name: Name, has_macro_use: bool) -> ast::Item {
     crate_item
 }
 
-/// Builds the bare word attribute `#[name]`.
+/// Build the bare word attribute `#[name]`.
 fn word_attribute(name: Symbol) -> ast::Attribute {
     let generator = AttrIdGenerator::new();
     attr::mk_attr_word(
@@ -232,12 +232,13 @@ fn a_definition_reaching_concat_shadows() {
     assert!(detects_shadowing(|| vec![item(macro_def("concat".into()))]));
 }
 
+/// Check that a `macro` item named `concat` counts as shadowing.
 #[test]
 fn a_macro_item_of_a_builtin_name_shadows() {
-    assert!(detects_shadowing(|| vec![item(macro_item(
-        "concat".into(),
-        false
-    ))]));
+    assert!(
+        detects_shadowing(|| vec![item(macro_item("concat".into(), false))]),
+        "a declarative macro named concat must count as definite shadowing"
+    );
 }
 
 #[test]

@@ -13,17 +13,24 @@ mod support;
 
 extern crate glob_concat;
 
+/// Hold the module that nests the glob.
 mod outer {
+    /// Import the glob through a `use` tree.
     pub mod inner {
         use {glob_concat::*, crate::support};
 
         pub const VALUE: &str = ::core::concat!("alpha ", "beta");
-        const _: () = assert!(support::same_bytes(VALUE.as_bytes(), b"alpha beta"));
+        const _: () = assert!(
+            support::same_bytes(VALUE.as_bytes(), b"alpha beta"),
+            "the rewrite must keep the literal's bytes"
+        );
 
+        /// Return the glob-imported marker.
         pub fn mark() -> usize { MARK }
     }
 }
 
+/// Use the nested items.
 fn main() {
     let _ = (outer::inner::VALUE, outer::inner::mark());
 }

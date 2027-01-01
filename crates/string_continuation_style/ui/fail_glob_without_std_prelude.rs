@@ -23,8 +23,12 @@ use glob_println::*;
 
 pub const VALUE: &str = "alpha \
     beta";
-const _: () = assert!(support::same_bytes(VALUE.as_bytes(), b"alpha beta"));
+const _: () = assert!(
+    support::same_bytes(VALUE.as_bytes(), b"alpha beta"),
+    "the rewrite must keep the literal's bytes"
+);
 
+/// Report a format string the lint must leave alone.
 pub fn run() -> usize {
     println!("gamma \
         delta");

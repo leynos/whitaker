@@ -2174,6 +2174,11 @@ can supply `println!` or another format macro with no ambiguity error. Such a
 crate, if it also has a glob, has its plain literals diagnosed but not its
 format strings.
 
+A glob also withholds every report in a `#![no_core]` crate, and in a crate
+that binds another crate as `core` or `std`, because the qualified call might
+not resolve. The [0.5.0 migration note](migrations/0.5.0.md) describes the
+change in glob handling.
+
 Only a glob written in the crate counts. The compiler prepends
 `use std::prelude::rust_20xx::*;` to every crate, and that one is recognized by
 its missing source location, not by its path.

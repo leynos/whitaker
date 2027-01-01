@@ -145,7 +145,7 @@ fn renders_a_multiline_replacement_at_the_original_indentation() {
     assert!(rendered.ends_with(",\r\n    )"));
 }
 
-/// Spells the chosen path and counts its length towards the line width.
+/// Spell the chosen path and count its length towards the line width.
 ///
 /// The body fits one line with a bare head and overflows with a qualified one.
 #[rstest::rstest]

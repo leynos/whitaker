@@ -21,8 +21,12 @@ use glob_concat::*;
 
 const VALUE: &str = "alpha \
     beta";
-const _: () = assert!(support::same_bytes(VALUE.as_bytes(), b"alpha beta"));
+const _: () = assert!(
+    support::same_bytes(VALUE.as_bytes(), b"alpha beta"),
+    "the rewrite must keep the literal's bytes"
+);
 
+/// Exercise the qualified format-string rewrite.
 fn main() {
     println!("gamma \
         delta{}", MARK);

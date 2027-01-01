@@ -178,7 +178,7 @@ impl<'a> ConcatRewrite<'a> {
         self.render_as(ConcatPath::Bare, indent, newline)
     }
 
-    /// Renders the replacement, naming `concat!` through `path`.
+    /// Render the replacement, naming `concat!` through `path`.
     ///
     /// The layout follows [`Self::render`]; the longer head counts towards the
     /// single-line width.
@@ -196,7 +196,8 @@ impl<'a> ConcatRewrite<'a> {
     /// let rewrite = ConcatRewrite::build(body, &joins).expect("safe join");
     /// assert_eq!(
     ///     rewrite.render_as(ConcatPath::Core, 0, Newline::Lf),
-    ///     "::core::concat!(\"left\", \"right\")"
+    ///     "::core::concat!(\"left\", \"right\")",
+    ///     "a qualified path names the built-in macro"
     /// );
     /// ```
     #[must_use]
@@ -252,7 +253,11 @@ impl<'a> ConcatRewrite<'a> {
 /// ```
 /// use whitaker_string_literals::rewrite::ConcatPath;
 ///
-/// assert_eq!(ConcatPath::default(), ConcatPath::Bare);
+/// assert_eq!(
+///     ConcatPath::default(),
+///     ConcatPath::Bare,
+///     "the bare spelling is the default"
+/// );
 /// ```
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ConcatPath {
@@ -266,7 +271,9 @@ pub enum ConcatPath {
 }
 
 impl ConcatPath {
-    /// Returns the invocation up to and including its opening parenthesis.
+    /// Return the invocation up to and including its opening parenthesis.
+    ///
+    /// `ConcatPath::Core` gives `::core::concat!(`.
     const fn head(self) -> &'static str {
         match self {
             Self::Bare => "concat!(",

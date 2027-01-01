@@ -59,10 +59,10 @@ pub(crate) const FORMAT_MACRO_NAMES: [&str; 18] = [
     "writeln",
 ];
 
-/// Reports whether `name` is one of the RFC's format-macro names.
+/// Report whether `name` is one of the RFC's format-macro names.
 pub(crate) fn is_format_macro_name(name: &str) -> bool { FORMAT_MACRO_NAMES.contains(&name) }
 
-/// Surveys `krate` for every binding fact the lint depends on.
+/// Survey `krate` for every binding fact the lint depends on.
 pub(crate) fn survey_macro_bindings(krate: &ast::Crate) -> MacroBindings {
     let mut survey = BindingSurvey::default();
     survey.record_prelude_attributes(&krate.attrs);
@@ -75,6 +75,8 @@ pub(crate) fn survey_macro_bindings(krate: &ast::Crate) -> MacroBindings {
 pub(crate) struct MacroBindings {
     is_shadowed: bool,
     has_glob: bool,
+    /// Another crate is bound as `core` or `std`.
+    is_root_taken: bool,
     prelude: PreludeGaps,
 }
 
@@ -83,15 +85,17 @@ pub(crate) struct MacroBindings {
 struct PreludeGaps {
     /// The crate has no `std`, so no `std` prelude and no `::std` path.
     is_no_std: bool,
+    /// The crate has `#![no_core]`, so `::core` need not resolve.
+    is_no_core: bool,
     /// The crate or one of its modules opts out of the implicit prelude.
     is_suppressed: bool,
 }
 
 impl MacroBindings {
-    /// Reports whether the crate certainly substitutes a built-in name.
+    /// Report whether the crate certainly substitutes a built-in name.
     pub(crate) const fn shadows_builtins(self) -> bool { self.is_shadowed }
 
-    /// Chooses a spelling of `concat!` that the crate's globs cannot contest.
+    /// Choose a spelling of `concat!` that the crate's globs cannot contest.
     ///
     /// `::core` is not a path in edition 2015 unless the crate is `no_std`, so
     /// that edition reaches the macro through `::std` instead.
@@ -105,7 +109,15 @@ impl MacroBindings {
         }
     }
 
-    /// Reports whether a format macro's name can still be trusted.
+    /// Report whether the spelling `concat_path` chooses is sure to resolve.
+    ///
+    /// Only a glob forces a qualified call, and that call needs `core` (or
+    /// `std`) to still name the built-in crate.
+    pub(crate) const fn admits_rewrites(self) -> bool {
+        !(self.has_glob && (self.prelude.is_no_core || self.is_root_taken))
+    }
+
+    /// Report whether a format macro's name can still be trusted.
     ///
     /// A glob beside a prelude binding is an E0659 error, so a crate that
     /// compiles uses the built-in. Without that second binding the glob wins.
@@ -114,7 +126,7 @@ impl MacroBindings {
     }
 }
 
-/// Reports whether `name` is one the lint spells without a module qualifier.
+/// Report whether `name` is one the lint spells without a module qualifier.
 ///
 /// This is the format-macro set plus `concat`, which the suggested
 /// replacement itself names. The shadowing check must cover `concat` even
@@ -129,32 +141,38 @@ struct BindingSurvey {
 }
 
 impl BindingSurvey {
-    /// Records a name the crate binds, if it is one the lint spells bare.
+    /// Record a name the crate binds, if it is one the lint spells bare.
     fn record_name(&mut self, name: Symbol) {
         self.bindings.is_shadowed |= is_builtin_macro_name(name.as_str());
     }
 
-    /// Records the attributes that take the standard prelude out of reach.
+    /// Record the attributes that take the standard prelude out of reach.
     fn record_prelude_attributes(&mut self, attributes: &[ast::Attribute]) {
         for attribute in attributes {
             self.bindings.prelude.is_no_std |=
                 attribute.has_name(sym::no_std) || attribute.has_name(sym::no_core);
+            self.bindings.prelude.is_no_core |= attribute.has_name(sym::no_core);
             self.bindings.prelude.is_suppressed |= attribute.has_name(sym::no_implicit_prelude);
         }
     }
 
-    /// Records an `extern crate` as shadowing when it carries `#[macro_use]`.
+    /// Record an `extern crate` as shadowing when it carries `#[macro_use]`.
     ///
     /// Only `#[macro_use]` imports that crate's macro namespace into the
     /// crate root; a plain `extern crate` binds the crate name alone.
     fn record_extern_crate(&mut self, item: &ast::Item) {
+        // `extern crate alternate as core;` takes over the qualified path.
+        if let ItemKind::ExternCrate(Some(original), bound) = &item.kind {
+            self.bindings.is_root_taken |=
+                *original != bound.name && matches!(bound.name.as_str(), "core" | "std");
+        }
         self.bindings.is_shadowed |= item
             .attrs
             .iter()
             .any(|attribute| attribute.has_name(sym::macro_use));
     }
 
-    /// Records a source glob, ignoring the one the compiler injected.
+    /// Record a source glob, ignoring the one the compiler injected.
     ///
     /// Every crate is handed `use std::prelude::rust_20xx::*;` before the
     /// user's items, and that injection is built on `DUMMY_SP`. A glob that
@@ -164,7 +182,7 @@ impl BindingSurvey {
         self.bindings.has_glob |= !tree.span().is_dummy();
     }
 
-    /// Records the name a `use` tree actually binds, recursing into nesting.
+    /// Record the name a `use` tree actually binds, recursing into nesting.
     fn record_use_tree(&mut self, tree: &ast::UseTree) {
         match &tree.kind {
             // A rename makes the source segment irrelevant: `use p::println as
@@ -188,7 +206,7 @@ impl BindingSurvey {
 }
 
 impl<'ast> Visitor<'ast> for BindingSurvey {
-    /// Records macro definitions and `#[macro_use] extern crate` items.
+    /// Record macro definitions and `#[macro_use] extern crate` items.
     fn visit_item(&mut self, item: &'ast ast::Item) {
         self.record_prelude_attributes(&item.attrs);
         match &item.kind {
@@ -199,7 +217,7 @@ impl<'ast> Visitor<'ast> for BindingSurvey {
         visit::walk_item(self, item);
     }
 
-    /// Records every name bound by a `use` declaration.
+    /// Record every name bound by a `use` declaration.
     fn visit_use_tree(&mut self, tree: &'ast ast::UseTree) { self.record_use_tree(tree); }
 }
 

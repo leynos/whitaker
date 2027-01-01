@@ -16,7 +16,7 @@ use super::{
     word_attribute,
 };
 
-/// Surveys the fixture crate after applying `attributes` to its root.
+/// Survey the fixture crate after applying `attributes` to its root.
 fn survey(attributes: &[Symbol], build: impl FnOnce() -> Vec<ast::Item>) -> MacroBindings {
     let mut fixture = krate(build());
     fixture
@@ -25,9 +25,10 @@ fn survey(attributes: &[Symbol], build: impl FnOnce() -> Vec<ast::Item>) -> Macr
     survey_macro_bindings(&fixture)
 }
 
-/// Builds one source-written `use helpers::*;`.
+/// Build one source-written `use helpers::*;`.
 fn glob_item() -> ast::Item { item(ItemKind::Use(source_glob("helpers".into()))) }
 
+/// Check that a source glob qualifies the suggestion.
 #[rstest]
 #[case::root(false)]
 #[case::nested_tree(true)]
@@ -50,6 +51,7 @@ fn a_source_glob_qualifies_the_suggestion_without_silencing(#[case] is_nested: b
     });
 }
 
+/// Check that the injected prelude glob is ignored.
 #[test]
 fn the_injected_prelude_glob_keeps_the_bare_spelling() {
     // The compiler prepends `use std::prelude::rust_20xx::*;` to every crate
@@ -69,6 +71,7 @@ fn the_injected_prelude_glob_keeps_the_bare_spelling() {
     });
 }
 
+/// Check that the qualified path suits each edition.
 #[rstest]
 #[case::std_2015(Edition::Edition2015, false, ConcatPath::Std)]
 #[case::no_std_2015(Edition::Edition2015, true, ConcatPath::Core)]
@@ -91,6 +94,7 @@ fn the_qualified_path_resolves_in_each_edition(
     });
 }
 
+/// Check which crates still admit format strings.
 #[rstest]
 #[case::std_with_glob(None, true, true)]
 #[case::no_std_without_glob(Some("no_std"), false, true)]
@@ -119,6 +123,7 @@ fn format_strings_need_the_prelude_to_contest_a_glob(
     });
 }
 
+/// Check that a module without the prelude withholds format strings.
 #[test]
 fn a_module_without_an_implicit_prelude_withholds_format_strings() {
     create_default_session_globals_then(|| {
@@ -130,6 +135,44 @@ fn a_module_without_an_implicit_prelude_withholds_format_strings() {
         assert!(
             !bindings.admits_format_strings(),
             "the module's glob has no prelude binding to be ambiguous with"
+        );
+    });
+}
+
+/// Check that a qualified path which may not resolve withholds the rewrite.
+#[rstest]
+#[case::plain_glob(None, None, true, true)]
+#[case::no_core_with_glob(Some("no_core"), None, true, false)]
+#[case::no_core_without_glob(Some("no_core"), None, false, true)]
+#[case::other_crate_as_core(None, Some("core"), true, false)]
+#[case::other_crate_as_std(None, Some("std"), true, false)]
+#[case::other_crate_as_helper(None, Some("helper"), true, true)]
+fn a_qualified_path_must_resolve(
+    #[case] attribute: Option<&str>,
+    #[case] renamed_to: Option<&'static str>,
+    #[case] has_glob: bool,
+    #[case] is_admitted: bool,
+) {
+    create_default_session_globals_then(|| {
+        let attributes: Vec<Symbol> = attribute.map(Symbol::intern).into_iter().collect();
+        let bindings = survey(&attributes, || {
+            let mut items = Vec::new();
+            if let Some(name) = renamed_to {
+                let original = Some(Symbol::intern("alternate"));
+                items.push(item(ItemKind::ExternCrate(
+                    original,
+                    super::Name::from(name).ident(),
+                )));
+            }
+            if has_glob {
+                items.push(glob_item());
+            }
+            items
+        });
+        assert_eq!(
+            bindings.admits_rewrites(),
+            is_admitted,
+            "attribute {attribute:?}, renamed {renamed_to:?}, glob {has_glob}"
         );
     });
 }

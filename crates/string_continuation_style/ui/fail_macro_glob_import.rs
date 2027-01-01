@@ -14,8 +14,10 @@ mod support;
 macro_rules! cases {
     ($($name:ident),*) => {
         $(mod $name {
+            //! One case module and its glob.
             use super::*;
 
+            /// Measure the shared value.
             pub fn run() -> usize { VALUE.len() }
         })*
     };
@@ -23,10 +25,14 @@ macro_rules! cases {
 
 const VALUE: &str = "alpha \
     beta";
-const _: () = assert!(support::same_bytes(VALUE.as_bytes(), b"alpha beta"));
+const _: () = assert!(
+    support::same_bytes(VALUE.as_bytes(), b"alpha beta"),
+    "the rewrite must keep the literal's bytes"
+);
 
 cases!(case_1, case_2);
 
+/// Use each generated case.
 fn main() {
     let _ = (case_1::run(), case_2::run());
 }

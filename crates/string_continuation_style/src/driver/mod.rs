@@ -109,7 +109,7 @@ impl EarlyLintPass for StringContinuationStyle {
 
     /// Builds and emits a rewrite for one candidate expression, if any.
     fn check_expr(&mut self, cx: &EarlyContext<'_>, expression: &ast::Expr) {
-        if self.is_disabled_crate {
+        if self.is_disabled_crate || !self.bindings.admits_rewrites() {
             return;
         }
         let Some(edit_policy) = self.edit_policy.as_ref() else {
