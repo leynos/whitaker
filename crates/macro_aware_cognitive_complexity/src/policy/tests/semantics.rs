@@ -3,7 +3,7 @@
 use googletest::prelude::*;
 
 use super::support::{authored, generated};
-use crate::policy::{Observed, Score, score};
+use crate::policy::{Observed, Score, has_authored_charge, score};
 
 /// Verify that generated events alone cannot move the score away from the baseline.
 #[gtest]
@@ -51,4 +51,25 @@ fn generated_events_never_break_return_adjacency() {
         score(&separated_by_generated, true),
         eq(score(&adjacent_returns, true)),
     );
+}
+
+/// Verify that only an authored branch, guard or `return` counts as a charge.
+#[gtest]
+fn only_authored_branches_guards_and_returns_are_authored_charges() {
+    for observed in [
+        Observed::Branch,
+        Observed::Guard,
+        Observed::Return,
+        Observed::BlockReturn {
+            returns_result: false,
+        },
+    ] {
+        expect_that!(has_authored_charge(&[authored(observed)]), eq(true));
+        expect_that!(has_authored_charge(&[generated(observed)]), eq(false));
+    }
+    expect_that!(
+        has_authored_charge(&[authored(Observed::Neutral)]),
+        eq(false)
+    );
+    expect_that!(has_authored_charge(&[]), eq(false));
 }

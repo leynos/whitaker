@@ -471,8 +471,12 @@ classifier.
 ### 7.5. Function and closure selection
 
 - **Bodies.** Use `check_fn` for item functions, methods and closures, as
-  Clippy does, and skip functions carrying `#[test]`. Unwrap `async fn` bodies
-  as `get_async_fn_body` does, after verifying the HIR shape on the pin.
+  Clippy does. Score `#[test]` functions like any other: Clippy skips them, and
+  this design departs from it, because a test that cannot be read is as costly
+  as any other function that cannot
+  ([leynos/whitaker#812](https://github.com/leynos/whitaker/issues/812)).
+  Unwrap `async fn` bodies as `get_async_fn_body` does, after verifying the HIR
+  shape on the pin.
 - **Anchors.** A body's anchor is the function's identifier span, or a
   closure's `fn_decl_span`. Clippy instead tests the item span with
   `from_expansion()`.
@@ -494,7 +498,8 @@ classifier.
   any other. When its score exceeds the limit, the diagnostic is emitted only
   if at least one authored charge was recorded. It is then placed at the
   user-editable span recovered by `recover_user_editable_hir_span`. Derive
-  output, which contains no authored charges, never reports.
+  output, which contains no authored charges, never reports. §16 records what
+  shipped instead.
 
 ### 7.6. Worked examples
 
@@ -523,9 +528,11 @@ max_complexity = 25
 fires when the score is strictly greater than the limit, as Clippy's does. The
 configuration struct uses `serde(default, deny_unknown_fields)` and is loaded in
 `check_crate`, in the same way as `conditional_max_n_branches`. Per-item
-suppression uses `#[expect(macro_aware_cognitive_complexity, reason = "...")]`.
-Whether to add an equivalent of `#[clippy::cognitive_complexity = "N"]` is open
-question 4.
+suppression uses `#[expect(macro_aware_cognitive_complexity, reason = "...")]`
+with the standalone lint library only. `whitaker_suite` does not honour
+in-source `#[allow]` or `#[expect]` for this lint, so under the suite there is
+no per-item suppression. Whether to add an equivalent of
+`#[clippy::cognitive_complexity = "N"]` is open question 4.
 
 ### 7.8. Diagnostics
 
@@ -653,7 +660,7 @@ migrate from Clippy, a project:
 - moves `cognitive-complexity-threshold` from `clippy.toml` to
   `max_complexity` in `dylint.toml`;
 - replaces `#[expect(clippy::cognitive_complexity)]` attributes with the
-  Whitaker lint name.
+  Whitaker lint name, or removes them under `whitaker_suite` (§7.7).
 
 Scores are usually equal to or lower than Clippy's. They can be higher in two
 cases:
@@ -851,14 +858,20 @@ the other.
   scores with Clippy is not computed.
 - **No per-item limit override.**
   `#[expect(macro_aware_cognitive_complexity, reason = "…")]` is the only
-  suppression.
-- **Generated functions are skipped, generated closures are transparent.** A
-  body is skipped when its function span is `from_expansion()` or its anchor is
-  generated. An authored closure is its own scoring unit; a generated closure
-  is not scored as a unit, and the enclosing body's walker enters it, so an
-  authored expression moved into a generated closure is charged to the
-  enclosing function. The recovered anchor for a generated function that §7.5
-  proposed is not implemented.
+  suppression, and only the standalone lint library honours it (§7.7).
+- **The anchor decides; generated closures are transparent.** A function is
+  skipped when its anchor is generated, whatever its item span, so a function
+  an attribute macro re-emits is scored, `#[test]` functions included. A
+  function whose body block a macro wrote reports only if it holds an authored
+  charge: `#[rstest]` writes wrappers under the authored name. A closure is
+  also skipped when its span is `from_expansion()`. An authored closure is its
+  own scoring unit; a generated closure is not scored as a unit, and the
+  enclosing body's walker enters it, so an authored expression moved into a
+  generated closure is charged to the enclosing function. The recovered anchor
+  for a generated function that §7.5 proposed is not implemented, so a function
+  a macro renames is not scored. Releases before
+  [leynos/whitaker#812](https://github.com/leynos/whitaker/issues/812) skipped
+  every function with a generated item span, against §7.5.
 - **Coroutine boundaries are explicit.** Pinned Clippy calls `check_fn` for the
   synthetic coroutine closures of `async fn` and `async` blocks. The lint skips
   those wrappers by shape, scores an `async fn` once through its authored

@@ -983,10 +983,16 @@ otherwise, and the total never falls below the branch count.
 unit. The visitor walks every expression in a selected body in source order,
 while rustc's default nested-body filter keeps closure bodies out of the
 enclosing unit, matching Clippy's `for_each_expr_without_closures`. A body is
-skipped when its function span is `from_expansion()` or its anchor is
-generated, and coroutine wrappers are skipped explicitly so an `async fn` is
-scored once. `#[test]` functions are skipped; doctests are not. An authored
-closure anchors on its declaration header and reports the subject `<closure>`.
+skipped when its anchor is generated, or, for a closure, when its span is
+`from_expansion()`, and coroutine wrappers are skipped explicitly so an
+`async fn` is scored once. A function behind a re-emitting attribute macro has
+a generated item span and an authored anchor, so it is scored, and `#[test]`
+functions are scored like any other. A function whose body block a macro wrote
+reports only if it holds an authored charge. That silences the wrappers
+`#[rstest]` creates under the authored name, except one whose `#[case(..)]`
+expression branches, which is charged to that wrapper. Both depart from Clippy
+deliberately (RFC 0010 section 7.5). An authored closure anchors on its
+declaration header and reports the subject `<closure>`.
 
 The lint is an experimental suite member, listed in the installer's
 `EXPERIMENTAL_LINT_CRATES` and in `whitaker_common::experimental`. Every suite

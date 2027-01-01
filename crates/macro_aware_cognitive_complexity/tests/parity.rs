@@ -17,9 +17,11 @@
 //!
 //! # Selection differences
 //!
-//! - Clippy rejects a body whose span is `from_expansion()`; Whitaker tests the same predicate and
-//!   also rejects a generated anchor. For macro-free source both selections coincide, including the
-//!   desugared `async fn` wrapper.
+//! - Clippy rejects a body whose span is `from_expansion()`; Whitaker rejects a generated anchor,
+//!   and tests that predicate for closures only, so it scores functions an attribute macro
+//!   re-emits. For macro-free source both selections coincide, including the desugared `async fn`
+//!   wrapper.
+//! - Clippy skips `#[test]` functions; Whitaker scores them like any other.
 //! - Clippy anchors a closure by scanning for `|`; Whitaker uses `fn_decl_span`. Both land on the
 //!   closure header line, so comparison is per line.
 //! - Clippy traverses with `for_each_expr_without_closures`, so it does not descend into closure
