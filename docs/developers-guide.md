@@ -202,6 +202,12 @@ package-cache limitation are recorded in
 [ADR 0011](adrs/adr-0011-offline-test-execution-with-prepared-metadata.md);
 issue #543 tracks the contention that no Cargo flag can remove.
 
+`make test` also runs `make spike-rewrite-test` after the root test passes,
+unless `SPIKE_REWRITE_TEST=0` is set. The coverage and trybuild lanes set that
+override because they swap or narrow the test runner. The spike target, its
+`cargo-nextest` requirement, and its Windows package subset are described under
+"Rewrite-materialization spike" below.
+
 `dylint_testing::prepare_driver` is the library entry point behind the
 `warm_driver` example. It returns the path to the driver for the pinned
 toolchain and is fallible: the returned error carries the preparation context
@@ -2043,8 +2049,9 @@ both for that reason.
 #### The `lint` gate is a composition
 
 `make lint` is a composition, not a single command: it declares `interrogate`,
-`skill-manifest-check`, `lint-python`, `lint-clippy`, and `lint-whitaker` as
-prerequisites, and any lane can be dropped without any recipe line changing.
+`skill-manifest-check`, `lint-python`, `lint-clippy`, `lint-whitaker`, and
+`spike-rewrite-lint` as prerequisites, and any lane can be dropped without any
+recipe line changing.
 
 `lint-python` runs the pinned Ruff release over the repository root. Ruff
 discovers its own source set from the checked-in `ruff.toml`, whose
@@ -2065,6 +2072,10 @@ meaningfully apply to them. Warning denial comes from the variables, not from
 the flags inline: `RUSTDOC_FLAGS` (`--cfg docsrs -D warnings`) is passed to
 `cargo doc` and `RUST_FLAGS` (`-D warnings`) to `cargo clippy`. Drop either and
 the gate turns green rather than red.
+
+`spike-rewrite-lint` runs rustdoc and Clippy over the standalone
+rewrite-materialization spike workspace with the same warning policy as the
+root lanes; see "Rewrite-materialization spike" below.
 
 `lint-whitaker` runs the installed `whitaker` binary over every workspace
 member (DF12-120), in two runs. The first selects `--workspace` with every
@@ -2725,11 +2736,56 @@ Whitaker now ships repository-managed proof tooling for the formal verification
 work introduced around decomposition advice and the clone-detector pipeline.
 Run these commands from the workspace root.
 
+### Rewrite-materialization spike
+
 The rewrite-materialization spike (ADR 0007, roadmap item 14.1.1) is a
-standalone workspace under `spikes/rewrite-materialization/`, gated by
-`make spike-rewrite-check`, `make spike-rewrite-test`,
-`make spike-rewrite-fixtures`, and `make verus-rewrite-edit-plan`; its
-`README.md` is its component architecture document.
+standalone workspace under `spikes/rewrite-materialization/`; its
+[`README.md`](../spikes/rewrite-materialization/README.md) is its component
+architecture document. The workspace holds five packages: `spike_contract` (the
+model and validation port), `spike_plan` (the canonicalize-and-apply kernel),
+`spike_harness` (fixtures, profiles, the process runner, the pipeline, and the
+report), `spike_test_backends` (the test doubles), and `spike_cli` (the
+`rewrite-spike` binary). `spike_contract` depends on no spike package and
+performs no I/O; `spike_test_backends` depends on `spike_contract` only;
+`spike_plan` depends on `spike_contract`; `spike_harness` depends on
+`spike_plan` and `spike_contract`; and `spike_cli` depends on `spike_harness`
+and `spike_test_backends`. No backend may reach `spike_plan` or
+`spike_harness`. The package dependency rule is stated in the
+[spike `README.md`](../spikes/rewrite-materialization/README.md), and
+`crates/spike_cli/tests/dependency_rule.rs` enforces every clause by reading
+the manifests.
+
+The spike has its own make targets:
+
+- `make spike-rewrite-fmt` formats the spike workspace;
+- `make spike-rewrite-check-fmt` verifies that formatting;
+- `make spike-rewrite-lint` runs rustdoc and Clippy over the spike with
+  warnings denied;
+- `make spike-rewrite-check` runs `spike-rewrite-check-fmt` and
+  `spike-rewrite-lint`;
+- `make spike-rewrite-test` runs the spike's tests through `cargo-nextest`,
+  which must be installed, with `--no-tests=fail` so a filter that stops
+  matching fails; on Windows it runs only the pure packages (`spike_contract`
+  and `spike_plan`), skipping `spike_harness`, `spike_test_backends`, and
+  `spike_cli`, because the rest build fixture packages and spawn backend
+  processes;
+- `make spike-rewrite-fixtures` runs `rewrite-spike fixtures` to check the
+  shared fixture corpus against the compiler; and
+- `make verus-rewrite-edit-plan` runs the edit-plan kernel's Verus proof.
+
+`make lint` includes `spike-rewrite-lint`, `make fmt` and `make check-fmt`
+include the spike's rustfmt pass, and `make test` runs
+`make spike-rewrite-test` after the root passes unless `SPIKE_REWRITE_TEST=0`
+is set. The coverage and trybuild lanes set `SPIKE_REWRITE_TEST=0` because they
+replace or narrow the test runner; they would otherwise run the spike where it
+cannot work. The `rewrite-spike` binary exposes four subcommands: `materialize`
+runs one backend once and writes its outcome, `compare` runs the validation
+pipeline against every fixture, `fixtures` checks the fixture corpus and the
+compiler outcomes, and `backends` lists the registered backend names.
+Measurements against the ExecPlan's tolerance thresholds are recorded in the
+[PR 638 verification record](verification/rewrite-materialization/pr638-2026-12-30/README.md);
+the completed ExecPlan is a historical record and is not edited after
+completion.
 
 ### Clone-detector index structure
 

@@ -19,7 +19,13 @@ use spike_harness::{
 
 mod support;
 
-use support::{FakeExecutor, executable, fixture_root};
+use support::{FakeExecutor, PINNED_COMMIT, executable, fixture_root};
+
+/// The stable placeholder recorded for the toolchain commit in the snapshot.
+const COMMIT_PLACEHOLDER: &str = "[commit]";
+
+/// The stable placeholder recorded for the corpus digest in the snapshot.
+const DIGEST_PLACEHOLDER: &str = "[sha256]";
 
 /// A scratch directory under the build target, isolated by test name.
 fn scratch(test: &str) -> Utf8PathBuf {
@@ -47,6 +53,30 @@ fn run_faithful_pipeline(test: &str) -> SpikeReport {
 /// Return the report's pretty JSON text.
 fn render(report: &SpikeReport) -> String {
     serde_json::to_string_pretty(report).expect("the report must serialize")
+}
+
+/// Assert the report records the pinned commit and a lowercase SHA-256 digest.
+fn assert_report_identity_is_well_formed(report: &SpikeReport) {
+    assert_eq!(
+        report.toolchain_commit, PINNED_COMMIT,
+        "the report must record the pinned toolchain commit"
+    );
+    let is_lower_hex = report
+        .corpus_digest
+        .bytes()
+        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+    assert!(
+        report.corpus_digest.len() == 64 && is_lower_hex,
+        "the corpus digest must be 64 lowercase hex characters, got `{}`",
+        report.corpus_digest
+    );
+}
+
+/// Replace the volatile commit and digest with stable snapshot placeholders.
+fn redact_volatile_values(rendered: &str, report: &SpikeReport) -> String {
+    rendered
+        .replace(&report.toolchain_commit, COMMIT_PLACEHOLDER)
+        .replace(&report.corpus_digest, DIGEST_PLACEHOLDER)
 }
 
 /// Assert every fixture passed every gate and recorded a short run honestly.
@@ -141,13 +171,19 @@ fn the_double_replay_report_is_stable_and_every_gate_passes() {
     let second = run_faithful_pipeline("replay-stability-b");
     assert_faithful_report_passes(&first);
     assert_bor001_profiles(&first);
+    assert_report_identity_is_well_formed(&first);
     let rendered = render(&first);
     assert_eq!(
         rendered,
         render(&second),
         "two runs over the same corpus must produce identical report bytes"
     );
-    insta::assert_snapshot!("double_replay_report", rendered);
+    let redacted = redact_volatile_values(&rendered, &first);
+    assert!(
+        !redacted.contains(&first.toolchain_commit) && !redacted.contains(&first.corpus_digest),
+        "the snapshot must not retain the raw toolchain commit or corpus digest"
+    );
+    insta::assert_snapshot!("double_replay_report", redacted);
 }
 
 #[test]

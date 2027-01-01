@@ -349,7 +349,7 @@ files, 20,748 code, 1,106 fixture data, 323 configuration and 1,179
 documentation net.
 
 Code by area: `spike_harness/src` 12,557, `spike_contract/src` 3,327,
-`spike_cli/tests` 2,429, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
+`spike_cli/tests` 2,465, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
 Verus 964, `spike_cli/src` 939, `spike_contract/tests` 683,
 `spike_test_backends/src` 386, root wiring 136, `spike_harness/tests` 93.
 Fixture data: four fixtures 682, insta snapshots 350, test data 58, proptest
@@ -357,7 +357,11 @@ regressions 16 (1,106 total). The tolerance overruns are reported, not
 absorbed; as the plan requires, they remain an **owner decision** and are not
 self-approved by the implementation agent. Documentation grew from 1,107 net at
 `f872c623e` and 1,158 net at `d23c4a67f` through the round records added here
-and in the spike README, and was already over budget at the previous head.
+and in the spike README, and was already over budget at the previous head. The
+twenty-eighth-round working tree, which adds the snapshot-redaction test code
+and the developers' guide and record text, measures 164 files, 24,029 code,
+1,106 fixture data, 323 configuration and 2,014 documentation net; the table's
+`Measured in this round` column remains the twenty-seventh-round measurement.
 
 Historical round measurements at the committed heads (net lines, excluding the
 ExecPlan file and the spike `Cargo.lock`): the twelfth-round head `83a074a92`
@@ -1297,6 +1301,104 @@ items.
 
 All fixture files stay under 400 lines and CodeScene health is 10.00 for each
 changed file. Budget figures are recorded in the budget table.
+
+## Twenty-eighth repair round: snapshot redaction, developer documentation, and macOS dependency escalation
+
+The ExecPlan assessment of `274d80b09`
+(`14-1-1-execplan-274d80b09-20270101T0330Z`, reply comment `8274750424`)
+concluded that the EP-M0–EP-M5 components are substantially present and that
+the earlier final-component symlink issue on Linux and the non-Unix kind and
+length comparisons are repaired, but that the macOS open still has a
+parent-directory race. It required a genuinely descriptor-relative no-follow
+open or an equivalent guarantee, a macOS regression test for parent replacement
+during lookup, preservation of the authorized cross-root fixture reuse, and
+escalation of any repair that requires an unauthorized dependency. The proof
+assessment (`14-1-1-proof-274d80b09-20270101T0330Z`, reply comment
+`8274790959`) answered "Yes. The proof supports the stated sequence model" and
+raised no proof defect. The round-29 assessment also asked the owner for the
+tolerance decision, the Linux procfs and macOS volfs prerequisite decisions,
+macOS runtime evidence on the relevant volume types, a quiet-host `make test`
+measurement, and a refresh of the saved CodeRabbit checks.
+
+CodeRabbit's pre-merge checks on the earlier head `2a97c72` listed two warnings
+that still applied to the same content at `274d80b09`:
+
+- **Testing (Compile-Time / Ui)**: the `double_replay_report` snapshot
+  recorded the raw `toolchain_commit` and `corpus_digest`, so incidental corpus
+  churn would change only an opaque hash. `report_snapshots.rs` now asserts that
+  `toolchain_commit` equals the pinned test commit and that `corpus_digest` is
+  64 lowercase hex characters, then renders the snapshot from a copy with those
+  two values replaced by the stable placeholders `[commit]` and `[sha256]`.
+  `insta`'s `filters` feature is not enabled because it would add the
+  `strip-ansi-escapes` crate, which the ExecPlan does not authorize; the
+  test-code redaction has the same effect on the stored snapshot. The snapshot
+  file's `expression` is now `redacted`, and the two hash lines hold the
+  placeholders.
+- **Developer Documentation**: `docs/developers-guide.md` now records the
+  spike's additions. The Running Tests section states that `make test` runs
+  `make spike-rewrite-test` after the root passes unless `SPIKE_REWRITE_TEST=0`
+  is set. The lint composition lists `spike-rewrite-lint` and describes it. A
+  new "Rewrite-materialization spike" subsection names the five packages and
+  the backend dependency rule (linking the spike `README.md` and
+  `crates/spike_cli/tests/dependency_rule.rs`), every spike make target
+  (`spike-rewrite-fmt`, `spike-rewrite-check-fmt`, `spike-rewrite-lint`,
+  `spike-rewrite-check`, `spike-rewrite-test`, `spike-rewrite-fixtures`, and
+  `verus-rewrite-edit-plan`), the `make lint`, `make fmt`, `make check-fmt` and
+  `make test` wiring, the coverage and trybuild `SPIKE_REWRITE_TEST=0`
+  overrides, the Windows pure-package subset, the `cargo-nextest` requirement
+  and `--no-tests=fail`, and the `rewrite-spike` subcommands (`materialize`,
+  `compare`, `fixtures`, and `backends`). It points at this record for the
+  current tolerance measurements. The completed ExecPlan was not edited: the
+  repository and plan rules treat completed ExecPlans as historical documents
+  and forbid rewriting them after completion.
+
+**macOS open: escalation.** The macOS parent-directory race cannot be repaired
+with the ExecPlan's authorized dependencies. `spike_harness` may depend only on
+the packages in the ExecPlan's `Interfaces and dependencies`; `cap-std` (with
+`fs_utf8`) is the only capability filesystem dependency, and `cap-primitives`,
+`cap-fs-ext`, `libc`, and `rustix` are not authorized as direct dependencies.
+`cap-std` 4.0.3 re-exports `cap_primitives::fs::OpenOptions`, whose follow
+policy defaults to `FollowSymlinks::Yes`. The public `OpenOptions::follow`
+setter is `pub(crate)`; the `#[doc(hidden)] _cap_fs_ext_follow` method is
+public but takes a `cap_primitives::fs::FollowSymlinks` value that `cap-std`
+does not re-export, so authorized dependencies cannot set the policy to
+no-follow. `cap-primitives`' macOS manual resolver opens each component with
+`O_NOFOLLOW` and, when the open returns `ELOOP` and the option's follow policy
+is `Yes`, follows the symbolic link manually. Unix `custom_flags` cannot change
+the policy: `O_NOFOLLOW` is added by the resolver, `O_NOFOLLOW_ANY` combined
+with it returns `EINVAL`, and `O_SYMLINK` still reaches the `ELOOP` path. The
+current `/.vol/<device>/<inode>/<name>` path is resolved by XNU's
+`vfs_getrealpath`, which builds an absolute path for the identified vnode and
+releases it before `namei` resolves the path and the child name, leaving the
+retained parent replaceable between path construction and lookup. macOS
+`/dev/fd/<fd>` is an `fdesc` vnode whose lookup returns an error rather than
+traversing the directory, `std` exposes no `openat`, and the spike forbids
+`unsafe` code, so no authorized descriptor-relative open exists.
+
+The minimal repair is to authorize `cap-primitives = "4.0.3"` as a direct
+dependency of `spike_harness` (the same version already appears in the spike
+lockfile as `cap-std`'s transitive dependency, so no new package enters the
+lockfile), or `cap-fs-ext = "4.0.3"`. With `FollowSymlinks::No`,
+`parent.open_with(name, &options)` performs the descriptor-relative `openat` on
+macOS and returns `ELOOP` for a final symbolic link instead of following it; a
+macOS regression test can then replace the parent during lookup and assert the
+open still reads the retained parent's entry or refuses. The alternative is to
+restrict the fixture loader to Linux and Windows and fail closed on macOS,
+which removes the macOS open and would require the macOS test target and the
+Makefile's platform selection to treat macOS like Windows. Both choices change
+the authorized dependency set or the supported platform scope, so neither was
+made here. An escalation comment was posted to the PR conversation; no owner
+response exists yet, no dependency was added, and the macOS reader is unchanged
+pending that decision.
+
+Evidence from this Linux host for the twenty-eighth round is recorded in the PR
+conversation and the section below. The snapshot redaction was verified by the
+targeted `spike_cli` report-snapshot test with the updated snapshot file, and
+`make spike-rewrite-check`, `make check-fmt`, `make markdownlint`, and
+`make spelling` pass on this round's tree. macOS loader and fixture tests were
+not run on macOS hardware, and the volfs prerequisite's behaviour on non-APFS
+volumes remains untested; the host was not quiet, so the quiet-host `make test`
+overhead measurement remains a maintainer check.
 
 ## Quiet-host `make test` overhead
 

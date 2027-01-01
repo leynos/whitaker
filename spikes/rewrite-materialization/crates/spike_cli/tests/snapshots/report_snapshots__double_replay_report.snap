@@ -1,20 +1,20 @@
 ---
 source: crates/spike_cli/tests/report_snapshots.rs
-expression: rendered
+expression: redacted
 ---
 {
   "schema_version": 1,
   "backend": "double-replay",
   "is_test_double": true,
   "determinism_runs": 3,
-  "toolchain_commit": "57d06900fd7d9ee06d3a7f323bb77f17ab3cfaf8",
+  "toolchain_commit": "[commit]",
   "probe": {
     "available": true,
     "polonius_flags": [
       "-Zpolonius=next"
     ]
   },
-  "corpus_digest": "ab8cb1ead5b5f25d6859c9c15039bcb5ab717f67b5d1fbe8d4e40ba748e0fed2",
+  "corpus_digest": "[sha256]",
   "fixtures": [
     {
       "fixture": "bor001-conditional-lookup",
