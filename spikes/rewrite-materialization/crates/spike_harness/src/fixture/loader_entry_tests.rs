@@ -1,11 +1,10 @@
-//! Unit tests for capability-relative directory-entry opening.
+//! Unit tests for directory-entry opening and name verification.
 //!
 //! The open is the authoritative inspection, so the tests cover a symbolic
-//! link already at the name when the open runs, and a name swapped after the
+//! link already at the name when the open runs, a transient symbolic link that
+//! is replaced by its target after the open, and a name swapped after the
 //! retained capability opened: to a sibling symlink, to itself, to a
-//! pre-existing directory, or to a recreated directory. The last case is
-//! deterministic because the opened capability keeps the original directory's
-//! identity from being reused.
+//! pre-existing directory, or to a recreated directory or equal-length file.
 
 use std::{fs, path::Path};
 
@@ -13,6 +12,8 @@ use camino::Utf8PathBuf;
 use cap_std::{ambient_authority, fs_utf8::Dir};
 
 use super::*;
+#[cfg(any(unix, windows))]
+use crate::fixture::loader_entry_open::open_entry_file;
 
 /// Return a UTF-8 path for `path`.
 fn utf8(path: &Path) -> Utf8PathBuf {
@@ -55,7 +56,6 @@ fn an_entry_changed_after_open_is_refused(#[case] change: EntryChange) {
             symlink("alternative", &inside).expect("the sibling symlink must be creatable");
         }
         EntryChange::SymlinkSelf => {
-            fs::create_dir_all(root.join("real")).expect("the real directory must be creatable");
             symlink("inside", &inside).expect("the self symlink must be creatable");
         }
         EntryChange::PreExistingDirectory => {
@@ -136,6 +136,20 @@ fn a_missing_side_entry_is_reported_as_missing() {
     );
 }
 
+#[test]
+fn a_multi_component_entry_name_is_refused() {
+    let (_workspace, _root, parent) = workspace_root();
+    let refusal = open_entry_directory(&parent, "nested/entry")
+        .expect_err("a multi-component name must be refused before opening");
+    assert!(
+        matches!(
+            refusal,
+            EntryOpenError::Io(ref error) if error.kind() == std::io::ErrorKind::InvalidInput
+        ),
+        "the refusal must report an invalid single-component name, got {refusal:?}"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn a_symlink_open_is_refused_without_following_and_replacing_it_does_not_help() {
@@ -209,104 +223,84 @@ fn a_symlink_to_the_inspected_entry_is_refused() {
     );
 }
 
-/// Assert the trace shows no-follow opens for the named directory and file.
-#[cfg(target_os = "linux")]
-fn assert_named_no_follow_opens(log: &str) {
-    for suffix in ["/entry\"", "/file.rs\""] {
-        let matched = log.lines().any(|line| {
-            line.contains("openat") && line.contains(suffix) && line.contains("O_NOFOLLOW")
-        });
-        assert!(
-            matched,
-            "the trace must show an O_NOFOLLOW open for the entry ending `{suffix}`"
-        );
-    }
-}
-
-/// Run the loader functions on a symlink to the inspected entry while
-/// `openat2` is disabled, and confirm the kernel no-follow open is used.
-#[cfg(target_os = "linux")]
-#[test]
-fn the_linux_entry_open_uses_a_kernel_no_follow_open() {
-    let strace_available = std::process::Command::new("strace")
-        .arg("-V")
-        .output()
-        .is_ok_and(|output| output.status.success());
-    let workspace = tempfile::tempdir().expect("a trace directory must be creatable");
-    let trace = workspace.path().join("trace.log");
-    let exe = std::env::current_exe().expect("the test executable path must resolve");
-    let mut command = std::process::Command::new(if strace_available { "strace" } else { "env" });
-    if strace_available {
-        command.args([
-            "-f",
-            "-e",
-            "trace=openat,openat2",
-            "-e",
-            "inject=openat2:error=ENOSYS",
-            "-o",
-        ]);
-        command.arg(&trace);
-    }
-    let output = command
-        .arg(&exe)
-        .args([
-            "--exact",
-            "fixture::loader_entry::tests::manual_resolver_follow_scenario_is_refused",
-        ])
-        .output()
-        .expect("the child test executable must run");
-    assert!(
-        output.status.success(),
-        "the child test must pass, stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        stdout.contains("1 passed"),
-        "the child must run and pass the follow-fallback scenario, stdout: {stdout}"
-    );
-    if strace_available {
-        let log = fs::read_to_string(&trace).expect("the trace log must be readable");
-        assert_named_no_follow_opens(&log);
-    }
-}
-
-/// Scenario run under `strace` by [`the_linux_entry_open_uses_a_kernel_no_follow_open`],
-/// which also passes when run directly.
-#[cfg(target_os = "linux")]
-#[test]
-fn manual_resolver_follow_scenario_is_refused() {
-    use std::os::unix::fs::symlink;
-    let (_workspace, root, parent) = workspace_root();
-    let sibling = root.join("sibling");
-    let name = root.join("entry");
-    fs::create_dir_all(&name).expect("the directory must be creatable");
-    fs::create_dir_all(&sibling).expect("the sibling directory must be creatable");
-    fs::rename(&name, &sibling).expect("the directory must be movable");
-    symlink("sibling", &name).expect("the symlink must be creatable");
-    let dir_refusal = open_entry_directory(&parent, "entry")
-        .expect_err("the loader must refuse a symlink to the inspected directory");
-    assert!(
-        matches!(dir_refusal, EntryOpenError::Symlink),
-        "the refusal must report the directory symbolic link"
-    );
-    let file = root.join("file.rs");
-    let sibling_file = root.join("sibling.rs");
-    fs::write(&file, "fn main() {}\n").expect("the file must be writable");
-    fs::write(&sibling_file, "fn main() {}\n").expect("the sibling file must be writable");
-    fs::rename(&file, &sibling_file).expect("the file must be movable");
-    symlink("sibling.rs", &file).expect("the file symlink must be creatable");
-    let file_refusal = read_regular_file(&parent, "file.rs")
-        .expect_err("the loader must refuse a symlink to the file");
-    assert!(
-        matches!(file_refusal, EntryOpenError::Symlink),
-        "the refusal must report the file symbolic link"
-    );
-}
-
+/// Which entry kind a transient-symlink test stages.
 #[cfg(unix)]
+#[derive(Clone, Copy)]
+enum TransientEntry {
+    Directory,
+    RegularFile,
+}
+
+/// Build hooks that replace `name` with a symlink to `target` before the open
+/// and move `target` back into `name` after a successful open.
+#[cfg(unix)]
+fn transient_symlink_hooks(
+    root: &Utf8PathBuf,
+    name: &str,
+    target: &str,
+) -> (impl FnOnce(), impl FnOnce()) {
+    let link = root.join(name);
+    let target_path = root.join(target);
+    let before_link = link.clone();
+    let before_target = target_path.clone();
+    let before_target_name = target.to_owned();
+    let before = move || {
+        fs::rename(&before_link, &before_target)
+            .expect("the real entry must move to its target name");
+        std::os::unix::fs::symlink(&before_target_name, &before_link)
+            .expect("the transient symlink must be creatable");
+    };
+    let after = move || {
+        fs::remove_file(&link).expect("the transient symlink must be removable");
+        fs::rename(&target_path, &link).expect("the target must move back into the checked name");
+    };
+    (before, after)
+}
+
+/// A symlink present at open time and replaced by its target immediately after
+/// the open must be refused by the kernel open, not followed and confirmed.
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::directory(TransientEntry::Directory)]
+#[case::regular_file(TransientEntry::RegularFile)]
+fn a_transient_symlink_is_refused_at_the_kernel_open(#[case] entry: TransientEntry) {
+    let (_workspace, root, parent) = workspace_root();
+    let (name, target) = match entry {
+        TransientEntry::Directory => ("entry", "target"),
+        TransientEntry::RegularFile => ("file.rs", "target.rs"),
+    };
+    let real = root.join(name);
+    match entry {
+        TransientEntry::Directory => {
+            fs::create_dir_all(&real).expect("the directory entry must be creatable");
+        }
+        TransientEntry::RegularFile => {
+            fs::write(&real, "fn main() {}\n").expect("the file entry must be writable");
+        }
+    }
+    let (before, after) = transient_symlink_hooks(&root, name, target);
+    let refusal = match entry {
+        TransientEntry::Directory => open_entry_directory_with(&parent, name, before, after)
+            .expect_err("a transient symlink must be refused at the kernel open"),
+        TransientEntry::RegularFile => read_regular_file_with(&parent, name, before, after)
+            .expect_err("a transient symlink must be refused at the kernel open"),
+    };
+    assert!(
+        matches!(refusal, EntryOpenError::Symlink),
+        "the refusal must report the symbolic link, got {refusal:?}"
+    );
+}
+
+#[cfg(any(unix, windows))]
 #[test]
 fn a_recreated_entry_after_open_is_refused() {
+    const ORIGINAL: &str = "fn alpha() {}\n";
+    const REPLACEMENT: &str = "fn bravo() {}\n";
+    assert_eq!(
+        ORIGINAL.len(),
+        REPLACEMENT.len(),
+        "the replacement file must have the same length as the original"
+    );
     let (_workspace, root, parent) = workspace_root();
     let dir_name = root.join("dir");
     fs::create_dir_all(&dir_name).expect("the directory must be creatable");
@@ -321,42 +315,17 @@ fn a_recreated_entry_after_open_is_refused() {
     );
 
     let file_name = root.join("file.rs");
-    fs::write(&file_name, "fn main() {}\n").expect("the file must be writable");
+    fs::write(&file_name, ORIGINAL).expect("the file must be writable");
     let opened_file = open_entry_file(&parent, "file.rs").expect("the file must open");
     let file_metadata = opened_file
         .metadata()
         .expect("the opened file must have metadata");
     fs::remove_file(&file_name).expect("the opened file must be removable");
-    fs::write(&file_name, "fn other() {}\n").expect("the replacement file must be writable");
+    fs::write(&file_name, REPLACEMENT).expect("the replacement file must be writable");
     let file_refusal = require_same_file(&parent, "file.rs", &file_metadata)
         .expect_err("a file recreated after its open must be refused");
     assert!(
         matches!(file_refusal, EntryOpenError::Changed),
         "the refusal must report the changed file"
-    );
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn the_linux_entry_open_uses_the_procfs_descriptor_directory() {
-    assert!(
-        std::fs::metadata("/proc/self/fd").is_ok(),
-        "the Linux entry open must use the procfs descriptor directory"
-    );
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn a_missing_descriptor_directory_is_reported() {
-    let refusal = require_fd_directory("/nonexistent-fd-directory-for-test")
-        .expect_err("a missing descriptor directory must be refused");
-    assert_eq!(
-        refusal.kind(),
-        std::io::ErrorKind::NotFound,
-        "the refusal must report a missing descriptor directory"
-    );
-    assert!(
-        refusal.to_string().contains("requires the"),
-        "the refusal must name the descriptor-directory requirement"
     );
 }

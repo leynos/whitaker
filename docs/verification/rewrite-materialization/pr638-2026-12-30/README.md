@@ -325,27 +325,30 @@ tolerance definition; `b2001d117` (710 documentation lines) and `b2322714e`
 
 | Category      | Budget | Measured at `b2001d117` | Measured at `b2322714e` | Measured in this round | Status            |
 | ------------- | ------ | ----------------------: | ----------------------: | ---------------------: | ----------------- |
-| Files         | 120    | 141                     | 143                     | 160                    | **over by 40**    |
-| Code          | 6,000  | 18,229                  | 18,809                  | 23,348                 | **over by ~289%** |
+| Files         | 120    | 141                     | 143                     | 164                    | **over by 44**    |
+| Code          | 6,000  | 18,229                  | 18,809                  | 23,993                 | **over by ~300%** |
 | Fixture data  | 1,200  | 1,106                   | 1,106                   | 1,106                  | within budget     |
 | Configuration | 450    | 323                     | 319                     | 323                    | within budget     |
-| Documentation | 600    | 710                     | 836                     | 1,725                  | over by 1,125     |
+| Documentation | 600    | 710                     | 836                     | 1,856                  | over by 1,256     |
 
-The `Measured in this round` column is the twenty-fourth-round working-tree
-measurement against `bfda74f9f`: 160 files, code 23,348, fixture data 1,106,
-configuration 323 and documentation 1,725 net, the last including this record.
-At the twenty-third-round head `2a97c7214` the figures were 159 files, 22,983
-code, 1,106 fixture data, 323 configuration and 1,641 documentation net
-(`corpus_check_tests.rs`, `loader_checks.rs`, `loader_tree.rs`,
-`loader_checks_tests.rs`, `loader_sources.rs` and `loader_sources_tests.rs` are
-new files, extracted from `loader.rs` and `loader_tests.rs` to keep every file
-under 400 lines, so the file count rose from 151 to 157). At the tenth-round
-head `7ce5fcde9` the figures were 151 files, 20,862 code, 1,106 fixture data,
-323 configuration and 1,202 documentation net; at the ninth-round head
-`8c03c1eba` they were 151 files, 20,748 code, 1,106 fixture data, 323
-configuration and 1,179 documentation net.
+The `Measured in this round` column is the twenty-seventh-round working-tree
+measurement against `bfda74f9f`: 164 files, code 23,993, fixture data 1,106,
+configuration 323 and documentation 1,856 net, the last including this record,
+measured after the four new fixture files (`loader_entry_open.rs`,
+`loader_entry_open_tests.rs`, `loader_identity.rs`, `loader_identity_tests.rs`)
+were added to Git's index with intent-to-add. At the twenty-third-round head
+`2a97c7214` the figures were 159 files, 22,983 code, 1,106 fixture data, 323
+configuration and 1,641 documentation net (`corpus_check_tests.rs`,
+`loader_checks.rs`, `loader_tree.rs`, `loader_checks_tests.rs`,
+`loader_sources.rs` and `loader_sources_tests.rs` are new files, extracted from
+`loader.rs` and `loader_tests.rs` to keep every file under 400 lines, so the
+file count rose from 151 to 157). At the tenth-round head `7ce5fcde9` the
+figures were 151 files, 20,862 code, 1,106 fixture data, 323 configuration and
+1,202 documentation net; at the ninth-round head `8c03c1eba` they were 151
+files, 20,748 code, 1,106 fixture data, 323 configuration and 1,179
+documentation net.
 
-Code by area: `spike_harness/src` 11,912, `spike_contract/src` 3,327,
+Code by area: `spike_harness/src` 12,557, `spike_contract/src` 3,327,
 `spike_cli/tests` 2,429, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
 Verus 964, `spike_cli/src` 939, `spike_contract/tests` 683,
 `spike_test_backends/src` 386, root wiring 136, `spike_harness/tests` 93.
@@ -1183,15 +1186,114 @@ a clear `NotFound` error when `/proc/self/fd` is absent rather than silently
 using a weaker path.
 
 `loader_entry_tests.rs` covers a symlink to the inspected entry for files and
-directories, a swap after inspection before the open
-(`a_swap_after_inspection_is_refused_by_the_kernel_open`), an identity-reuse
-replacement (`a_recreated_entry_after_open_is_refused`), and runs the loader
-functions under
+directories, a name changed after the open to a sibling symlink, a self
+symlink, a pre-existing replacement directory, a recreated directory or an
+equal-length recreated file (`an_entry_changed_after_open_is_refused` and
+`a_recreated_entry_after_open_is_refused`), and runs the loader functions under
 `strace -f -e trace=openat,openat2 -e inject=openat2:error=ENOSYS`, asserting
-the traced `O_NOFOLLOW` open for each named directory and file entry. The
-`cap-primitives` dependency is not added, preserving the ExecPlan's authorized
-dependency set and the intentional cross-root reuse of
-`own001-clone-only-borrow`.
+the traced `O_NOFOLLOW` open for each named directory and file entry
+(`the_linux_entry_open_uses_a_kernel_no_follow_open`, moved to
+`loader_entry_open_tests.rs` in the twenty-seventh round). The earlier
+reference here to `a_swap_after_inspection_is_refused_by_the_kernel_open` was
+stale: that test was removed when the open became the authoritative inspection,
+and the twenty-seventh round added the deterministic transient symlink tests
+that replace it for both files and directories. The `cap-primitives` dependency
+is not added, preserving the ExecPlan's authorized dependency set and the
+intentional cross-root reuse of `own001-clone-only-borrow`.
+
+All fixture files stay under 400 lines and CodeScene health is 10.00 for each
+changed file. Budget figures are recorded in the budget table.
+
+## Twenty-seventh repair round: atomic no-follow opening on macOS, platform identity, and corrected record
+
+The ExecPlan assessment of `ae2102a1c`
+(`14-1-1-execplan-ae2102a1c-20261231T2650Z`, reply comment `8268519581`) raised
+three findings: the non-Linux Unix branch passed `O_NOFOLLOW` to `cap-std`
+4.0.3, whose macOS manual resolver can resolve a symbolic link after the
+underlying open reports one, so a transient symlink followed and then replaced
+by its target could pass the open and the post-open name check; `same_file`
+accepted any equal-length regular files and `same_directory` any two
+directories on non-Unix targets; and the verification record still cited the
+removed `a_swap_after_inspection_is_refused_by_the_kernel_open`. The proof
+assessment for the earlier proof remains valid; the sequence model is unchanged.
+
+The entry open is now split into `loader_entry_open.rs`, which validates the
+name as one component (`EntryName`) and opens it through the kernel's own
+no-follow path on each supported platform:
+
+- **Linux** opens `/proc/self/fd/<parent-fd>/<name>` with
+  `O_NOFOLLOW | O_NONBLOCK` (unchanged mechanism). `require_fd_directory` now
+  reports an `Unsupported` error, not `NotFound`, so a missing procfs
+  prerequisite is never classified as a missing entry (which an optional
+  `after` side would treat as absent).
+- **macOS** opens `/.vol/<device>/<inode>/<name>` with
+  `O_NOFOLLOW | O_NONBLOCK`. The kernel's volfs translates the alias to the
+  retained directory by filesystem identity and then resolves `name` beneath it
+  with final-component no-follow; the userspace manual resolver that could
+  follow a symlink is not used. `retained_alias` probes the alias with
+  `symlink_metadata` and requires the resolved directory's device and inode to
+  match the retained parent's `dir_metadata`; an unavailable alias, or one that
+  stopped answering after a `NotFound` open, is reported as an `Unsupported`
+  prerequisite error. This is a documented prerequisite, the same class as
+  Linux's procfs requirement, and is a known limitation on volumes whose
+  filesystem does not answer volfs lookups (for example FSKit exFAT on macOS
+  15); such a volume fails closed rather than falling back to a weaker open.
+- **Windows** opens `name` with
+  `FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS` and
+  `FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE`, through `cap-std`'s
+  capability-relative `open_with`. The composed flags are passed straight to
+  `CreateFileAtW`, which yields a handle to a reparse point itself when `name`
+  is one, so the caller refuses it from the handle's metadata without following
+  it; `FILE_SHARE_DELETE` lets the post-open identity check observe a
+  replacement.
+- Any other target returns an `Unsupported` error. The fixture loader's
+  guarantee is therefore explicitly limited to Linux, macOS, and Windows.
+
+Identity is unified in `loader_identity.rs`: Unix compares device and inode;
+Windows compares the volume serial number and file index from
+`cap_std::fs::MetadataExt`, and metadata that does not carry them is treated as
+an unavailable identity that never matches anything. `RootIdentity` uses the
+same `EntryIdentity`, so the authorized cross-root reuse of
+`own001-clone-only-borrow` is bounded by the same platform identity.
+
+The tests were split and extended. `loader_entry_open_tests.rs` (Linux and
+macOS) keeps the Linux `strace` kernel-open proof and procfs prerequisite test
+and adds macOS volfs alias tests:
+`the_volfs_alias_names_the_retained_directory` checks the alias resolves to the
+parent's device and inode,
+`an_unavailable_volfs_alias_is_reported_as_unsupported` checks the fail-closed
+prerequisite error, and `a_volfs_alias_for_another_directory_is_refused` checks
+the alias mismatch refusal. `loader_entry_tests.rs`,
+`loader_entry_open_tests.rs`, and `loader_identity_tests.rs` are registered by
+`#[path]` so they compile as part of the same modules. The deterministic
+transient-symlink tests for both a directory and a regular file are
+`a_transient_symlink_is_refused_at_the_kernel_open` (two cases) in
+`loader_entry_tests.rs`: a `before_open` hook renames the real entry and
+installs a symlink to it, and an `after_open` hook removes the symlink and
+renames the target back; with a kernel no-follow open the open fails before
+`after_open` runs and the refusal is `EntryOpenError::Symlink`. A resolver that
+followed the symlink would let `after_open` restore the name before the
+identity check, which is the failure this hook sequence is built to expose; the
+test was run against the Linux procfs path, and the macOS volfs path is
+cross-compiled but not run here. `a_recreated_entry_after_open_is_refused` now
+uses two equal-length files and is compiled on Unix and Windows;
+`loader_identity_tests.rs` checks that distinct directories and distinct
+equal-length files never compare equal.
+
+Evidence from this Linux host: `make spike-rewrite-check`, the targeted
+`fixture::loader` nextest filter (62 tests), the full `make spike-rewrite-test`
+run (398 tests, 0 skipped), `make spike-rewrite-fixtures` (4 fixtures
+consistent) and `make verus-rewrite-edit-plan` (18 verified, 0 errors) all pass
+on Linux. Cross-target `cargo check` on the pinned nightly for
+`aarch64-apple-darwin` (including `--all-targets`) passes, and for
+`x86_64-pc-windows-msvc` the library and `fixture::loader` test code (including
+`loader_identity.rs`) compile with no errors or warnings from this round, while
+the Windows test target as a whole fails on a pre-existing Unix-only import in
+`process/tests.rs` (`terminate_with_timeout`) that this round does not touch.
+The loader and fixture tests have not been run on macOS hardware, and Windows
+runtime behaviour is not exercised by this host's tests; macOS runtime
+execution and the volfs prerequisite (including non-APFS volumes) remain open
+items.
 
 All fixture files stay under 400 lines and CodeScene health is 10.00 for each
 changed file. Budget figures are recorded in the budget table.

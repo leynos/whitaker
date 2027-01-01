@@ -1,7 +1,7 @@
-//! Capability-relative directory entry opening with name verification.
+//! Directory entry opening with name verification.
 //!
 //! The loader opens a side root or a `sources` target through the kernel's
-//! atomic no-follow open, relative to the retained parent capability, and
+//! atomic no-follow open described in [`super::loader_entry_open`], then
 //! requires the opened handle to be the kind of entry expected and the name
 //! to still refer to that opened handle after the open. Because the open is
 //! atomic, a symbolic link at the name is refused by the kernel rather than
@@ -11,7 +11,10 @@
 use camino::Utf8Path;
 use cap_std::fs_utf8::Dir;
 
-use crate::spike_error::HarnessError;
+use crate::{
+    fixture::{loader_entry_open::open_entry_file, loader_identity::EntryIdentity},
+    spike_error::HarnessError,
+};
 
 /// Why a directory entry was refused while being opened or verified.
 #[derive(Debug)]
@@ -30,100 +33,6 @@ pub(super) enum EntryOpenError {
     Io(std::io::Error),
 }
 
-/// Open `name` beneath `parent` through the kernel's atomic no-follow open.
-///
-/// Linux exposes open descriptors through procfs at `/proc/self/fd`, where the
-/// kernel resolves a child name below the retained directory descriptor
-/// without following a symbolic link in that name. `O_NOFOLLOW | O_NONBLOCK`
-/// makes the kernel refuse a symbolic link and avoid blocking on a FIFO. On
-/// other Unix systems a descriptor path is not traversable, so the
-/// capability-relative open with the same flags is used.
-#[cfg(target_os = "linux")]
-fn open_entry_file(parent: &Dir, name: &str) -> Result<cap_std::fs::File, std::io::Error> {
-    use std::os::{fd::AsRawFd as _, unix::fs::OpenOptionsExt as _};
-    if !is_single_component(name) {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "fixture entry names must be a single path component",
-        ));
-    }
-    require_fd_directory("/proc/self/fd")?;
-    let path = format!("/proc/self/fd/{}/{name}", parent.as_raw_fd());
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(
-            crate::fixture::loader_open_flags::NOFOLLOW
-                | crate::fixture::loader_open_flags::NONBLOCK,
-        )
-        .open(&path)?;
-    Ok(cap_std::fs::File::from_std(file))
-}
-
-/// Require the Linux procfs descriptor directory to be present.
-#[cfg(target_os = "linux")]
-fn require_fd_directory(fd_dir: &str) -> Result<(), std::io::Error> {
-    std::fs::metadata(fd_dir).map_err(|_| {
-        std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            format!("opening fixture entries requires the `{fd_dir}` directory"),
-        )
-    })?;
-    Ok(())
-}
-
-/// Return whether `name` is one ordinary path component.
-#[cfg(target_os = "linux")]
-fn is_single_component(name: &str) -> bool {
-    !name.is_empty() && !name.contains('/') && name != "." && name != ".."
-}
-
-/// Open `name` beneath `parent` through the no-follow open on other Unix.
-#[cfg(all(unix, not(target_os = "linux")))]
-fn open_entry_file(parent: &Dir, name: &str) -> Result<cap_std::fs::File, std::io::Error> {
-    open_capability_entry(parent, name)
-}
-
-/// Open `name` beneath `parent` through the capability-relative open with the
-/// no-follow and non-blocking flags where the platform supports them.
-#[cfg(any(all(unix, not(target_os = "linux")), not(any(unix, windows))))]
-fn open_capability_entry(parent: &Dir, name: &str) -> Result<cap_std::fs::File, std::io::Error> {
-    let mut options = cap_std::fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use cap_std::fs::OpenOptionsExt as _;
-        options.custom_flags(
-            crate::fixture::loader_open_flags::NOFOLLOW
-                | crate::fixture::loader_open_flags::NONBLOCK,
-        );
-    }
-    parent
-        .open_with(name, &options)
-        .map(|file| cap_std::fs::File::from_std(file.into_std()))
-}
-
-/// Open `name` beneath `parent` through a capability-relative open on Windows.
-///
-/// `FILE_FLAG_OPEN_REPARSE_POINT` opens a symbolic link itself rather than its
-/// target, and the caller refuses a handle whose metadata reports a symbolic
-/// link, so the link is never followed.
-#[cfg(windows)]
-fn open_entry_file(parent: &Dir, name: &str) -> Result<cap_std::fs::File, std::io::Error> {
-    use cap_std::fs::OpenOptionsExt as _;
-    let mut options = cap_std::fs::OpenOptions::new();
-    options.read(true);
-    options.custom_flags(0x0020_0000);
-    parent
-        .open_with(name, &options)
-        .map(|file| cap_std::fs::File::from_std(file.into_std()))
-}
-
-/// Open `name` beneath `parent` through a capability-relative open elsewhere.
-#[cfg(not(any(unix, windows)))]
-fn open_entry_file(parent: &Dir, name: &str) -> Result<cap_std::fs::File, std::io::Error> {
-    open_capability_entry(parent, name)
-}
-
 /// Open the directory entry `name` beneath `parent`, retaining its capability.
 ///
 /// The entry is opened with the kernel's atomic no-follow open and the opened
@@ -133,16 +42,58 @@ fn open_entry_file(parent: &Dir, name: &str) -> Result<cap_std::fs::File, std::i
 /// open is refused as [`EntryOpenError::Changed`]. The returned capability
 /// must still be checked with [`verify_entry_name`] before its contents are
 /// read.
+#[cfg(test)]
 pub(super) fn open_entry_candidate(parent: &Dir, name: &str) -> Result<Dir, EntryOpenError> {
+    open_entry_candidate_with(parent, name, || {}, || {})
+}
+
+/// Open `name` beneath `parent`, running `before_open` before the kernel open
+/// and `after_open` immediately after a successful open.
+///
+/// The opened handle is required to be an ordinary entry of `kind` that is not
+/// a symbolic link. Production callers pass no-op hooks; tests use the hooks to
+/// interleave a transient symbolic link with the kernel open deterministically.
+fn open_checked_entry<Before, After>(
+    parent: &Dir,
+    name: &str,
+    kind: EntryKind,
+    (before_open, after_open): (Before, After),
+) -> Result<(cap_std::fs::File, cap_std::fs::Metadata), EntryOpenError>
+where
+    Before: FnOnce(),
+    After: FnOnce(),
+{
+    before_open();
     let file = open_entry_file(parent, name)
-        .map_err(|error| classify_open_error(parent, name, error, false))?;
+        .map_err(|error| classify_open_error(parent, name, error, kind.is_file()))?;
+    after_open();
     let metadata = file.metadata().map_err(EntryOpenError::Io)?;
     if metadata.file_type().is_symlink() {
         return Err(EntryOpenError::Symlink);
     }
-    if !metadata.is_dir() {
-        return Err(EntryOpenError::NotDirectory);
+    if !kind.accepts(&metadata) {
+        return Err(kind.mismatch());
     }
+    Ok((file, metadata))
+}
+
+/// Open `name` beneath `parent`, retaining its verified capability.
+fn open_entry_candidate_with<Before, After>(
+    parent: &Dir,
+    name: &str,
+    before_open: Before,
+    after_open: After,
+) -> Result<Dir, EntryOpenError>
+where
+    Before: FnOnce(),
+    After: FnOnce(),
+{
+    let (file, metadata) = open_checked_entry(
+        parent,
+        name,
+        EntryKind::Directory,
+        (before_open, after_open),
+    )?;
     let opened = Dir::from_std_file(file.into_std());
     require_same_entry(parent, name, &metadata)?;
     Ok(opened)
@@ -175,6 +126,9 @@ impl EntryKind {
             Self::RegularFile => EntryOpenError::NotRegularFile,
         }
     }
+
+    /// Return whether this kind expects a regular file rather than a directory.
+    const fn is_file(self) -> bool { matches!(self, Self::RegularFile) }
 
     /// Return whether `metadata` describes an entry of this kind.
     fn accepts(self, metadata: &cap_std::fs::Metadata) -> bool {
@@ -241,15 +195,31 @@ fn classify_open_error(
     error: std::io::Error,
     expect_file: bool,
 ) -> EntryOpenError {
-    if error.kind() == std::io::ErrorKind::NotFound {
-        return EntryOpenError::Missing(error);
+    match error.kind() {
+        std::io::ErrorKind::NotFound => return EntryOpenError::Missing(error),
+        std::io::ErrorKind::Unsupported | std::io::ErrorKind::InvalidInput => {
+            return EntryOpenError::Io(error);
+        }
+        _ => {}
     }
-    match parent.symlink_metadata(name) {
-        Ok(metadata) if metadata.file_type().is_symlink() => EntryOpenError::Symlink,
-        Ok(metadata) if metadata.is_dir() => EntryOpenError::NotDirectory,
-        Ok(metadata) if metadata.is_file() && expect_file => EntryOpenError::Io(error),
-        Ok(_) => EntryOpenError::NotRegularFile,
-        Err(_) => EntryOpenError::Io(error),
+    let Ok(metadata) = parent.symlink_metadata(name) else {
+        return EntryOpenError::Io(error);
+    };
+    if metadata.file_type().is_symlink() {
+        return EntryOpenError::Symlink;
+    }
+    if expect_file {
+        if metadata.is_dir() {
+            EntryOpenError::NotDirectory
+        } else if metadata.is_file() {
+            EntryOpenError::Io(error)
+        } else {
+            EntryOpenError::NotRegularFile
+        }
+    } else if metadata.is_dir() {
+        EntryOpenError::Io(error)
+    } else {
+        EntryOpenError::NotDirectory
     }
 }
 
@@ -261,16 +231,27 @@ fn classify_open_error(
 /// device named like a fixture file is refused without blocking, and a
 /// symbolic link at the name is refused by the open rather than followed.
 pub(super) fn read_regular_file(parent: &Dir, name: &str) -> Result<Vec<u8>, EntryOpenError> {
+    read_regular_file_with(parent, name, || {}, || {})
+}
+
+/// Read `name` beneath `parent`, running the hooks around the kernel open.
+fn read_regular_file_with<Before, After>(
+    parent: &Dir,
+    name: &str,
+    before_open: Before,
+    after_open: After,
+) -> Result<Vec<u8>, EntryOpenError>
+where
+    Before: FnOnce(),
+    After: FnOnce(),
+{
     use std::io::Read as _;
-    let mut file = open_entry_file(parent, name)
-        .map_err(|error| classify_open_error(parent, name, error, true))?;
-    let metadata = file.metadata().map_err(EntryOpenError::Io)?;
-    if metadata.file_type().is_symlink() {
-        return Err(EntryOpenError::Symlink);
-    }
-    if !metadata.is_file() {
-        return Err(EntryOpenError::NotRegularFile);
-    }
+    let (mut file, metadata) = open_checked_entry(
+        parent,
+        name,
+        EntryKind::RegularFile,
+        (before_open, after_open),
+    )?;
     require_same_file(parent, name, &metadata)?;
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).map_err(EntryOpenError::Io)?;
@@ -278,16 +259,8 @@ pub(super) fn read_regular_file(parent: &Dir, name: &str) -> Result<Vec<u8>, Ent
 }
 
 /// Return whether `opened` and `current` describe the same regular file.
-#[cfg(unix)]
 fn same_file(opened: &cap_std::fs::Metadata, current: &cap_std::fs::Metadata) -> bool {
-    use cap_std::fs::MetadataExt as _;
-    current.is_file() && opened.dev() == current.dev() && opened.ino() == current.ino()
-}
-
-/// Return whether `opened` and `current` describe the same regular file.
-#[cfg(not(unix))]
-fn same_file(opened: &cap_std::fs::Metadata, current: &cap_std::fs::Metadata) -> bool {
-    opened.is_file() && current.is_file() && opened.len() == current.len()
+    opened.is_file() && current.is_file() && EntryIdentity::same_cap(opened, current)
 }
 
 /// Verify that `name` beneath `parent` still names `opened`.
@@ -307,7 +280,21 @@ pub(super) fn verify_entry_name(
 
 /// Open `name` beneath `parent` and verify the name still refers to it.
 pub(super) fn open_entry_directory(parent: &Dir, name: &str) -> Result<Dir, EntryOpenError> {
-    let opened = open_entry_candidate(parent, name)?;
+    open_entry_directory_with(parent, name, || {}, || {})
+}
+
+/// Open and verify `name` beneath `parent`, running the hooks around the open.
+fn open_entry_directory_with<Before, After>(
+    parent: &Dir,
+    name: &str,
+    before_open: Before,
+    after_open: After,
+) -> Result<Dir, EntryOpenError>
+where
+    Before: FnOnce(),
+    After: FnOnce(),
+{
+    let opened = open_entry_candidate_with(parent, name, before_open, after_open)?;
     verify_entry_name(parent, name, &opened)?;
     Ok(opened)
 }
@@ -338,22 +325,8 @@ pub(super) fn fixture_entry_error(path: &Utf8Path, refusal: EntryOpenError) -> H
 }
 
 /// Return whether `before` and `after` describe the same directory.
-#[cfg(unix)]
-pub(super) fn same_directory(
-    before: &cap_std::fs::Metadata,
-    after: &cap_std::fs::Metadata,
-) -> bool {
-    use cap_std::fs::MetadataExt as _;
-    after.is_dir() && before.dev() == after.dev() && before.ino() == after.ino()
-}
-
-/// Return whether `before` and `after` describe the same directory.
-#[cfg(not(unix))]
-pub(super) fn same_directory(
-    before: &cap_std::fs::Metadata,
-    after: &cap_std::fs::Metadata,
-) -> bool {
-    before.is_dir() && after.is_dir()
+fn same_directory(before: &cap_std::fs::Metadata, after: &cap_std::fs::Metadata) -> bool {
+    before.is_dir() && after.is_dir() && EntryIdentity::same_cap(before, after)
 }
 
 #[cfg(test)]

@@ -15,6 +15,7 @@ use crate::{
     fixture::{
         loader::Side,
         loader_entry::{EntryOpenError, fixture_entry_error, open_entry_directory},
+        loader_identity::{EntryIdentity, identity_unavailable},
     },
     spike_error::HarnessError,
 };
@@ -36,10 +37,9 @@ pub(super) fn open_corpus(corpus_root: &Utf8Path) -> Result<VerifiedRoot, Harnes
     let metadata = dir
         .dir_metadata()
         .map_err(|error| HarnessError::read(corpus_root, error))?;
-    Ok(VerifiedRoot {
-        dir,
-        identity: RootIdentity::of_cap(&metadata),
-    })
+    let identity =
+        RootIdentity::of_cap(&metadata).ok_or_else(|| identity_unavailable(corpus_root))?;
+    Ok(VerifiedRoot { dir, identity })
 }
 
 /// Open the fixture directory `fixture` under the retained corpus `corpus`.
@@ -249,7 +249,7 @@ pub(super) fn open_authorized_root(candidate: &Utf8Path) -> Result<VerifiedRoot,
             detail: format!("`{candidate}` is not a directory"),
         });
     }
-    let identity = RootIdentity::of_cap(&opened);
+    let identity = RootIdentity::of_cap(&opened).ok_or_else(|| identity_unavailable(candidate))?;
     verify_root_identity(&root_dir, candidate, &identity)?;
     Ok(VerifiedRoot {
         dir: root_dir,
@@ -272,56 +272,24 @@ pub(super) struct VerifiedRoot {
 /// The identity of an authorized fixture root captured from its capability.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct RootIdentity {
-    /// Device and inode on Unix; zero on other platforms.
-    dev: u64,
-    ino: u64,
-    #[cfg(not(unix))]
-    _private: (),
+    identity: EntryIdentity,
 }
 
 impl RootIdentity {
     /// Capture the identity from an opened directory's metadata.
-    #[cfg(unix)]
-    fn of_cap(metadata: &cap_std::fs::Metadata) -> Self {
-        use cap_std::fs::MetadataExt as _;
-        Self {
-            dev: metadata.dev(),
-            ino: metadata.ino(),
-        }
-    }
-
-    /// Capture the identity from an opened directory's metadata.
-    #[cfg(not(unix))]
-    fn of_cap(_metadata: &cap_std::fs::Metadata) -> Self {
-        Self {
-            dev: 0,
-            ino: 0,
-            _private: (),
-        }
+    fn of_cap(metadata: &cap_std::fs::Metadata) -> Option<Self> {
+        let identity = EntryIdentity::of_cap(metadata);
+        identity.is_available().then_some(Self { identity })
     }
 
     /// Return whether `metadata` describes this identity.
-    #[cfg(unix)]
     fn matches_cap(&self, metadata: &cap_std::fs::Metadata) -> bool {
-        use cap_std::fs::MetadataExt as _;
-        metadata.is_dir() && metadata.dev() == self.dev && metadata.ino() == self.ino
+        metadata.is_dir() && self.identity.matches_cap(metadata)
     }
 
     /// Return whether `metadata` describes this identity.
-    #[cfg(not(unix))]
-    fn matches_cap(&self, metadata: &cap_std::fs::Metadata) -> bool { metadata.is_dir() }
-
-    /// Return whether `metadata` describes this identity.
-    #[cfg(unix)]
     pub(super) fn matches_std_metadata(&self, metadata: &std::fs::Metadata) -> bool {
-        use std::os::unix::fs::MetadataExt as _;
-        metadata.is_dir() && metadata.dev() == self.dev && metadata.ino() == self.ino
-    }
-
-    /// Return whether `metadata` describes this identity.
-    #[cfg(not(unix))]
-    pub(super) fn matches_std_metadata(&self, metadata: &std::fs::Metadata) -> bool {
-        metadata.is_dir()
+        metadata.is_dir() && self.identity.matches_std(metadata)
     }
 }
 

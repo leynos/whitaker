@@ -1,9 +1,11 @@
-//! Unix open flags for capability-relative entry opening.
+//! Platform open flags for fixture entry opening.
 //!
-//! `cap-std` 4.0.3 does not expose its no-follow option, so the loader passes
-//! the platform's `O_NOFOLLOW` and `O_NONBLOCK` flags through
-//! `OpenOptionsExt::custom_flags` where a capability-relative open is used, and
-//! through `std::fs::OpenOptions` on the Linux kernel-open path.
+//! On Unix the loader opens through a kernel pathname (`/proc/self/fd` on
+//! Linux, `/.vol` on macOS) with `std::fs::OpenOptions` and passes the
+//! platform's `O_NOFOLLOW` and `O_NONBLOCK` flags as custom flags; `cap-std`
+//! 4.0.3 does not expose its no-follow option publicly and its manual resolver
+//! follows a final symbolic link on macOS. On Windows the flags pass through
+//! `cap_std::fs::OpenOptionsExt::custom_flags`.
 
 /// Refuse to follow a symbolic link in the final path component.
 ///
@@ -61,3 +63,15 @@ pub(crate) const NONBLOCK: i32 = if cfg!(any(
 } else {
     0x0800
 };
+
+/// Open a reparse point itself rather than its target (Windows).
+#[cfg(windows)]
+pub(crate) const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+
+/// Allow a handle to a directory to be opened (Windows).
+#[cfg(windows)]
+pub(crate) const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+
+/// Permit other opens to read, write, and delete the entry (Windows).
+#[cfg(windows)]
+pub(crate) const FILE_SHARE_READ_WRITE_DELETE: u32 = 0x0000_0007;

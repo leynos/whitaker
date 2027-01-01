@@ -210,15 +210,44 @@ block the read. Reader threads report while the parent polls, so a stream-cap
 breach is returned immediately even if the child then hangs; every breach is a
 typed failure, never a silent truncation.
 
-## Fixture-entry opening prerequisite
+## Fixture-entry opening
 
-On Linux the fixture loader opens fixture, side, and file entries through
-`/proc/self/fd/<parent-fd>/<name>` with `O_NOFOLLOW | O_NONBLOCK`, so the
-kernel refuses a symbolic link atomically. This requires procfs to be mounted
-and the descriptor directory readable; when `/proc/self/fd` is absent the
-loader reports a clear `NotFound` error naming that requirement instead of
-falling back to a weaker open. Other Unix systems and Windows use the
-capability-relative open with their no-follow flags.
+The fixture loader supports Linux, macOS, and Windows. On every supported
+platform it opens a single-component entry name through the kernel's own
+no-follow path, not through a userspace resolver, so a symbolic link at the
+name is refused atomically before the caller inspects the returned handle:
+
+- On Linux the entry is opened through `/proc/self/fd/<parent-fd>/<name>` with
+  `O_NOFOLLOW | O_NONBLOCK`, so procfs resolves the retained descriptor and the
+  kernel enforces no-follow on `name`. This requires procfs to be mounted and
+  the descriptor directory readable; when `/proc/self/fd` is absent the loader
+  reports an `Unsupported` error naming that requirement instead of falling
+  back to a weaker open.
+- On macOS the entry is opened through `/.vol/<device>/<inode>/<name>` with
+  `O_NOFOLLOW | O_NONBLOCK`. The kernel's volfs translates the alias to the
+  retained directory by filesystem identity and then resolves `name` beneath it
+  with the final-component no-follow flag. The alias is probed first and
+  re-probed when an open reports a missing name, because some volumes do not
+  answer volfs lookups; an unavailable alias is reported as an `Unsupported`
+  prerequisite error, never as a missing entry. (`cap-std` 4.0.3's macOS open
+  uses a manual resolver that can follow a final-component symbolic link even
+  with `O_NOFOLLOW` set, so it is not used for this open.)
+- On Windows the entry is opened with
+  `FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS`, obtaining a
+  handle to a reparse point itself so the caller can refuse it from the
+  handle's metadata without following it.
+
+Any other target returns an `Unsupported` error. On every platform the opened
+handle is required to be the expected kind and not a symbolic link, and the
+name's non-following metadata is compared with the opened handle's metadata by
+filesystem identity (device and inode on Unix, volume serial number and file
+index on Windows). Metadata that does not carry a platform identity is refused
+rather than compared by kind or length.
+
+The `sources` reuse of another fixture's tree binds its authorized root to the
+retained root capability's filesystem identity (compared with the same platform
+identity as entries), so the cross-root reuse is unaffected by these per-entry
+opens.
 
 ## The compiler profiles
 
