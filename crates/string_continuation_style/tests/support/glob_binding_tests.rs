@@ -1,4 +1,8 @@
-//! Fixtures for what a glob import changes: the spelling, not the silence.
+//! Tests for what a glob import changes: the spelling, not the silence.
+//!
+//! Source, nested and injected prelude globs decide how `concat!` is named, and
+//! whether a format string or any rewrite is offered at all. The parent
+//! `shadow_tests` module includes this file and lends it the fixture builders.
 
 use rstest::rstest;
 use rustc_ast::ast::{self, ItemKind, UseTreeKind};
@@ -174,5 +178,18 @@ fn a_qualified_path_must_resolve(
             is_admitted,
             "attribute {attribute:?}, renamed {renamed_to:?}, glob {has_glob}"
         );
+    });
+}
+
+/// Check that a `core` or `std` named on the command line withholds rewrites.
+#[rstest]
+#[case::core("core", false)]
+#[case::std("std", false)]
+#[case::ordinary("serde", true)]
+fn a_command_line_extern_can_take_the_path(#[case] named: &str, #[case] is_admitted: bool) {
+    create_default_session_globals_then(|| {
+        let mut bindings = survey(&[], || vec![glob_item()]);
+        bindings.note_command_line_externs(|name| name == named);
+        assert_eq!(bindings.admits_rewrites(), is_admitted, "extern {named}");
     });
 }

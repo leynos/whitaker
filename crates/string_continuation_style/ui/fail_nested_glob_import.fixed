@@ -13,10 +13,10 @@ mod support;
 
 extern crate glob_concat;
 
-/// Hold the module that nests the glob.
 mod outer {
-    /// Import the glob through a `use` tree.
+    //! Nests the glob one module down.
     pub mod inner {
+        //! Imports the glob through a `use` tree.
         use {glob_concat::*, crate::support};
 
         pub const VALUE: &str = ::core::concat!("alpha ", "beta");

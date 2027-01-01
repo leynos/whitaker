@@ -92,6 +92,14 @@ struct PreludeGaps {
 }
 
 impl MacroBindings {
+    /// Record a `core` or `std` crate named on the command line.
+    ///
+    /// A renamed Cargo dependency arrives as `--extern core=...`, which leaves
+    /// no item in the source for the survey to see.
+    pub(crate) fn note_command_line_externs(&mut self, is_named: impl Fn(&str) -> bool) {
+        self.is_root_taken |= ["core", "std"].into_iter().any(is_named);
+    }
+
     /// Report whether the crate certainly substitutes a built-in name.
     pub(crate) const fn shadows_builtins(self) -> bool { self.is_shadowed }
 

@@ -2169,10 +2169,9 @@ let message = ::core::concat!("first fragment ", "second fragment");
 
 In edition 2015, a crate that has `std` is offered `::std::concat!(...)`.
 
-In a crate with `#![no_std]`, `#![no_core]` or `#[no_implicit_prelude]`, a glob
-can supply `println!` or another format macro with no ambiguity error. Such a
-crate, if it also has a glob, has its plain literals diagnosed but not its
-format strings.
+In a crate with `#![no_std]` or `#[no_implicit_prelude]`, a glob can supply
+`println!` or another format macro with no ambiguity error. Such a crate, if it
+also has a glob, has its plain literals diagnosed but not its format strings.
 
 A glob also withholds every report in a `#![no_core]` crate, and in a crate
 that binds another crate as `core` or `std`, because the qualified call might

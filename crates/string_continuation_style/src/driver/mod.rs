@@ -90,6 +90,8 @@ impl EarlyLintPass for StringContinuationStyle {
         self.localizer = load_localizer();
         let crate_name = crate_name(cx);
         self.bindings = survey_macro_bindings(krate);
+        self.bindings
+            .note_command_line_externs(|name| cx.sess().opts.externs.get(name).is_some());
         // A crate that can substitute its own macro for one of the built-in
         // names makes every bare-name report unsound, so it is disabled
         // wholesale before the walk begins and no span is ever recorded.
