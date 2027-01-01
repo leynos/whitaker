@@ -360,7 +360,7 @@ self-approved by the implementation agent. Documentation grew from 1,107 net at
 and in the spike README, and was already over budget at the previous head. The
 twenty-eighth-round working tree, which adds the snapshot-redaction test code
 and the developers' guide and record text, measures 164 files, 24,029 code,
-1,106 fixture data, 323 configuration and 2,014 documentation net; the table's
+1,106 fixture data, 323 configuration and 2,034 documentation net; the table's
 `Measured in this round` column remains the twenty-seventh-round measurement.
 
 Historical round measurements at the committed heads (net lines, excluding the
@@ -1344,9 +1344,11 @@ that still applied to the same content at `274d80b09`:
   (`spike-rewrite-fmt`, `spike-rewrite-check-fmt`, `spike-rewrite-lint`,
   `spike-rewrite-check`, `spike-rewrite-test`, `spike-rewrite-fixtures`, and
   `verus-rewrite-edit-plan`), the `make lint`, `make fmt`, `make check-fmt` and
-  `make test` wiring, the coverage and trybuild `SPIKE_REWRITE_TEST=0`
-  overrides, the Windows pure-package subset, the `cargo-nextest` requirement
-  and `--no-tests=fail`, and the `rewrite-spike` subcommands (`materialize`,
+  `make test` wiring, the `coverage-build` and `trybuild-contracts`
+  `SPIKE_REWRITE_TEST=0` overrides (the `coverage` target leaves the switch at
+  `1`, so the Linux coverage lane runs the spike once, uninstrumented), the
+  Windows pure-package subset, the `cargo-nextest` requirement and
+  `--no-tests=fail`, and the `rewrite-spike` subcommands (`materialize`,
   `compare`, `fixtures`, and `backends`). It points at this record for the
   current tolerance measurements. The completed ExecPlan was not edited: the
   repository and plan rules treat completed ExecPlans as historical documents
@@ -1399,6 +1401,19 @@ targeted `spike_cli` report-snapshot test with the updated snapshot file, and
 not run on macOS hardware, and the volfs prerequisite's behaviour on non-APFS
 volumes remains untested; the host was not quiet, so the quiet-host `make test`
 overhead measurement remains a maintainer check.
+
+The assessment of `a5e66b795` (`14-1-1-execplan-a5e66b795-20270101T1218Z`,
+reply comment `8280851081`) confirmed the snapshot redaction and the expanded
+documentation and raised one in-authority documentation defect: the guide and
+this record said the coverage lane sets `SPIKE_REWRITE_TEST=0`, but only
+`coverage-build` and `trybuild-contracts` do; `make coverage` leaves the switch
+at `1`, so the `coverage-check` job reaches the spike test through `make test`
+and runs it once, uninstrumented. Both guide passages and this record now
+distinguish `coverage-build` from `coverage`. The same assessment left the
+macOS parent race as an owner decision, which remains outstanding. The proof
+assessment of `a5e66b795` (`14-1-1-proof-a5e66b795-20270101T1218Z`, reply
+comment `8280903991`) again answered "Yes. The proof supports the stated
+sequence model" and raised no proof defect.
 
 ## Quiet-host `make test` overhead
 

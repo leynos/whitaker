@@ -203,9 +203,12 @@ package-cache limitation are recorded in
 issue #543 tracks the contention that no Cargo flag can remove.
 
 `make test` also runs `make spike-rewrite-test` after the root test passes,
-unless `SPIKE_REWRITE_TEST=0` is set. The coverage and trybuild lanes set that
-override because they swap or narrow the test runner. The spike target, its
-`cargo-nextest` requirement, and its Windows package subset are described under
+unless `SPIKE_REWRITE_TEST=0` is set. `coverage-build` and `trybuild-contracts`
+set that override because they swap in a compile-only Cargo stand-in and narrow
+the executed set respectively; `make coverage` leaves the switch at its default
+`1`, so the Linux coverage lane, which is Linux's single test execution, runs
+the spike uninstrumented once. The spike target, its `cargo-nextest`
+requirement, and its Windows package subset are described under
 "Rewrite-materialization spike" below.
 
 `dylint_testing::prepare_driver` is the library entry point behind the
@@ -2776,13 +2779,15 @@ The spike has its own make targets:
 `make lint` includes `spike-rewrite-lint`, `make fmt` and `make check-fmt`
 include the spike's rustfmt pass, and `make test` runs
 `make spike-rewrite-test` after the root passes unless `SPIKE_REWRITE_TEST=0`
-is set. The coverage and trybuild lanes set `SPIKE_REWRITE_TEST=0` because they
-replace or narrow the test runner; they would otherwise run the spike where it
-cannot work. The `rewrite-spike` binary exposes four subcommands: `materialize`
-runs one backend once and writes its outcome, `compare` runs the validation
-pipeline against every fixture, `fixtures` checks the fixture corpus and the
-compiler outcomes, and `backends` lists the registered backend names.
-Measurements against the ExecPlan's tolerance thresholds are recorded in the
+is set. `coverage-build` and `trybuild-contracts` set `SPIKE_REWRITE_TEST=0`
+because they replace the Cargo invocation with a compile-only stand-in or
+narrow the executed set; `make coverage` leaves the switch at `1`, so the Linux
+coverage lane runs the spike once, uninstrumented, through `make test`. The
+`rewrite-spike` binary exposes four subcommands: `materialize` runs one backend
+once and writes its outcome, `compare` runs the validation pipeline against
+every fixture, `fixtures` checks the fixture corpus and the compiler outcomes,
+and `backends` lists the registered backend names. Measurements against the
+ExecPlan's tolerance thresholds are recorded in the
 [PR 638 verification record](verification/rewrite-materialization/pr638-2026-12-30/README.md);
 the completed ExecPlan is a historical record and is not edited after
 completion.
