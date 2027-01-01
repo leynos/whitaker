@@ -90,6 +90,7 @@ const EXPECTED_SCORES: &[(u32, u64)] = &[
     (35, 2), // async_if
     (37, 2), // async_await
     (43, 3), // guard_return
+    (52, 4), // for_try_head
 ];
 
 /// Assert each run's exit status: Clippy warns, Whitaker denies.

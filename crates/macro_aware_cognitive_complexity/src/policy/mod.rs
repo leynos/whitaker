@@ -94,7 +94,10 @@ impl Observed {
 /// A macro that duplicates its argument puts the same authored node in an
 /// expansion more than once, as `tracing` does with its `log` feature. The
 /// author wrote the node once, so only its first visit charges. A node is
-/// identified by its charge class and the byte offsets of its source span.
+/// identified by its charge class, the construct it was written as and the byte
+/// offsets of its source span. The construct is needed because a `for` loop's
+/// two-arm match takes the span of the head expression, which may itself be a
+/// `?`, an `if` or a `match`: two authored branches at one position.
 /// The syntax context is left out on purpose: each copy of a `for`, `?` or
 /// `.await` is lowered under its own context, so the copies would never
 /// compare equal, and the class already keeps the several nodes one lowering
@@ -105,20 +108,67 @@ impl Observed {
 /// # Examples
 ///
 /// ```
-/// use macro_aware_cognitive_complexity::policy::{ChargeLedger, Claim, Event, Observed};
+/// use macro_aware_cognitive_complexity::policy::{
+///     ChargeLedger,
+///     Claim,
+///     Construct,
+///     Event,
+///     Observed,
+///     Site,
+/// };
 /// use whitaker_common::node_origin::NodeOrigin;
 ///
 /// let branch = Event::new(Observed::Branch, NodeOrigin::Authored);
 /// let guard = Event::new(Observed::Guard, NodeOrigin::Authored);
 /// let mut ledger = ChargeLedger::default();
-/// assert_eq!(ledger.claim_charge(branch, 4, 9), Claim::First);
-/// assert_eq!(ledger.claim_charge(branch, 4, 9), Claim::Repeat);
-/// // Another class at the same position is a different node.
-/// assert_eq!(ledger.claim_charge(guard, 4, 9), Claim::First);
+/// let head = Site {
+///     construct: Construct::QuestionMark,
+///     lo: 4,
+///     hi: 9,
+/// };
+/// assert_eq!(ledger.claim_charge(branch, head), Claim::First);
+/// assert_eq!(ledger.claim_charge(branch, head), Claim::Repeat);
+/// // Another class or construct at the same position is a different node.
+/// assert_eq!(ledger.claim_charge(guard, head), Claim::First);
+/// let for_loop = Site {
+///     construct: Construct::ForLoop,
+///     ..head
+/// };
+/// assert_eq!(ledger.claim_charge(branch, for_loop), Claim::First);
 /// ```
 #[derive(Debug, Default)]
 pub struct ChargeLedger {
-    claimed: HashSet<(ChargeClass, u32, u32)>,
+    claimed: HashSet<(ChargeClass, Site)>,
+}
+
+/// What an authored node was written as, so two nodes at one position differ.
+///
+/// The copies a macro makes of one node share its construct.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Construct {
+    /// An `if`, including the one a `while` lowers to.
+    If,
+    /// A written `match`.
+    Match,
+    /// The match a `for` loop lowers to.
+    ForLoop,
+    /// The match a `?` lowers to.
+    QuestionMark,
+    /// The match an `.await` lowers to.
+    Await,
+    /// A guard, a `return`, or a node that never charges.
+    Other,
+}
+
+/// Where an authored node sits and what it was written as.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct Site {
+    /// What the node was written as.
+    pub construct: Construct,
+    /// The byte offset where its source span starts.
+    pub lo: u32,
+    /// The byte offset where its source span ends.
+    pub hi: u32,
 }
 
 /// The answer to a claim on an authored charge.
@@ -151,12 +201,12 @@ impl ChargeClass {
 }
 
 impl ChargeLedger {
-    /// Claim the authored charge of `event` at `lo..hi`.
+    /// Claim the authored charge of `event` at `site`.
     ///
     /// The first claim for a node answers [`Claim::First`] and every later one
     /// answers [`Claim::Repeat`]. A neutral or generated event never charges,
     /// so it always answers [`Claim::First`] and claims nothing.
-    pub fn claim_charge(&mut self, event: Event, lo: u32, hi: u32) -> Claim {
+    pub fn claim_charge(&mut self, event: Event, site: Site) -> Claim {
         let Some(class) = ChargeClass::of(event.observed) else {
             return Claim::First;
         };
@@ -164,7 +214,7 @@ impl ChargeLedger {
             return Claim::First;
         }
 
-        if self.claimed.insert((class, lo, hi)) {
+        if self.claimed.insert((class, site)) {
             Claim::First
         } else {
             Claim::Repeat

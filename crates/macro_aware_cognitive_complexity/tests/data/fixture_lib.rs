@@ -47,3 +47,6 @@ pub fn guard_return(value: bool) {
         _ => (),
     }
 }
+
+// for_try_head: the loop's desugared match shares the `?` head's span.
+pub fn for_try_head(input: Option<[u8; 1]>) -> Option<()> { for value in input? { if value > 0 {} } Some(()) }

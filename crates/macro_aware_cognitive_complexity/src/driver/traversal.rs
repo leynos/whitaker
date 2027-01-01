@@ -18,13 +18,14 @@ use rustc_hir::{
     ClosureKind,
     Expr,
     ExprKind,
+    MatchSource,
     intravisit::{self, Visitor},
 };
 use rustc_lint::LateContext;
 use rustc_span::{Span, sym};
 use whitaker_lint_core::hir::{async_fn_body, node_origin::node_origin};
 
-use crate::policy::{ChargeLedger, Claim, Event, Observed};
+use crate::policy::{ChargeLedger, Claim, Construct, Event, Observed, Site};
 
 /// Select the expression that roots scoring for `body`.
 ///
@@ -105,9 +106,14 @@ impl<'tcx> ComplexityVisitor<'_, 'tcx> {
     /// [`ChargeLedger`]. A repeat records nothing and tells the caller to skip
     /// the copy's descendants, so the second copy leaves the event stream, and
     /// with it return adjacency, as if it had never been expanded.
-    fn record_or_skip(&mut self, observed: Observed, span: Span) -> Visit {
+    fn record_or_skip(&mut self, observed: Observed, construct: Construct, span: Span) -> Visit {
         let event = Event::new(observed, node_origin(span));
-        if self.ledger.claim_charge(event, span.lo().0, span.hi().0) == Claim::Repeat {
+        let site = Site {
+            construct,
+            lo: span.lo().0,
+            hi: span.hi().0,
+        };
+        if self.ledger.claim_charge(event, site) == Claim::Repeat {
             return Visit::SkipRepeat;
         }
 
@@ -122,7 +128,9 @@ impl<'tcx> ComplexityVisitor<'_, 'tcx> {
     /// copy of the guard leaves the event stream whole, expression and
     /// descendants alike, so no neutral wrapper stays behind to separate
     /// adjacent returns.
-    fn record_guard(&mut self, span: Span) -> Visit { self.record_or_skip(Observed::Guard, span) }
+    fn record_guard(&mut self, span: Span) -> Visit {
+        self.record_or_skip(Observed::Guard, Construct::Other, span)
+    }
 
     /// Record a match as one branch when it has more than one arm.
     ///
@@ -131,13 +139,13 @@ impl<'tcx> ComplexityVisitor<'_, 'tcx> {
     /// and its own arm body; recording them up front would move authored
     /// events out of order and could separate returns that are adjacent in the
     /// source.
-    fn record_match(&mut self, expr: &Expr<'_>, arms: &[Arm<'_>]) -> Visit {
+    fn record_match(&mut self, expr: &Expr<'_>, arms: &[Arm<'_>], source: MatchSource) -> Visit {
         let observed = if arms.len() > 1 {
             Observed::Branch
         } else {
             Observed::Neutral
         };
-        self.record_or_skip(observed, expr.span)
+        self.record_or_skip(observed, match_construct(source), expr.span)
     }
 
     /// Enter the body of an `async` block, or of a closure a macro generated.
@@ -184,6 +192,17 @@ impl<'tcx> ComplexityVisitor<'_, 'tcx> {
     }
 }
 
+/// Name what a match was written as. A `?` carries an identity of its own in
+/// its source, which differs between a macro's copies, so only the kind is kept.
+const fn match_construct(source: MatchSource) -> Construct {
+    match source {
+        MatchSource::ForLoopDesugar => Construct::ForLoop,
+        MatchSource::TryDesugar(_) => Construct::QuestionMark,
+        MatchSource::AwaitDesugar => Construct::Await,
+        _ => Construct::Match,
+    }
+}
+
 /// Report whether a closure is part of the enclosing function's reading.
 ///
 /// An `async` block is never a unit, and neither is a closure a macro wrote.
@@ -194,10 +213,12 @@ fn is_transparent(closure: &Closure<'_>, span: Span) -> bool {
 impl<'tcx> Visitor<'tcx> for ComplexityVisitor<'_, 'tcx> {
     fn visit_expr(&mut self, expr: &'tcx Expr<'tcx>) {
         let visit = match expr.kind {
-            ExprKind::If(..) => self.record_or_skip(Observed::Branch, expr.span),
-            ExprKind::Match(_, arms, _) => self.record_match(expr, arms),
-            ExprKind::Ret(value) => self.record_or_skip(self.return_category(value), expr.span),
-            _ => self.record_or_skip(Observed::Neutral, expr.span),
+            ExprKind::If(..) => self.record_or_skip(Observed::Branch, Construct::If, expr.span),
+            ExprKind::Match(_, arms, source) => self.record_match(expr, arms, source),
+            ExprKind::Ret(value) => {
+                self.record_or_skip(self.return_category(value), Construct::Other, expr.span)
+            }
+            _ => self.record_or_skip(Observed::Neutral, Construct::Other, expr.span),
         };
         if visit == Visit::SkipRepeat {
             return;
