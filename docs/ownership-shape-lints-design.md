@@ -101,8 +101,8 @@ This phase will not:
 - forbid `Rc`, `Arc`, `Cell`, `RefCell`, `Mutex`, or `RwLock` in general;
 - attempt whole-program alias analysis or cross-crate ownership proofs;
 - require breaking changes to exported APIs by default;
-- warn on ownership shapes that are imposed by external trait signatures,
-  callback contracts, thread or task boundaries, or framework APIs;
+- warn across thread boundaries or waive hard escapes;
+- warn by default on external API, callback or trait constraints (§14.6);
 - supersede Clippy's purely local syntactic lints; or
 - auto-rewrite non-trivial smart-pointer refactors.
 
@@ -199,7 +199,7 @@ This lint should start as experimental and feature-gated.
 The `ownership` label is a documentation and selection category. It need not
 imply a new compiler lint group on day one.
 
-## 10. Worked exception model: Servo-style code must stay quiet
+## 10. Worked exception model: Servo-style code stays quiet by default
 
 The Servo `servo-shot` example is a useful calibration case because, at a
 glance, it contains exactly the kinds of patterns an overzealous ownership lint
@@ -219,7 +219,7 @@ incidental**:
 Those are precisely the kinds of external constraints that the lint suite must
 classify as suppressing evidence.[^14][^15][^16][^17]
 
-Concretely, the following shapes should not trigger:
+Concretely, the following shapes should stay quiet by default:
 
 - `rendering_context.clone()` and `delegate.clone()` passed into Servo builder
   APIs that require `Rc<...>`;
@@ -255,9 +255,9 @@ common/
 └── src/
     └── ownership_shape/
         ├── mod.rs
-        ├── model.rs
-        ├── diagnostics.rs
-        ├── evaluation.rs
+        ├── model/
+        ├── diagnostics/
+        ├── evaluation/
         ├── path_kinds.rs
         └── exact_borrow_mappings.rs
 
@@ -308,15 +308,14 @@ pub enum FixConfidence {
 }
 ```
 
-The shared module should also define small, deterministic summaries such as
-`CloneUseSummary`, `OwnedParamPressure`, and `SharedOwnershipSummary`. As with
-Whitaker's brain-trust helpers, prefer `BTreeMap` and `BTreeSet` for
-deterministic iteration and snapshot stability.[^11]
+Each lint crate groups observations by compiler identity and passes plain facts
+to `common`. Keep `DefId`, `TypeId` and spans in the driver. Store use counts
+in a saturating `UseProfile` and accumulate escape and API evidence by set
+union. `No` and `None` are identities. Preserve every hard stop even when a
+diagnostic reports only the first applicable reason.[^11]
 
-For screen readers: The following class diagram shows the shared ownership
-shape enums, summary records, and evaluation entry points. It highlights how
-use and escape classifications feed summary objects, which are then consumed by
-the central evaluation logic to produce an `EvaluationResult`.
+For screen readers, the diagram shows how each summary and its policy feed a
+pure evaluator. The result carries either a finding or a suppression reason.
 
 <!-- markdownlint-disable MD013 -->
 ```mermaid
@@ -364,51 +363,47 @@ class FixConfidence {
 }
 
 class CloneUseSummary {
-  +use_classes : Map
-  +escape_kind : EscapeKind
+  +uses : UseProfile
+  +original : OriginalPlaceAccess
 }
 
-class OwnedParamPressure {
-  +callee_id : DefId
-  +param_index : usize
-  +callsite_count : usize
-  +source_type : TypeId
+class OwnedParamSummary {
+  +pressure : OwnedParamPressure
+  +usage : UseProfile
+  +exemptions : CalleeExemptions
 }
 
 class SharedOwnershipSummary {
-  +wrapper_type : TypeId
-  +escape_kind : EscapeKind
-  +api_constraint : ApiConstraint
+  +wrapper : WrapperShape
+  +escapes : EscapeSet
+  +constraints : ApiConstraintSet
 }
 
-class ExactBorrowMapping {
-  +owned_type : TypeId
-  +borrow_type : TypeId
-}
-
-class EvaluationResult {
-  +emit : bool
-  +level : LintLevel
-  +fix_confidence : FixConfidence
-  +diagnostic_args : Map
+class Evaluation {
+  <<enum>>
+  Emit(Finding)
+  Suppress(Reason)
 }
 
 class OwnershipShapeEvaluation {
-  +evaluate_clone_only_used_by_borrow(summary : CloneUseSummary) EvaluationResult
-  +evaluate_owned_param_causes_clone(pressure : OwnedParamPressure, summary : CloneUseSummary, mapping : ExactBorrowMapping) EvaluationResult
-  +evaluate_local_shared_ownership(summary : SharedOwnershipSummary) EvaluationResult
+  +evaluate_clone_only_used_by_borrow(summary, policy) Evaluation
+  +evaluate_owned_param_causes_clone(summary, policy) Evaluation
+  +evaluate_local_shared_ownership(summary, policy) Evaluation
 }
 
-UseClass --> CloneUseSummary : used_by
-EscapeKind --> CloneUseSummary : classifies
-EscapeKind --> SharedOwnershipSummary : classifies
-ApiConstraint --> SharedOwnershipSummary : constrained_by
-FixConfidence --> EvaluationResult : sets
-CloneUseSummary --> OwnershipShapeEvaluation : input
-OwnedParamPressure --> OwnershipShapeEvaluation : input
-SharedOwnershipSummary --> OwnershipShapeEvaluation : input
-ExactBorrowMapping --> OwnershipShapeEvaluation : consulted_by
-EvaluationResult --> OwnershipShapeEvaluation : output
+UseClass --> UseProfile : counted_by
+UseProfile --> CloneUseSummary
+UseProfile --> OwnedParamSummary
+EscapeKind --> EscapeSet
+ApiConstraint --> ApiConstraintSet
+EscapeSet --> SharedOwnershipSummary
+ApiConstraintSet --> SharedOwnershipSummary
+FixConfidence --> Finding
+Finding --> Evaluation
+CloneUseSummary --> OwnershipShapeEvaluation
+OwnedParamSummary --> OwnershipShapeEvaluation
+SharedOwnershipSummary --> OwnershipShapeEvaluation
+OwnershipShapeEvaluation --> Evaluation : returns
 ```
 <!-- markdownlint-enable MD013 -->
 
@@ -438,6 +433,37 @@ information, and Rust's lint infrastructure explicitly supports both late
 passes and MIR-based checks for cases where flow-sensitive facts matter.[^20]
 [^22]
 
+### 11.6. Implementation decisions (9.1.1)
+
+The maintainer agreed D1 to D16 in the
+[decision log](execplans/9-1-1-common-ownership-shape-model-type.md#decision-log).
+The revised plan awaits approval. Draft ADR 0031 at EP-M0 and ratify this
+contract and the ADR at EP-M6 against the verification evidence.
+
+- D1 to D3 define typed outcomes (§15.3) and lossless evidence sets (§11.3).
+- D4 to D6 separate the stable Fluent contract (§16) from evaluation. Group
+  shared types under `model/`, each lint's policy, summary, finding, reasons
+  and evaluator together under `evaluation/`, and builders under
+  `diagnostics/`. Path classification and borrow mappings follow in 9.1.2 and
+  9.1.3.
+- D7 to D9 require non-empty use profiles for clones and parameters.
+  Compiler identities stay in the lint crates. A move or mutable borrow before
+  last use and a path-sensitive conflict each suppress with a distinct reason.
+  Only `Unconflicted` passes. Confidence describes the current §12.5 policy.
+  RFC 0008 and RFC 0009 remain proposals.
+- D10 to D12 specify hard exemptions (§13.3), diagnostic opt-ins (§14.6)
+  and call-site precedence (§13.2.1).
+- D13 to D15 define aliases, guard lifetimes and capture classification
+  (§14.3). D16 assigns policy fields (§17) and classifies a by-value argument
+  to a local function as `Move` even if the callee only reads it.
+
+Kani checks finite production decisions and accumulator steps against
+independent predicates. Verus proves invariants over observation streams of
+arbitrary length, including merge closure and preservation of hard evidence.
+Require reachable examples, witnesses and negative controls. Run proptest and
+example tests through production interfaces. Lint registration, MIR collection
+and rewrite implementation belong to later tasks.
+
 ## 12. Lint 1: `clone_only_used_by_borrow`
 
 ### 12.1. `clone_only_used_by_borrow` intent
@@ -464,7 +490,8 @@ The lint then asks four questions:
 
 The lint fires only when:
 
-- every observed use is `SharedBorrow`, `MethodBySharedRef`, or `CopyRead`;
+- at least one use exists and every use is `SharedBorrow`,
+  `MethodBySharedRef`, or `CopyRead`;
 - no use is `Move`, `MutableBorrow`, `MethodByMutableRef`, `Return`, `Store`,
   or `UnknownCall`; and
 - the original receiver is a simple place whose borrow would not overlap a move
@@ -544,6 +571,7 @@ Suppress when:
 - the receiver is not a simple local or field place;
 - the clone result feeds an unknown function by value;
 - the original is moved or mutably borrowed before the last clone use;
+- an original-place conflict is path-sensitive (§11.6);
 - the candidate is from a macro expansion; or
 - the clone exists to satisfy an explicit API shape that will be handled by
   `owned_param_causes_clone` instead.
@@ -572,7 +600,11 @@ Record a candidate when all of the following hold:
 - the source value remains live and is later used by the caller; and
 - the callee resolves to a function or method defined in the current crate.
 
-Each candidate stores:
+Classify each site once, taking the first matching kind in this order:
+`MacroExpanded` > `TemporarySource` > `NotRetained` > `Retained`. Only
+`Retained` contributes to `min_local_callsites`.
+
+Each candidate stores in the lint crate:
 
 - callee `DefId`;
 - argument index;
@@ -592,19 +624,17 @@ For each candidate callee parameter, classify the parameter as one of:
 
 The lint fires when:
 
-- a by-value parameter has at least one clone-pressure call site;
+- retained sites meet the configured minimum (at least one);
 - the parameter is `ReadOnlyBorrowed`; and
 - the callee is not exempt.
 
 ### 13.3. Exemptions
 
-Suppress by default when the callee is:
-
-- publicly exported;
-- a trait method declaration;
-- a trait-impl method whose signature is fixed by the trait;
-- `extern` or FFI-facing; or
-- `async` in the initial release.
+Always suppress trait declarations, trait implementations, extern functions and
+changes requiring lifetime introduction. Only exported and async exemptions
+have switches. They suppress by default and can independently be lifted by
+setting `avoid_breaking_exported_api` or `ignore_async_fns` respectively to
+`false`. Hard exemptions still apply.
 
 The exported-API suppression mirrors Clippy's existing
 `avoid-breaking-exported-api` pattern for several ownership-related lints.[^6]
@@ -714,14 +744,10 @@ fn normalize(name: &str) -> usize {
 Suppress when:
 
 - the parameter is moved, returned, stored, or mutably borrowed;
-- the callee is exported or trait-constrained, unless configuration opts in;
-- call-site evidence arises only in macro expansions;
-- generic or async transformations would require non-trivial lifetime
-  introduction; or
-- the clone source is itself a temporary, so the evidence does not actually
-  show retained ownership pressure.
+- any exemption in §13.3 still applies; or
+- retained evidence falls below the threshold after §13.2.1 classification.
 
-## 14. Lint 3: `local_shared_ownership`
+## 14. Lint## 14. Lint 3: `local_shared_ownership`
 
 ### 14.1. Intent
 
@@ -745,15 +771,16 @@ explicitly.
 
 ### 14.3. Detection model
 
-A candidate wrapper is linted only when all of the following are true:
+Require a local constructor in the current body and local, sequential
+operations. These include `get`, `set`, `borrow`, `borrow_mut`, `lock`, `read`,
+`write`, handle dereferences, inner `&self` calls and strong clones whose uses
+are all classified as local and sequential. Overlapping guard lifetimes always
+suppress, as do `Weak` handles and any unclassified strong alias.
 
-- the wrapper originates from a local constructor call in the current body;
-- it does not return, store, or otherwise escape the body;
-- it is not captured by a `'static` callback, async task, thread spawn, or
-  other long-lived boundary;
-- it is not passed to an external API that requires the wrapper shape; and
-- the observed operations are limited to local, sequential `get`, `set`,
-  `borrow`, `borrow_mut`, `lock`, `read`, or `write` patterns.
+Classify a capture by its destination. A local closure or async block gives
+`ClosureCapture`, a spawn requiring `Send + 'static` gives `ThreadBoundary`,
+and a callback requiring only `'static` gives `StaticCallback`. Keep all
+independent observations and apply §14.6.
 
 ### 14.4. Diagnostic classes
 
@@ -785,7 +812,7 @@ evidence, and suggest a manual review.
 
 ### 14.6. Servo-style exemptions
 
-Suppress when the wrapper exists because:
+Suppress by default when the wrapper exists because:
 
 - a callback requires `FnOnce + 'static` or equivalent;
 - an external builder or framework requires `Rc` or `Arc` or trait-object
@@ -796,15 +823,27 @@ Suppress when the wrapper exists because:
 That suppresses the Servo `Rc<Cell<bool>>` callback bridge and `Cell`-backed
 delegate state described above.[^13][^14][^16][^17]
 
+Each §17 switch set to `false` admits only its own evidence for diagnostics:
+
+- `ignore_static_callback_captures` covers `StaticCallback` and
+  `StaticCallbackRequired`.
+- `ignore_trait_signature_constraints` covers `TraitSignatureRequired`.
+- `ignore_external_api_boundaries` covers `ExternalApiBoundary` and
+  `SharedHandleRequired` for external APIs. Classify unexplained requirements as
+  `Unknown` before merging evidence.
+
+All other stops still apply. No combination authorizes a rewrite.
+
 ### 14.7. `local_shared_ownership` false-positive controls
 
 Suppress when:
 
-- a clone of `Rc` or `Arc` actually crosses a closure, async, thread, or
-  external boundary;
+- evidence includes `Return`, `Store`, `ClosureCapture`, `ThreadBoundary`,
+  `Unknown` or `ThreadSafeSharedRequired`;
+- any §14.6 boundary remains enabled for suppression;
+- guard lifetimes overlap;
 - `Weak` handles are involved;
-- multiple strong-handle aliases are observed in ways the analysis cannot
-  confidently classify;
+- any strong alias is unclassified;
 - the wrapper constructor is from a macro expansion; or
 - the inner type is itself a framework handle type and the wrapper appears to
   be part of that framework's ownership contract.
@@ -830,15 +869,11 @@ A pure mapping table used by `owned_param_causes_clone`.
 
 ### 15.3. `common::ownership_shape::evaluation`
 
-Pure decision functions that accept summaries and return:
-
-- whether to emit;
-- emission level;
-- fix confidence; and
-- the diagnostic argument map needed for Fluent.
-
-This mirrors Whitaker's existing preference for pure evaluation helpers in
-`common` and thin lint-driver crates.[^11]
+Each pure, compiler-independent `const fn` takes a summary and policy and
+returns `Evaluation<F, R>`. Each lint defines its own finding and reason types.
+`Emit(F)` carries facts and fix confidence. `Suppress(R)` carries one
+applicable reason. The compiler owns lint levels. Only the diagnostic builder
+combines a finding with display strings to build arguments.[^11]
 
 ## 16. Diagnostics and localization
 
@@ -846,27 +881,21 @@ Whitaker already localizes diagnostics through Fluent bundles, uses stable
 slugs, and routes messages, notes, labels, and help text through shared
 helpers. The ownership suite should do the same.[^19]
 
-Suggested lint slugs:
+Use the lint name as the stable message identifier and its value as the primary
+message. Use `.note` and `.help` attributes. Always supply the full typed
+argument set for each identifier:
 
-- `clone_only_used_by_borrow.primary`
-- `clone_only_used_by_borrow.note`
-- `clone_only_used_by_borrow.help`
-- `owned_param_causes_clone.primary`
-- `owned_param_causes_clone.note`
-- `owned_param_causes_clone.help`
-- `local_shared_ownership.primary`
-- `local_shared_ownership.note`
-- `local_shared_ownership.help`
+- `clone_only_used_by_borrow` takes `variable`, `receiver_type`, `clone_form`
+  and `use_summary`.
+- `owned_param_causes_clone` takes `callee`, `parameter`, `callsite_count`,
+  `use_summary`, `exact_borrow_type` and `borrow_hint`.
+- `local_shared_ownership` takes `variable`, `wrapper` and `wrapper_class`.
 
-Diagnostic arguments should include concrete facts such as:
-
-- `{ variable }`
-- `{ callee }`
-- `{ parameter }`
-- `{ wrapper }`
-- `{ callsite_count }`
-- `{ use_summary }`
-- `{ exact_borrow_type }`
+Pass counts as numbers and classifications as closed selector tokens with
+English fallback phrases. A generic hint carries an empty `exact_borrow_type`.
+Check shipped translations with `i18n::testing::render_without_fallback` so a
+formatting failure (`I18nError::Format`) remains distinct from an absent
+message.
 
 As elsewhere in Whitaker, missing translations should degrade to deterministic
 English rather than panic.[^19]
@@ -882,7 +911,9 @@ follow that direction:
 - provide a compatibility loader from current Dylint configuration until the
   unified config work lands.
 
-Suggested configuration surface:
+Each evaluation policy carries the fields below for its lint except `enabled`,
+which controls registration. `representative_callsite_note` sets a flag on the
+finding. Configuration loading remains outside 9.1.1.
 
 ```toml
 [clone_only_used_by_borrow]
@@ -1032,7 +1063,7 @@ high-confidence clone-use lint, one call-site-to-callee ownership-pressure
 lint, and one experimental local-wrapper lint. The design should reuse
 Whitaker's current Dylint, localization, diagnostics, and pure-helper
 architecture, while treating framework and callback boundaries as suppressing
-evidence rather than anomalies.
+evidence by default (§14.6).
 
 ## 22. References
 
