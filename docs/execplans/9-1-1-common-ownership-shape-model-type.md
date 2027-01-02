@@ -108,10 +108,8 @@ registered, no configuration is read, and no message appears in any build.
   the proof milestone.
 - Kani harnesses do not use `kani::assume` to narrow the domain except to
   restate a type's own invariant (for example `NonZeroUsize` being non-zero).
-- No new external crates. `googletest`, `pretty_assertions`, and `insta` are
-  already workspace dependencies (root `Cargo.toml` lines 22, 23 and 32) and
-  may be added to `common/Cargo.toml` `[dev-dependencies]` with
-  `.workspace = true`; the task brief authorizes this.
+- Reuse workspace dependencies. Only `insta.workspace = true` needs adding
+  to the dev-dependencies in `common/Cargo.toml`.
 - Behaviour-driven development (BDD) `given` and `when` steps must not
   assert; assertions belong in `then` steps (`panic_in_result_fn` is denied).
 
@@ -125,20 +123,20 @@ towards the file-count limit, and count code and other documentation changes
 towards the line limit, including when this ExecPlan is updated in the same
 change.
 
-- Scope: the estimate is about 52 non-ExecPlan files and 4,600 net added lines
-  (the module and test tree in `Plan of work` is 34 files, plus 3 Verus files,
-  8 wiring files and 7 documentation files). If the implementation needs more
-  than 60 files or 5,500 net lines, stop and escalate. Pre-agreed fallback, to
-  be proposed when this tolerance is threatened or a reviewer asks for it:
-  split the work into two stacked pull requests at the EP-M4 boundary (PR A:
-  EP-M0 to EP-M4, which unblocks 9.2.1, 9.3.1 and 9.4.1; PR B: EP-M5 and EP-M6).
+- Scope: the estimate is about 54 non-ExecPlan files and 4,600 net added lines
+  (the module and test tree in `Plan of work` has 33 files, 3 snapshots, 3
+  Verus files, up to 9 wiring files and 6 documentation files). If the
+  implementation needs more than 60 files or 5,500 net lines, stop and
+  escalate. Pre-agreed fallback, to be proposed when this tolerance is
+  threatened or a reviewer asks for it: split the work into two stacked pull
+  requests at the EP-M4 boundary (PR A: EP-M0 to EP-M4, which unblocks 9.2.1,
+  9.3.1 and 9.4.1; PR B: EP-M5 and EP-M6).
 - Interface: if any existing public item in `common` (outside the new
   `ownership_shape` module) must change signature, stop and escalate. Adding
   the new module and one `pub mod` line to `common/src/lib.rs` is in scope.
 - Dependencies: if any crate not already declared in the root
   `[workspace.dependencies]` is required, stop and escalate.
-- Design: if a decision listed under "Proposed design clarifications" in
-  `Decision log` is rejected at approval, or implementation evidence shows any
+- Design: if any agreed decision becomes infeasible or evidence shows any
   other departure from [the design](../ownership-shape-lints-design.md) §11 to
   §17 is needed, record it, set the status to `BLOCKED`, and escalate.
 - Verification: if a Kani harness does not reach a verdict within the
@@ -186,7 +184,7 @@ change.
 - Risk: The Fluent selector tokens chosen here constrain the translations
   written in roadmap 9.5.1. Severity: medium. Likelihood: low. Mitigation:
   tokens are a closed, documented set exposed as `as_str` constants; adding a
-  token later is additive; the Fluent contract helper is reusable by 9.5.1.
+  token later is additive; 9.5.1 can reuse the E1 cases.
 - Risk: Phase 14 (RFC 0008 and RFC 0009, both "Proposed") will revisit
   `clone_only_used_by_borrow` conflict handling and clone-removal fix
   confidence. Severity: medium. Likelihood: medium. Mitigation: decision D9
@@ -204,10 +202,10 @@ change.
   Likelihood: medium. Mitigation: the layout already splits per lint; split
   further by rule family if a file passes 350 lines.
 - Risk: The allocated ADR number collides with one claimed on an unmerged
-  branch. Severity: low. Likelihood: medium. Mitigation: ADRs 0013 and 0014
-  already exist on unmerged remote branches (scan of all fetched
-  `refs/remotes/origin/*` on 2026-11-11), so this plan uses 0015; re-fetch and
-  re-scan immediately before creating the file.
+  branch. Severity: low. Likelihood: medium. Mitigation: check both ADR files
+  and reservations in remote plans again at EP-M0. ADR 0031 was free on
+  2027-01-02. ADR 0015 covers brain-trust driver interfaces and the 8.2.3 plan
+  already claims 0030. Record any collision before renumbering.
 
 ## Progress
 
@@ -221,8 +219,10 @@ change.
 - [x] (2026-11-11) Revised the plan to meet the review conditions (see
   `Revision note`).
 - [ ] Plan approved by the user.
-- [ ] EP-M0: confirmations, baseline gates, ADR 0015 and design §11.6 drafted
-  as "Proposed".
+- [x] (2027-01-02) Reconciled with main at `abc5ab0f8`, recorded the
+  maintainer's D1–D16 qualifications in the design and reserved ADR 0031.
+- [ ] Obtain explicit approval of the revised ExecPlan before EP-M0.
+- [ ] EP-M0: confirmations, baseline gates and proposed ADR 0031.
 - [ ] EP-M1: shared vocabulary (`model/`).
 - [ ] EP-M2: evaluation, one commit per lint (EP-M2a, EP-M2b, EP-M2c), with
   Kani specification functions and the agreement proptest.
@@ -240,45 +240,41 @@ change.
   exist under `common/locales/`. Impact: `ownership_shape::diagnostics` is the
   first argument builder in `common`; it sets its own convention, documented in
   the developers' guide.
-- Observation: Design §16 proposes slugs `<lint>.primary`, `<lint>.note`, and
-  `<lint>.help`, but `common::i18n::resolve_message_set` resolves a message
+- Observation: The original §16 proposed `<lint>.primary`, `<lint>.note`, and
+  `<lint>.help`. However, `common::i18n::resolve_message_set` resolves a message
   `<lint>` plus its `.note` and `.help` attributes, and every existing `.ftl`
   file uses that shape. Evidence: `common/src/i18n/diagnostics.rs`;
   `common/locales/en-GB/module_max_lines.ftl` line 3. Impact: decision D4.
-- Observation: `common::i18n` masks Fluent formatting errors rather than
-  reporting them. `fluent-templates` 0.15.1 does detect them: its
-  `lookup_single_language` returns `LookupError::FluentError` when
-  `format_pattern` reports errors. But `try_lookup_complete` ignores each
-  per-locale `Err` and falls through to the next negotiated locale and then to
-  `en-GB`, returning `None` only when every locale fails. `Localizer::lookup`
-  (`common/src/i18n/loader.rs` lines 139 to 159) maps that `None` to
-  `I18nError::MissingMessage`, the only variant (lines 25 to 34). So a broken
-  secondary-locale translation silently renders in English, and an argument
-  omitted from every locale is misreported as a missing message, with the
-  offending variable lost. Impact: the Fluent contract test (E1) checks
-  `FluentBundle::format_pattern`'s error list directly, because that names the
-  failing variable and does not fall back to another locale. Fixing the loader
-  is out of scope; it is tracked as
-  [issue #677](https://github.com/leynos/whitaker/issues/677).
+- Observation: [PR #717](https://github.com/leynos/whitaker/pull/717)
+  fixed [issue #677](https://github.com/leynos/whitaker/issues/677) in
+  `80923cc95`. The loader returns the first clean rendering, reports failures
+  hidden by successful fallback and otherwise returns the first
+  `I18nError::Format { key, locale, errors }` if formatting failed anywhere.
+  `MissingMessage` means absence throughout. The public
+  `i18n::testing::render_without_fallback` checks one shipped locale. The
+  fixture constructor in `common/src/i18n/loader.rs` is crate-private, so E1
+  uses an inline bundle for unshipped messages. Reuse the public helper for
+  shipped resources in 9.5.1. No loader change is needed.
 - Observation: `make test` does not run doctests; `make test-doc` is "the only
-  place they run". Evidence: `Makefile` line 433 and its comment. `AGENTS.md`
-  still describes `make test` as running doctests. Impact: every gate in this
-  plan runs `make test-doc` as well. The `AGENTS.md` drift is noted for a
-  follow-up documentation fix outside this item.
+  place they run". Evidence: `Makefile` target `test-doc`. `AGENTS.md` still
+  describes `make test` as running doctests. Impact: every gate in this plan
+  runs `make test-doc` as well. The `AGENTS.md` drift is noted for a follow-up
+  documentation fix outside this item.
 - Observation: `common` already defines a compiler-independent
   `Applicability` mirror with the four rustc variants. Evidence:
   `common/src/diagnostics.rs` lines 7 to 16; `rustc_errors::Applicability`
   documents `MachineApplicable`, `MaybeIncorrect`, `HasPlaceholders` and
   `Unspecified`. Impact: `FixConfidence` maps onto it.
-- Observation: `common/Cargo.toml` lacks `insta`, `googletest` and
-  `pretty_assertions` dev-dependencies although the workspace declares them.
-  Impact: EP-M1 adds them.
+- Observation: `common/Cargo.toml` already declares `googletest` and
+  `pretty_assertions`. EP-M1 adds only the workspace `insta` dependency.
 - Observation: Kani's `kani::cover!` does not fail a run when a cover property
   is unsatisfiable, and the repository's runner does not check cover results.
   Its established non-vacuity mechanism is an expected-counterexample harness
   run through `run_expected_counterexample` in `scripts/run-kani.sh`, as used
-  for `src/cli/dispatch.rs`. Impact: the verification plan uses
-  expected-counterexample harnesses for reachability and discrimination.
+  for CLI dispatch. It currently pins `--package whitaker`. EP-M4 must support
+  `whitaker-common` through the limited runner while preserving existing CLI
+  selection and checks for a successful witness and a named failure. Treat
+  inability to verify the intended package as a blocker.
 - Observation: RFC 0008 (`docs/rfcs/rfc-0008-borrow-workaround-lint-family.md`,
   around line 903) proposes a three-state `OriginalPlaceConflict` for
   `clone_only_used_by_borrow`, and RFC 0009
@@ -289,20 +285,19 @@ change.
 
 ## Decision log
 
-### Proposed design clarifications (require approval with this plan)
+### Agreed design clarifications (D1 to D16)
 
-These refine or depart from the letter of
-[the design](../ownership-shape-lints-design.md). Each is recorded in a new
-design §11.6, "Implementation decisions (9.1.1)", drafted in EP-M0 with status
-"Proposed" and finalized in EP-M6. D1, D2, D3, D5 and the verification split
-are captured in ADR 0015 because they fix the contract all three lint crates
-consume.
+On 2027-01-02 the maintainer accepted these decisions with the qualifications
+below. [Design §11.6](../ownership-shape-lints-design.md) records the policy.
+Approval of this plan remains outstanding. Draft ADR 0031 at EP-M0 for the
+evaluation contract and verification split. Ratify the ADR and design at EP-M6
+against implementation and verification evidence.
 
 - Decision D1: Evaluation returns `Evaluation<F, R>`, an enum of `Emit(F)` or
   `Suppress(R)`, where each lint has its own finding type `F` and its own
-  suppression enum `R`. This replaces the design's
+  suppression enum `R`. This replaces the original
   `EvaluationResult { emit: bool, level, fix_confidence, diagnostic_args }`.
-  Rationale: the design's record allows impossible states (for example
+  Rationale: the original record allowed impossible states (for example
   `emit == false` with a fix confidence and arguments), and a single shared
   reason enum would allow reasons a lint can never produce. Per-finding
   emission level is not modelled: lint levels are fixed per lint (design §19.1)
@@ -311,8 +306,7 @@ consume.
   2's "softer notes for exported APIs", belongs on the finding type, not on
   `Evaluation`. Design §6.3's "downgrade" is delivered in this release as
   suppression or reduced fix confidence. Affected identifiers: DS-11.3,
-  DS-15.3. Date/Author: 2026-11-11, planning agent, revised after expert
-  review; awaiting approval.
+  DS-15.3. Date/Author: 2026-11-11, planning agent, revised after expert review.
 - Decision D2: Evaluation functions take only compiler-independent, string-free
   facts and are `const fn`. A finding carries the semantic facts the diagnostic
   needs (fix confidence, use-shape token, call-site count, exact borrow kind,
@@ -320,10 +314,8 @@ consume.
   `diagnostics/` combine a finding with a small "subject" struct of display
   names to produce Fluent arguments. Rationale: keeps the decision kernel
   `Copy`, `const`, and tractable for Kani and Verus, and keeps display concerns
-  in one place. Design §15.3's requirement that evaluation yields "the
-  diagnostic argument map needed for Fluent" is met by the finding-to-arguments
-  builder, which is total. Affected identifiers: DS-15.3, DS-16. Date/Author:
-  2026-11-11, planning agent; awaiting approval.
+  in one place. The finding-to-arguments builder is total (§15.3). Affected
+  identifiers: DS-15.3, DS-16. Date/Author: 2026-11-11, planning agent.
 - Decision D3: `local_shared_ownership` aggregates escape and API-constraint
   evidence as sets (`EscapeSet`, `ApiConstraintSet`), not as one representative
   kind. `EscapeKind::No` and `ApiConstraint::None` are kept, as the design
@@ -334,13 +326,12 @@ consume.
   would hide a non-waivable kind behind a waivable one and emit a false
   positive. Set union is order-independent, so "escape-kind reduction" (design
   §18.1) is well defined. Affected identifiers: DS-11.3, DS-14.3, DS-14.6,
-  DS-18.1. Date/Author: 2026-11-11, planning agent; awaiting approval.
+  DS-18.1. Date/Author: 2026-11-11, planning agent.
 - Decision D4: The Fluent message identifier for each lint is the lint name
   (`clone_only_used_by_borrow`), with `.note` and `.help` attributes, matching
-  `resolve_message_set` and every existing locale file. The design's
-  `<lint>.primary` slug denotes the message value. The three identifiers are
+  `resolve_message_set` and the existing locale convention. All three are
   `MessageKey<'static>` constants. Affected identifiers: DS-16. Date/Author:
-  2026-11-11, planning agent; awaiting approval.
+  2026-11-11, planning agent.
 - Decision D5: Each lint has a fixed argument-name set, always fully
   populated, so a Fluent message never meets a missing variable. Values that
   would otherwise be English prose are closed selector tokens for Fluent select
@@ -362,7 +353,7 @@ consume.
   message keys and argument names for these lints into `common`, which the
   developers' guide section "Shared diagnostic localization" currently assigns
   to lint crates; EP-M6 amends that section. Affected identifiers: DS-16.
-  Date/Author: 2026-11-11, planning agent; awaiting approval.
+  Date/Author: 2026-11-11, planning agent.
 - Decision D6: Module layout groups shared vocabulary under `model/`, each
   lint's summary, policy, finding, suppression enum and evaluation function
   under `evaluation/<lint>.rs`, argument builders under `diagnostics/`, Kani
@@ -373,8 +364,7 @@ consume.
   `common::ownership_shape::...`. Rationale: honours the design's top-level
   names while following `AGENTS.md` "group by feature" and the 400-line limit,
   and avoids the root-level name collisions the 6.3.2 brain-trait work hit.
-  Affected identifiers: DS-11.2. Date/Author: 2026-11-11, planning agent;
-  awaiting approval.
+  Affected identifiers: DS-11.2. Date/Author: 2026-11-11, planning agent.
 - Decision D7: An empty use profile (no observed use of the clone or the
   parameter) suppresses with a `NoObservedUse` reason rather than counting as
   vacuously read-only. Rationale: the right fix for an unused clone or an
@@ -383,45 +373,41 @@ consume.
   favours silence. (Clippy's `redundant_clone` is a nursery lint and
   `_name: String` silences `unused_variables`, so this is not delegation to
   other lints.) Affected identifiers: DS-12.2, DS-13.2.2. Date/Author:
-  2026-11-11, planning agent, rationale corrected after expert review; awaiting
-  approval.
+  2026-11-11, planning agent, rationale corrected after expert review.
 - Decision D8: Summaries carry no compiler identity (`DefId`, `TypeId`). The
-  design's class diagram shows `callee_id: DefId` and `source_type: TypeId`;
-  those stay in the lint crates, which group pressure by callee before building
-  one `OwnedParamSummary` per parameter. Rationale: constraint 1. Affected
-  identifiers: DS-11.3. Date/Author: 2026-11-11, planning agent; awaiting
-  approval.
+  callee and source type stay in the lint crates, which group pressure by
+  callee before building one `OwnedParamSummary` per parameter. Rationale:
+  constraint 1. Affected identifiers: DS-11.3. Date/Author: 2026-11-11,
+  planning agent.
 - Decision D9: `OriginalPlaceAccess` has four states: `Unconflicted`,
   `MovedBeforeLastUse`, `MutablyBorrowedBeforeLastUse`, and
   `PathSensitiveConflict`. All three conflict states suppress, each with its
   own reason, as design §12.6 requires. Fix confidence follows design §12.5
   (machine-applicable for same-expression and fully rewritable simple-`let`
-  forms when machine suggestions are enabled) until RFC 0009 is accepted; it is
-  computed by one `const fn` so that adopting RFC 0008 (emit a rewrite intent
-  for path-sensitive conflicts) or RFC 0009 (review-required clone removal
-  unless the `Clone` implementation is a trusted identity) changes one
-  function, not the summary shape. Rationale: avoids reopening the summary,
-  Kani specifications, Verus model and BDD scenarios in Phase 14 at the cost of
-  one variant now. Affected identifiers: DS-12; RFC 0008; RFC 0009.
-  Date/Author: 2026-11-11, planning agent after expert review; awaiting
-  approval.
+  forms when machine suggestions are enabled). This describes confidence only.
+  Neither rewrite intent nor a rewrite is produced. Both RFC 0008 and RFC 0009
+  remain proposals. Revisit the predicate, proof obligations and tests if
+  either is adopted. Affected identifiers: DS-12, RFC 0008, RFC 0009.
 - Decision D10: The `TraitDeclaration`, `TraitImpl`, `Extern` and
-  `RequiresLifetimeIntroduction` callee exemptions are never waived. Design
-  §13.7 says trait-constrained callees are suppressed "unless configuration
-  opts in", but design §17 defines no such flag; this plan does not invent one.
-  Affected identifiers: DS-13.7, DS-17. Date/Author: 2026-11-11, planning agent
-  after expert review; awaiting approval.
-- Decision D11: The `local_shared_ownership` policy flags are read literally:
-  when `ignore_static_callback_captures`, `ignore_trait_signature_constraints`
-  or `ignore_external_api_boundaries` is set to `false`, evidence of that kind
-  no longer suppresses. All three default to `true` (design §17), so default
-  behaviour suppresses every boundary listed in design §14.3 and §14.6; a
-  `false` setting is an explicit opt-in to reviewing such wrappers, which the
-  diagnostic-only policy (§14.5) keeps safe. `ThreadBoundary`, `Return`,
-  `Store`, `ClosureCapture` and `Unknown` escapes and the
-  `ThreadSafeSharedRequired` constraint always suppress. Affected identifiers:
-  DS-14.3, DS-14.6, DS-17. Date/Author: 2026-11-11, planning agent after expert
-  review; awaiting approval.
+  `RequiresLifetimeIntroduction` callee exemptions are never waived. Only
+  exported and async exemptions have switches in §17. Even with both disabled,
+  retain every hard exemption. Affected identifiers: DS-13.7, DS-17.
+- Decision D11: All three local-wrapper flags default to `true`. Setting
+  one to `false` admits only its own evidence for diagnostic review:
+  - `ignore_static_callback_captures` covers `StaticCallback` and
+    `StaticCallbackRequired`.
+  - `ignore_trait_signature_constraints` covers `TraitSignatureRequired`.
+  - `ignore_external_api_boundaries` covers `ExternalApiBoundary` and a
+    `SharedHandleRequired` imposed by an external API.
+    Reserve this constraint for that case. Record unexplained requirements
+    as hard `Unknown` evidence before union. Never infer provenance from
+    an unrelated boundary in the merged set.
+
+  Apply all relevant flags independently after union. Never waive `Return`,
+  `Store`, `ClosureCapture`, `ThreadBoundary`, `Unknown` or
+  `ThreadSafeSharedRequired`. Preserve the full sets even when returning one
+  reason. Every finding remains `DiagnosticOnly`, with no rewrite permission.
+  Affected identifiers: DS-14.3, DS-14.6, DS-17.
 - Decision D12: Call-site evidence for `owned_param_causes_clone` is one of
   `Retained`, `NotRetained`, `TemporarySource`, or `MacroExpanded`, with
   precedence `MacroExpanded` over `TemporarySource` over `NotRetained` over
@@ -430,7 +416,7 @@ consume.
   call, and §13.7 excludes macro-only and temporary-source evidence; a defined
   precedence makes the lint crates' Pass A deterministic. Affected identifiers:
   DS-13.2.1, DS-13.7. Date/Author: 2026-11-11, planning agent after expert
-  review; awaiting approval.
+  review.
 - Decision D13: `local_shared_ownership` handle evidence is two independent
   facts: whether any `Weak` handle is observed, and the strong-alias state
   (`None`, `Classified`, or `Unclassified`). A classified alias is a local
@@ -440,8 +426,7 @@ consume.
   unclassified aliases always suppress (§14.7). For interior-mutability-only
   wrappers (`Cell`, `RefCell`, `Mutex`, `RwLock` without an outer `Rc` or
   `Arc`) the lint crates report `None` and no `Weak`. Affected identifiers:
-  DS-14.4, DS-14.7. Date/Author: 2026-11-11, planning agent after expert
-  review; awaiting approval.
+  DS-14.4, DS-14.7. Date/Author: 2026-11-11, planning agent after expert review.
 - Decision D14: "Local, sequential operations" (design §14.3) means, in
   addition to the listed `get`, `set`, `borrow`, `borrow_mut`, `lock`, `read`
   and `write`: dereferencing an `Rc` or `Arc` handle, calling `&self` methods
@@ -449,15 +434,15 @@ consume.
   classified alias (D13), all within one body and without overlapping guard
   lifetimes. Without this, the `SharedHandle` class could never fire. Affected
   identifiers: DS-14.3, DS-14.4. Date/Author: 2026-11-11, planning agent after
-  expert review; awaiting approval.
+  expert review.
 - Decision D15: Asynchronous captures are classified as follows: a capture
   into an `async` block or closure that stays in the body is `ClosureCapture`;
   a capture into a task handed to a spawner that requires `Send + 'static` is
   `ThreadBoundary`; a capture into a task or callback that requires `'static`
   without `Send` is `StaticCallback`. This is documented on the `EscapeKind`
-  variants and is the contract for roadmap 9.1.2 and 9.1.4. Affected
-  identifiers: DS-11.3, DS-14.3, DS-14.7. Date/Author: 2026-11-11, planning
-  agent after expert review; awaiting approval.
+  variants. Classify each capture once, keeping independent escapes. This is
+  the contract for roadmap 9.1.2 and 9.1.4. Affected identifiers: DS-11.3,
+  DS-14.3, DS-14.7. Date/Author: 2026-11-11, planning agent after expert review.
 - Decision D16: The policy structs carry every design §17 field that
   influences an evaluation or a finding, including
   `representative_callsite_note`, which sets a flag on the finding. They omit
@@ -466,8 +451,7 @@ consume.
   which is how `clone_only_used_by_borrow` defers such clones to
   `owned_param_causes_clone` (design §12.6, last bullet); this is part of the
   contract for roadmap 9.1.4. Affected identifiers: DS-12.6, DS-13.5, DS-17.
-  Date/Author: 2026-11-11, planning agent after expert review; awaiting
-  approval.
+  Date/Author: 2026-11-11, planning agent after expert review.
 
 ### Implementation decisions
 
@@ -527,9 +511,8 @@ Key existing files a novice should read first:
 - `common/src/i18n/`: Fluent localization. `Arguments<'a>` is
   `HashMap<Cow<'a, str>, FluentValue<'a>>` (`loader.rs`); `MessageKey::new` is
   `const`; `resolve_message_set(lookup, key, args)` resolves a message and its
-  `.note` and `.help` attributes through any `BundleLookup`, but Fluent
-  formatting errors are masked by locale fallback or reported as
-  `MissingMessage` (see `Surprises & discoveries` and issue #677).
+  `.note` and `.help` attributes through any `BundleLookup`. See the #717 error
+  contract in `Surprises & discoveries`.
 - `common/tests/brain_trait_evaluation_behaviour.rs` and
   `common/tests/features/brain_trait_evaluation.feature`: the `rstest-bdd`
   pattern, with a `world` fixture declared with
@@ -573,8 +556,8 @@ Terms used in this plan:
 - *Selector token*: a fixed lowercase string used by a Fluent select
   expression to choose wording, never shown to users directly.
 - *Expected-counterexample harness*: a Kani harness that must fail; the runner
-  treats its failure as success, proving that a state is reachable or that a
-  specification can tell a right answer from a wrong one.
+  accepts only the expected failure with a successful witness, proving
+  reachability or discrimination against a faulty specification.
 
 Relevant skills and documents for the implementer: `rust-router` (then
 `rust-types-and-apis` for the type surface, `rust-unit-testing` for `rstest`,
@@ -594,17 +577,15 @@ decisions" sections show how proof-driven design choices are recorded).
 Upstream artefacts:
 
 - Terms of Reference: none exists for Phase 9. None is invented here.
-- Technical design: `docs/ownership-shape-lints-design.md` at commit
-  `3515aed6` (last change to that file; repository `HEAD` `d9eb8a09` on
-  2026-11-11). Status "Proposed".
-- Roadmap: `docs/roadmap.md` at `d9eb8a09`, item 9.1.1.
-- Related proposals (not binding, design-compatible hooks only): RFC 0008 and
-  RFC 0009 at `d9eb8a09`, both "Proposed".
+- Baseline: `main` at `abc5ab0f8`. Read the proposed
+  `docs/ownership-shape-lints-design.md` with this branch's §11.6 and
+  `docs/roadmap.md` item 9.1.1 (still open).
+- RFC 0008 and RFC 0009 remain proposed and confer no rewrite authority.
 - ADRs:
   [ADR 0003](../adrs/adr-0003-formal-proof-strategy-for-the-clone-detector-pipeline.md)
   (Verus over models, Kani over real code, tests for regression) and
   [ADR 0006](../adrs/adr-0006-directory-based-module-layout.md) (module layout
-  and 400-line budget). ADR 0015 is created by this plan.
+  and 400-line budget). ADR 0031 is created by this plan.
 - Governing standards: `AGENTS.md`, `docs/documentation-style-guide.md`, root
   `Cargo.toml` `[workspace.lints]`, `clippy.toml`.
 
@@ -805,9 +786,8 @@ be shown, not a committed decomposition.
   tests.
 - A3: `fluent_bundle::FluentBundle::format_pattern` reports a referenced but
   absent variable in its error list and formats present string and number
-  variables as their values. `common::i18n` masks those errors behind locale
-  fallback or `MissingMessage` (see `Surprises & discoveries` and issue #677),
-  so the contract test checks them at the bundle level.
+  variables as their values. E1 exercises the inline resource directly. Shipped
+  resources have the separate #717 no-fallback helper.
 - A4: The decision half of counter saturation is proved (L7 and I1); A4 only
   states that reported counts above `usize::MAX` are capped, which affects
   diagnostic text, never a decision.
@@ -845,17 +825,17 @@ merely bounded):
   to the verdict's shape; call-site count equal to the retained count and at
   least the minimum).
 - R1 to R3 (reachability, non-vacuity of K2 to K4):
-  `verify_<lint>_emit_is_reachable` builds one concrete emitting input, then
-  `assert!(false, "...")`; run through `run_expected_counterexample`, so the
-  run fails if `Emit` were unreachable.
+  `verify_<lint>_emit_is_reachable` evaluates a concrete positive case. First
+  assert that production returned `Emit` with a named witness, then assert the
+  opposite on that same result with a distinct failure label. Require the
+  witness to pass and only the second assertion to fail.
 - D-harnesses (discrimination, checked-in seeded faults): for each lint, an
   expected-counterexample harness asserts that production agrees with a
   deliberately wrong specification (clone lint: `CopyRead` treated as not
   read-only; owned parameter: `>` instead of `>=` against the minimum; shared
   ownership: `ThreadSafeSharedRequired` treated as waivable). Each must produce
-  a counterexample, proving the K harnesses can tell a right rule from a
-  plausible wrong one. These replace throwaway scratch-branch mutations, so the
-  evidence is rerun every time.
+  a successful witness of agreement with the correct predicate and a named
+  counterexample to the mutant. Run these controls every time.
 - Arbitrary values: `#[cfg_attr(kani, derive(kani::Arbitrary))]` only on
   fieldless enums and all-`bool` policies; handwritten
   `#[cfg(kani)] impl kani::Arbitrary` inside the defining modules for
@@ -914,7 +894,17 @@ Example tests (run by `make test`):
   happy-path rows asserting the exact finding with `pretty_assertions`.
   Includes the §12.6 last-bullet row (a `Move` use from a by-value argument
   suppresses the clone lint), mixed waivable and non-waivable escapes, and
-  macro-only call-site pressure. `policy_defaults.rs` asserts design §17 values.
+  macro-only call-site pressure. `policy_defaults.rs` asserts design §17
+  values. Test every D12 precedence tie and counts just below and at the
+  minimum. Exercise each original-place conflict and both empty profiles. Test
+  all four hard callee exemptions with exported and async checks disabled. For
+  each D11 flag show default suppression, diagnostic-only opt-in and
+  suppression with an additional hard fact in either insertion order. Include
+  an unknown requirement alongside an external boundary and all three D15
+  capture classes. Start with a classified alias and disjoint guards that emit.
+  Change one fact per row: overlapping guards (`Other`), a `Weak` handle or an
+  unclassified alias must give `NonSequentialOperations`, `WeakHandles` or
+  `UnclassifiedAliases` respectively, even with all opt-ins.
 - T2 (wrapper classification, applicability mapping, token phrases):
   exhaustive `rstest` over all outer and inner wrapper combinations (six outer
   kinds times seven inner options) against a handwritten table, over all three
@@ -930,11 +920,10 @@ Example tests (run by `make test`):
   references every argument and selector token for each lint, formats each
   message and its `.note` and `.help` attributes with `to_fluent_arguments()`
   output, and asserts that the error list is empty and that the output contains
-  no U+FFFD replacement character and no unexpanded `{$`. The assertion lives
-  in a reusable helper, `common/tests/support/fluent_args.rs`, so roadmap 9.5.1
-  can apply it to the real `.ftl` files. Negative control: removing one
-  argument must produce a non-empty error list, proving the test notices a
-  missing argument.
+  no U+FFFD replacement character or unexpanded `{$`. Assert the expected
+  selector branch, including generic hints. Remove a referenced argument and
+  require a formatting error naming that variable. Keep the fixture local to
+  E1. Do not duplicate the shipped-locale helper from #717.
 - B1 (DS-18.2): `rstest-bdd` scenarios exercise the public API from a
   contributor's perspective (see `Validation and acceptance`).
 - Doctests: every public function's example runs under `make test-doc`.
@@ -953,11 +942,10 @@ No production code. Confirm by reading dependency sources under
 0.67 provides `Arbitrary` for `NonZeroUsize`; confirm that the pinned Verus
 release accepts a `#[path]` module include between proof files (a two-file
 scratch proof outside the tree). Run the baseline gates and record results.
-Re-fetch remote branches and confirm ADR 0015 is free. Write ADR 0015
+Re-fetch remote branches and confirm ADR 0031 is free. Write ADR 0031
 ("Ownership-shape evaluation contract and verification split") with status
-"Proposed", and add design §11.6 "Implementation decisions (9.1.1)" recording
-D1 to D16 with status "Proposed", plus a short note in §16 on D4 and D5.
-Go/no-go: proceed when every confirmation is recorded in
+"Proposed", link it from the existing design §11.6 and check §16 against D4 and
+D5. Go/no-go: proceed when every confirmation is recorded in
 `Surprises & discoveries` or `Decision log` and the documentation gates pass.
 
 ### Stages B to D per milestone
@@ -1019,7 +1007,6 @@ Behaviour and integration tests:
 common/tests/features/ownership_shape_evaluation.feature
 common/tests/ownership_shape_evaluation_behaviour.rs
 common/tests/ownership_shape_fluent_contract.rs
-common/tests/support/fluent_args.rs
 ```
 
 Proof sidecar: `verus/ownership_shape_stream_model.rs`,
@@ -1027,27 +1014,29 @@ Proof sidecar: `verus/ownership_shape_stream_model.rs`,
 `verus/ownership_shape_shared_ownership.rs`.
 
 Wiring: `common/src/lib.rs` (one `pub mod ownership_shape;` line and a
-crate-doc mention), `common/Cargo.toml` (dev-dependencies `googletest`,
-`pretty_assertions`, `insta`), `Cargo.lock`, `scripts/run-kani.sh` (a
-`run_ownership_shape_harnesses` function with an explicit harness list,
-`--manifest-path common/Cargo.toml`, rejection of unknown names with exit 2, an
-`ownership-shape` arm before the decomposition fallback, inclusion in the
-no-argument default run, and the expected-counterexample harnesses routed
-through `run_expected_counterexample`), `scripts/run-verus.sh` (the
-`ownership-shape` group in `proof_files_for_group`, in `all`, and in the
-argument `case`), `Makefile` (`kani-ownership-shape` and
-`verus-ownership-shape` targets with `.PHONY` entries), and
+crate-doc mention), `common/Cargo.toml` (`insta`), `Cargo.lock`,
+`scripts/run-kani.sh` (a `run_ownership_shape_harnesses` function with an
+explicit harness list, `--manifest-path common/Cargo.toml`, rejection of
+unknown names with exit 2, an `ownership-shape` arm before the decomposition
+fallback, inclusion in the no-argument default run, and the
+expected-counterexample harnesses routed through a package-aware
+`run_expected_counterexample`), `scripts/run-verus.sh` (the `ownership-shape`
+group in `proof_files_for_group`, in `all`, and in the argument `case`),
+`Makefile` (`kani-ownership-shape` and `verus-ownership-shape` targets with
+`.PHONY` entries), and
 `tests/workflow_contracts/kani_selection_contract_test.py` (the group selects
 exactly its harnesses, an unknown harness is rejected, and a failing runner's
-exit status propagates). If `.github/workflows/proofs.yml` states a harness
-count in prose, update it.
+exit status propagates). Extend `kani_runner_contract_test.py` in the same
+directory to check package selection and reject missing witnesses, unrelated
+failures, unexpected success and resource exhaustion. Preserve CLI coverage. If
+`.github/workflows/proofs.yml` states a harness count in prose, update it.
 
 ### Documentation delivered
 
-- `docs/adrs/adr-0015-ownership-shape-evaluation-contract.md`: drafted in
+- `docs/adrs/adr-0031-ownership-shape-evaluation-contract.md`: drafted in
   EP-M0 ("Proposed"), accepted in EP-M6.
 - `docs/ownership-shape-lints-design.md`: §11.6 "Implementation decisions
-  (9.1.1)" (D1 to D16, with a reference to ADR 0015) and a §16 note on message
+  (9.1.1)" (D1 to D16, with a reference to ADR 0031) and a §16 note on message
   keys and selector tokens.
 - `docs/developers-guide.md`: new "Shared ownership-shape helpers" section
   (purpose, types, composition rules, re-use policy, and test and proof
@@ -1058,7 +1047,7 @@ count in prose, update it.
   on production code); the new harness group in the Kani guidance.
 - `docs/repository-layout.md`: mention ownership-shape models in the
   `common/` paragraph.
-- `docs/contents.md`: list ADR 0015.
+- `docs/contents.md`: list ADR 0031.
 - `docs/roadmap.md`: mark 9.1.1 `[x]` after all gates pass.
 - `docs/users-guide.md` is not changed: it documents installation,
   configuration and shipped lints only, and this item ships no lint and no
@@ -1069,7 +1058,7 @@ count in prose, update it.
 ### EP-M0: confirmations, baseline, and proposed decisions
 
 - Outcome: Stage A facts recorded; baseline gate logs exist under `/tmp`; ADR
-  0015 and design §11.6 exist with status "Proposed".
+  0031 is proposed and linked from the agreed design §11.6.
 - Requirements and gaps: none discharged; de-risks K0 to K4, V1 to V3 and E1;
   makes D1 to D16 reviewable outside this plan.
 - Acceptance evidence: `Surprises & discoveries` entries for each
@@ -1077,8 +1066,7 @@ count in prose, update it.
   `make spelling` pass.
 - Conformance check:
   - No code changed.
-  - Design changes are additive (§11.6, §16 note) and mirror the approved
-    decisions exactly.
+  - Design §11.6 and §16 still match the approved decisions.
   - Trace links current.
 - Recovery: repeatable; revert the documentation commit if needed.
 - Remaining gaps: all implementation.
@@ -1137,7 +1125,7 @@ EP-M2b and EP-M2c do the same for `owned_param_causes_clone` and
 
 - Outcome: builders produce deterministic, fixed-key argument maps convertible
   to `common::i18n::Arguments`; message-key constants and token fallback
-  phrases exist; the Fluent contract helper exists.
+  phrases exist; E1 exercises the inline resource.
 - Requirements and gaps: DS-16; D4, D5; I9; E1.
 - Acceptance evidence: `tests::diagnostics`, the three `insta` snapshots, and
   `cargo test -p whitaker-common --test ownership_shape_fluent_contract` pass;
@@ -1185,9 +1173,10 @@ EP-M2b and EP-M2c do the same for `owned_param_causes_clone` and
 
 ### EP-M6: documentation finalized and roadmap updated
 
-- Outcome: ADR 0015 "Accepted"; design §11.6 updated with any implementation
-  discoveries; developers' guide, repository layout and contents updated as
-  listed above; `docs/roadmap.md` marks 9.1.1 `[x]`.
+- Outcome: ratify D1 to D16 in design §11.6 and accept ADR 0031 after
+  reviewing EP-M1 to EP-M5 evidence and resolving any deviations. Update the
+  developers' guide, layout and contents as listed above. Only then mark 9.1.1
+  `[x]` in `docs/roadmap.md`.
 - Requirements and gaps: `AGENTS.md` documentation duties; the abstraction
   policy (sweep, scope, record).
 - Acceptance evidence: `make markdownlint`, `make nixie`, `make spelling`,
@@ -1200,17 +1189,16 @@ EP-M2b and EP-M2c do the same for `owned_param_causes_clone` and
 
 ## Concrete steps
 
-All commands run from the repository root,
-`/home/leynos/.lody/repos/github---leynos---whitaker/worktrees/e706400c-e65a-4cdc-93f9-68dfd2930576`.
-Log every gate with `tee` to
-`/tmp/$ACTION-$(get-project)-$(git branch --show-current).out`, and run gates
-sequentially, never in parallel for the same worktree.
+Run from the repository root returned by `git rev-parse --show-toplevel`. Log
+every gate with `tee` to
+`/tmp/$ACTION-$(get-project)-$(git branch --show-current | tr / -).out`, and
+run gates sequentially, never in parallel for the same worktree.
 
 Full gate sequence (baseline, and after every milestone and sub-milestone):
 
 ```sh
 set -o pipefail
-B="$(git branch --show-current)"; P="$(get-project)"
+B="$(git branch --show-current | tr / -)"; P="$(get-project)"
 make fmt 2>&1 | tee "/tmp/fmt-$P-$B.out"
 make check-fmt 2>&1 | tee "/tmp/check-fmt-$P-$B.out"
 make lint 2>&1 | tee "/tmp/lint-$P-$B.out"
@@ -1227,7 +1215,7 @@ Focused loops during Red-Green-Refactor:
 
 ```sh
 set -o pipefail
-B="$(git branch --show-current)"; P="$(get-project)"
+B="$(git branch --show-current | tr / -)"; P="$(get-project)"
 cargo test -p whitaker-common ownership_shape 2>&1 | tee "/tmp/unit-$P-$B.out"
 cargo test -p whitaker-common --test ownership_shape_evaluation_behaviour 2>&1 \
   | tee "/tmp/bdd-$P-$B.out"
@@ -1240,7 +1228,7 @@ Proof runs (EP-M4 and EP-M5):
 
 ```sh
 set -o pipefail
-B="$(git branch --show-current)"; P="$(get-project)"
+B="$(git branch --show-current | tr / -)"; P="$(get-project)"
 make kani-ownership-shape 2>&1 | tee "/tmp/kani-$P-$B.out"
 make verus-ownership-shape 2>&1 | tee "/tmp/verus-$P-$B.out"
 make test-workflow-contracts 2>&1 | tee "/tmp/contracts-$P-$B.out"
@@ -1262,11 +1250,13 @@ Expected Verus excerpt per file:
 verification results:: N verified, 0 errors
 ```
 
-Documentation gates (EP-M0 and EP-M6, in addition to the full sequence):
+For this draft and every documentation change, run `make fmt` then
+`make check-fmt` before the following gates. At EP-M0 and EP-M6 these also
+supplement the full sequence above.
 
 ```sh
 set -o pipefail
-B="$(git branch --show-current)"; P="$(get-project)"
+B="$(git branch --show-current | tr / -)"; P="$(get-project)"
 make markdownlint 2>&1 | tee "/tmp/markdownlint-$P-$B.out"
 make nixie 2>&1 | tee "/tmp/nixie-$P-$B.out"
 make spelling 2>&1 | tee "/tmp/spelling-$P-$B.out"
@@ -1386,7 +1376,8 @@ Quality criteria (what "done" means):
   the seeded Verus and P2 faults were observed failing.
 - Lint and formatting: `make check-fmt` and `make lint` pass (Clippy with
   `-D warnings` and Whitaker's own suite over `whitaker-common`).
-- Documentation: `make markdownlint`, `make nixie`, and `make spelling` pass.
+- Documentation: `make fmt`, `make check-fmt`, `make markdownlint`,
+  `make nixie` and `make spelling` pass.
 - Performance and security: not applicable; pure functions with no I/O.
 
 ## Idempotence and recovery
@@ -1766,11 +1757,9 @@ from compiler facts following decisions D12 to D16, call `evaluate_*`, and on
 Any change to an `evaluate_*` function must update `spec.rs` (P2 fails
 otherwise) and the Verus model in the same commit.
 
-Dependencies: no new crates. `common/Cargo.toml` gains
-`googletest.workspace = true`, `pretty_assertions.workspace = true`, and
-`insta.workspace = true` under `[dev-dependencies]`. Kani and Verus are
-external tools installed by `scripts/install-kani.sh` and
-`scripts/install-verus.sh`.
+Dependencies: no new crates. `common/Cargo.toml` gains `insta.workspace = true`
+under `[dev-dependencies]`. Kani and Verus are external tools installed by
+`scripts/install-kani.sh` and `scripts/install-verus.sh`.
 
 ## Revision note
 
@@ -1802,8 +1791,7 @@ contracts; verification; pre-mortem, alternatives and process), verdict
   reachability and discrimination harnesses in place of `kani::cover!`. The
   `Arbitrary` derive is restricted to types where it is safe.
 - The Kani specifications run in `make test` through P2.
-- E1 checks Fluent errors at the bundle level, because `common::i18n` masks
-  them.
+- E1 checks Fluent errors at the bundle level, using an inline resource.
 - `make test-doc` was added to every gate.
 - EP-M2 is split per lint, and the ADR and design notes are drafted in EP-M0.
 - Size estimates and tolerances were restated, with a pre-agreed two-PR
@@ -1813,11 +1801,10 @@ contracts; verification; pre-mortem, alternatives and process), verdict
 
 Remaining work is unchanged in kind: approval, then EP-M0 onward.
 
-2026-11-25, revision 2: corrected the description of `common::i18n` error
-handling after reading the `fluent-templates` 0.15.1 source. Formatting errors
-are not simply discarded. They are masked by falling back to another locale, or
-misreported as `I18nError::MissingMessage` when every locale fails. The issue
-is now tracked as [issue #677](https://github.com/leynos/whitaker/issues/677).
-E1's design is unchanged: checking `format_pattern` errors at the bundle level
-is still the only way to name the failing variable without locale fallback. No
-milestone, tolerance or decision changed.
+2026-11-25, revision 2 recorded the former loader behaviour behind #677.
+
+2027-01-02, revision 3 reconciles D1 to D16 with current main and #717. The
+design now records the agreed policy before implementation. ADR 0031 replaces
+the occupied number. Review D11's external evidence contract and the additional
+negative controls. Approval still precedes EP-M0. Formal ratification remains
+at EP-M6. No implementation milestone has started.
