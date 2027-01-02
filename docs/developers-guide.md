@@ -5039,6 +5039,10 @@ therefore counts *wrapper depth*: the number of enclosing AST containers whose
 span is `from_expansion()`. Depth zero means nothing that could have matched
 the literal stands between it and the compiler.
 
+A macro may also expand to the captured literal alone, leaving no container at
+all. `whitaker_string_literals::macro_arguments` therefore reads the source and
+withholds a plain literal written inside a `name!` invocation.
+
 Some containers do not count when an attribute macro the user wrote produced
 them: items, blocks and function signatures it wrote back, a statement that
 only declares such an item (`#[rstest]` without cases), and an `async` block
