@@ -605,14 +605,28 @@ published-GPUI workspace invocation.
   exceed the default `17/20` threshold. The plan requires escalation rather
   than silent tuning, and that decision is with the maintainer; see
   [ADR 0021](adrs/adr-0021-type-3-refinement-semantics-for-sarif-run-1.md)
-  §Calibration outcome. Close this item only when the threshold and feature
-  choice are approved.
+  §Calibration outcome. The
+  [7.3.2a plan](execplans/7-3-2a-score-type-3-similarity-and-update-sarif-run-1.md)
+  proposes broader calibration before any independent Type-3 threshold.
+  Closure requires the approved feature and threshold, supporting evidence and
+  a Verus proof of threshold ordering (C2).
 - [ ] 7.3.3. Make Type-1 acceptance exact: accept a T1 pair as `WHK001` only
   when the normalized T1 token-code sequences are equal, keep Jaccard as a
   pre-filter and reported score, and retire the `type1` threshold. Measure the
   recall change on the 7.3.2 fixtures before landing. See
   [ADR 0021](adrs/adr-0021-type-3-refinement-semantics-for-sarif-run-1.md)
   §Follow-up: exact Type-1 acceptance. Requires 7.3.2.
+- [ ] 7.3.4. Experiment with filtering common syntax from Type-3 trigram
+  productions (Option D). Requires the 7.3.2a Option E evaluation. Run only if
+  threshold calibration leaves material errors and the maintainer authorizes
+  the spike. Freeze the unfiltered baseline and use one fixed threshold for
+  both features. Compare eligible pairs with scoring errors and fresh held-out
+  pairs, reporting precision, recall, changed findings and scoring cost. Record
+  a go or no-go decision without changing shipped behaviour. See
+  [clone detector design](whitaker-clone-detector-design.md) §Scoring and
+  acceptance (Type-3) and
+  [ADR 0021](adrs/adr-0021-type-3-refinement-semantics-for-sarif-run-1.md)
+  §Calibration outcome.
 
 ### 7.4. CLI surface
 
