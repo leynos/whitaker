@@ -111,7 +111,7 @@ jobs:
         shell: bash
     steps:
       - name: Install cargo-binstall
-        uses: leynos/shared-actions/.github/actions/install-binstall@e4193921e37f79a246609f55f0c8eff17a81c23f
+        uses: leynos/shared-actions/.github/actions/install-binstall@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
 
       # binstall looks the release up through api.github.com. Anonymous calls
       # from a shared runner are rate limited (403), and binstall then waits
@@ -207,7 +207,7 @@ jobs:
         shell: bash
     steps:
       - name: Install cargo-binstall
-        uses: leynos/shared-actions/.github/actions/install-binstall@e4193921e37f79a246609f55f0c8eff17a81c23f
+        uses: leynos/shared-actions/.github/actions/install-binstall@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
 
       - name: Checkout the release scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
@@ -261,7 +261,7 @@ jobs:
           persist-credentials: false
 
       - name: Install cargo-binstall
-        uses: leynos/shared-actions/.github/actions/install-binstall@e4193921e37f79a246609f55f0c8eff17a81c23f
+        uses: leynos/shared-actions/.github/actions/install-binstall@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
 
       - name: Set up uv for the release scripts
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
@@ -340,13 +340,13 @@ jobs:
           persist-credentials: false
 
       - name: Setup Rust
-        uses: leynos/shared-actions/.github/actions/setup-rust@e4193921e37f79a246609f55f0c8eff17a81c23f
+        uses: leynos/shared-actions/.github/actions/setup-rust@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
 
       - name: Set up uv for the release scripts
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
 
       - name: Install cargo-binstall
-        uses: leynos/shared-actions/.github/actions/install-binstall@e4193921e37f79a246609f55f0c8eff17a81c23f
+        uses: leynos/shared-actions/.github/actions/install-binstall@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
 
       # The dev profile is enough: naming and layout do not depend on the
       # profile, and the archives are built by the same packager.
