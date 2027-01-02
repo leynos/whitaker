@@ -219,15 +219,15 @@ Reading the expansion's `macro_def_id` to prove that a macro comes from `core`
 or `std` was rejected for now: an `EarlyContext` has no `TyCtxt` to name the
 defining crate.
 
+2027-01-02: a plain literal written inside a `name!` invocation is withheld
+([issue 816](https://github.com/leynos/whitaker/issues/816)). Wrapper depth
+misses a `:literal` capture that a macro expands to by itself, which leaves no
+enclosing node, so `whitaker_string_literals::macro_arguments` reads the
+position from the source text. The text above records the original decision.
+
 ## References
 
 - [RFC 0002 `string_continuation_style`](../rfcs/rfc-0002-string-continuation-style.md).
 - [ADR 007 Rust rewrite materialization substrate](adr-0007-rust-rewrite-materialization-substrate.md),
   which establishes the pure-domain half this decision leaves unverifiable in
   its adapter half.
-
-## Addendum (2027-01-02): literals written as macro arguments
-
-Wrapper depth misses a `:literal` capture that a macro expands to by itself,
-which leaves no enclosing node. A plain literal written inside a `name!`
-invocation, read from the source text, is therefore withheld too.
