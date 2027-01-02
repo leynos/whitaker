@@ -5039,6 +5039,14 @@ therefore counts *wrapper depth*: the number of enclosing AST containers whose
 span is `from_expansion()`. Depth zero means nothing that could have matched
 the literal stands between it and the compiler.
 
+Some containers do not count when an attribute macro the user wrote produced
+them: items, blocks and function signatures it wrote back, a statement that
+only declares such an item (`#[rstest]` without cases), and an `async` block
+with the `let` that binds it (`#[tokio::test]`). Other statements and
+expressions a macro generates still count. An attribute macro that demanded a
+literal inside a function body it re-emits would not be detected; none is
+known, and an attribute that keeps the body's own braces never was.
+
 The count is not maintained by balanced `check_*` hooks. `nightly-2026-05-28`
 has no `check_stmt_post`, `check_local`, `check_block`, `check_arm` or
 `check_ty` pairing, so the paired hooks alone miss containers. A

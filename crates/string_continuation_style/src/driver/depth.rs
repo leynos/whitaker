@@ -92,6 +92,7 @@ struct WrapperDepth<'a> {
 // Containers an attribute macro may rebuild around the user's statements.
 macro_rules! visit_container {
     ($method:ident, $node:ident : $ty:ident, $walk:ident) => {
+        /// Walk one container, forgiving an attribute macro's re-emission.
         fn $method(&mut self, $node: &'ast ast::$ty) {
             self.with_container($node.span, |visitor| visit::$walk(visitor, $node));
         }

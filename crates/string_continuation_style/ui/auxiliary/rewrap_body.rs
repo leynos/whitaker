@@ -25,9 +25,11 @@ pub fn nest_function(_attribute: TokenStream, item: TokenStream) -> TokenStream 
     let start = tokens
         .iter()
         .position(|token| token.to_string() == "fn")
-        .expect("the attribute decorates a function");
-    let [_, name, arguments, body] = &tokens[start..] else {
-        panic!("the fixture function has no return type or generics");
+        .unwrap_or(tokens.len());
+    let Some([_, name, arguments, body]) = tokens.get(start..) else {
+        return r#"compile_error!("nest_function expects `fn name() {..}`");"#
+            .parse()
+            .unwrap_or_default();
     };
     let rebuilt = Group::new(Delimiter::Brace, TokenStream::from(body.clone()));
     let mut nested: Vec<TokenTree> = tokens[..=start + 2].to_vec();
@@ -39,4 +41,20 @@ pub fn nest_function(_attribute: TokenStream, item: TokenStream) -> TokenStream 
     outer.push(arguments.clone());
     outer.push(Group::new(Delimiter::Brace, nested.into_iter().collect()).into());
     outer.into_iter().collect()
+}
+
+/// Add a statement holding a continued literal to the function's body.
+///
+/// The statement is the macro's own, so the literal in it must stay unreported.
+#[proc_macro_attribute]
+pub fn add_statement(_attribute: TokenStream, item: TokenStream) -> TokenStream {
+    let mut tokens: Vec<TokenTree> = item.into_iter().collect();
+    if let Some(TokenTree::Group(body)) = tokens.pop() {
+        let added: TokenStream = "let _added: &str = \"alpha \\\n    beta\";"
+            .parse()
+            .unwrap_or_default();
+        let statements = added.into_iter().chain(body.stream()).collect();
+        tokens.push(Group::new(Delimiter::Brace, statements).into());
+    }
+    tokens.into_iter().collect()
 }

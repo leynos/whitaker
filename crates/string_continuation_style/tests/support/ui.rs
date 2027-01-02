@@ -38,7 +38,14 @@ fn ui_attribute_macros() {
         .expect("the example's temporary directory should be created");
     let outcome = run_in_child(
         &test_path,
-        &[("TMPDIR", Some(temporary.as_str()))],
+        &[
+            // `TMPDIR` steers the temporary directory on Unix, `TMP` and
+            // `TEMP` on Windows.
+            ("TMPDIR", Some(temporary.as_str())),
+            ("TMP", Some(temporary.as_str())),
+            ("TEMP", Some(temporary.as_str())),
+            ("DYLINT_LOCALE", Some("en-GB")),
+        ],
         run_attribute_macro_example,
     );
     if let Err(error) = outcome {

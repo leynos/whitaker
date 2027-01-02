@@ -1,8 +1,18 @@
 //! Tests that nested expansion depth is restored after each walk.
 
+use rustc_ast::ast::{
+    self,
+    BlockCheckMode,
+    CaptureBy,
+    ExprKind,
+    GenBlockKind,
+    LocalKind,
+    StmtKind,
+};
+use rustc_span::{DUMMY_SP, create_default_session_globals_then};
 use whitaker_lint_core::path_exclusion::PathExclusions;
 
-use super::WrapperDepth;
+use super::{WrapperDepth, holds_moved_body, is_async_block};
 
 #[rstest::rstest]
 #[case::source_containers(&[false, false], &[Some(0), Some(0)])]
@@ -47,4 +57,88 @@ fn depth_overflow_fails_closed_until_the_container_exits() {
 
     assert_eq!(observed, None);
     assert_eq!(visitor.expansion_depth, Some(usize::MAX));
+}
+
+/// Shapes a statement can take around a function body.
+#[derive(Clone, Copy, Debug)]
+enum Shape {
+    LetAsync,
+    LetValue,
+    LetNothing,
+    AsyncExpression,
+    Empty,
+}
+
+fn expression(kind: ExprKind) -> Box<ast::Expr> {
+    Box::new(ast::Expr {
+        id: ast::DUMMY_NODE_ID,
+        kind,
+        span: DUMMY_SP,
+        attrs: ast::AttrVec::new(),
+        tokens: None,
+    })
+}
+
+fn async_block() -> Box<ast::Expr> {
+    let block = ast::Block {
+        stmts: Default::default(),
+        id: ast::DUMMY_NODE_ID,
+        rules: BlockCheckMode::Default,
+        span: DUMMY_SP,
+        tokens: None,
+    };
+    expression(ExprKind::Gen(
+        CaptureBy::Ref,
+        Box::new(block),
+        GenBlockKind::Async,
+        DUMMY_SP,
+    ))
+}
+
+fn let_statement(kind: LocalKind) -> StmtKind {
+    StmtKind::Let(Box::new(ast::Local {
+        id: ast::DUMMY_NODE_ID,
+        super_: None,
+        pat: Box::new(ast::Pat {
+            id: ast::DUMMY_NODE_ID,
+            kind: ast::PatKind::Wild,
+            span: DUMMY_SP,
+            tokens: None,
+        }),
+        ty: None,
+        kind,
+        span: DUMMY_SP,
+        colon_sp: None,
+        attrs: ast::AttrVec::new(),
+        tokens: None,
+    }))
+}
+
+/// Only a `let` bound to an `async` block holds a moved body.
+#[rstest::rstest]
+#[case::let_async(Shape::LetAsync, true)]
+#[case::let_value(Shape::LetValue, false)]
+#[case::let_nothing(Shape::LetNothing, false)]
+#[case::async_expression(Shape::AsyncExpression, false)]
+#[case::empty(Shape::Empty, false)]
+fn statements_that_hold_a_moved_body(#[case] shape: Shape, #[case] expected: bool) {
+    create_default_session_globals_then(|| {
+        let kind = match shape {
+            Shape::LetAsync => let_statement(LocalKind::Init(async_block())),
+            Shape::LetValue => let_statement(LocalKind::Init(expression(ExprKind::Underscore))),
+            Shape::LetNothing => let_statement(LocalKind::Decl),
+            Shape::AsyncExpression => StmtKind::Semi(async_block()),
+            Shape::Empty => StmtKind::Empty,
+        };
+        let statement = ast::Stmt {
+            id: ast::DUMMY_NODE_ID,
+            kind,
+            span: DUMMY_SP,
+        };
+        assert_eq!(holds_moved_body(&statement), expected, "{shape:?}");
+        assert!(
+            is_async_block(&async_block()),
+            "an async block is recognized"
+        );
+    });
 }
