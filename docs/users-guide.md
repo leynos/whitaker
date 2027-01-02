@@ -1388,8 +1388,10 @@ Reports functions, methods and closures whose cognitive complexity exceeds the
 configured limit, counting only control flow that the source authored. It
 reproduces Clippy's `cognitive_complexity` arithmetic over a filtered node set,
 so a body with no macro-generated control flow scores as Clippy scores it, with
-one exception: Clippy leaves the contents of an `async` block unscored, and
-this lint charges them to the enclosing function.
+three exceptions. Clippy charges each `.await`, which this lint does not.
+Clippy leaves the contents of an `async` block unscored, while this lint
+charges them to the enclosing function. Clippy counts every copy a macro makes
+of an expression the author wrote, while this lint counts it once.
 
 The score is the branch count minus the return adjustment:
 
@@ -1406,6 +1408,11 @@ The score is the branch count minus the return adjustment:
   when the adjustment would exceed it. A total of zero is possible, so a
   threshold of zero reports any body whose total stays positive, including a
   branch-free body whose baseline of one survives the adjustment.
+
+Because the whole credit is forfeited once it exceeds the branch count,
+removing a branch can raise a score. This applies to `.await` too: it charges
+nothing, so an `async` function with many returns can score higher than it did
+when each `.await` counted.
 
 A body is reported when its total is strictly greater than `max_complexity`,
 whose default is 25, Clippy's default.
@@ -1435,11 +1442,13 @@ exactly on the limit stays silent.
   | `for`            | a two-arm `match` | one branch          |
   | `while`          | an `if`           | one branch          |
   | `?`              | a `match`         | one branch          |
-  | `.await`         | a two-arm `match` | one branch          |
 
   The `?` lowering also creates a `return`, so in a `Result` body its branch is
   offset by the full return credit. In any other body half of the credit is
   truncated away, leaving a net increase of one.
+
+  `.await` charges nothing, although it lowers to a `match`: it is shorthand
+  for a poll loop, not a decision the author wrote.
 - Authored guard expressions, charged whether they guard a source `match` or
   the generated `match` of a macro expansion.
 - Authored `if`, `match`, guard and `return` expressions passed as macro

@@ -4,7 +4,7 @@ use proptest::prelude::*;
 use whitaker_common::node_origin::NodeOrigin;
 
 use super::oracle::expected_score;
-use crate::policy::{ChargeLedger, Claim, Event, Observed, score};
+use crate::policy::{ChargeLedger, Claim, Construct, Event, Observed, Site, score};
 
 /// Generate either provenance.
 fn origin_strategy() -> impl Strategy<Value = NodeOrigin> {
@@ -124,7 +124,10 @@ proptest! {
         let distinct: std::collections::HashSet<_> = visits
             .iter()
             .filter(|visit| charges(visit))
-            .map(|visit| (charge_class(visit.observed), visit.lo, visit.hi))
+            .map(|visit| {
+                let class = charge_class(visit.observed);
+                (class, visit.construct, visit.lo, visit.hi)
+            })
             .collect();
         let kept_charges = visits
             .iter()
@@ -171,20 +174,36 @@ proptest! {
 struct Visit {
     observed: Observed,
     origin: NodeOrigin,
+    construct: Construct,
     lo: u32,
     hi: u32,
 }
 
+/// Generate the constructs that can meet at one position.
+fn construct_strategy() -> impl Strategy<Value = Construct> {
+    prop_oneof![
+        Just(Construct::If),
+        Just(Construct::ForLoop),
+        Just(Construct::QuestionMark),
+    ]
+}
+
 /// Generate visits over a few positions, so repeats are common.
 fn visit_strategy() -> impl Strategy<Value = Visit> {
-    (observed_strategy(), origin_strategy(), 0_u32..4, 0_u32..4).prop_map(
-        |(observed, origin, lo, hi)| Visit {
+    (
+        observed_strategy(),
+        origin_strategy(),
+        construct_strategy(),
+        0_u32..4,
+        0_u32..4,
+    )
+        .prop_map(|(observed, origin, construct, lo, hi)| Visit {
             observed,
             origin,
+            construct,
             lo,
             hi,
-        },
-    )
+        })
 }
 
 /// Name the class a charge shares with its copies: a `return` is one class.
@@ -208,8 +227,13 @@ fn kept_events(visits: &[Visit]) -> Vec<bool> {
     visits
         .iter()
         .map(|visit| {
-            ledger.claim_charge(Event::new(visit.observed, visit.origin), visit.lo, visit.hi)
-                == Claim::First
+            let event = Event::new(visit.observed, visit.origin);
+            let site = Site {
+                construct: visit.construct,
+                lo: visit.lo,
+                hi: visit.hi,
+            };
+            ledger.claim_charge(event, site) == Claim::First
         })
         .collect()
 }

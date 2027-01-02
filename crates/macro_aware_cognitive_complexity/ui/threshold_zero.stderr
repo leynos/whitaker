@@ -298,7 +298,7 @@ LL |         pub fn method(&self, flag: bool) { if flag {} }
    |                ^^^^^^
    = help: Split the function into smaller functions with clear names.
 
-warning: `awaited` has a cognitive complexity of 2 (limit 0).
+warning: `awaited` has a cognitive complexity of 1 (limit 0).
   --> $DIR/threshold_zero.rs:124:18
    |
 LL |     pub async fn awaited() { std::future::ready(()).await; }
@@ -454,7 +454,7 @@ LL |     pub async fn generated_body_await() { body_await!(std::future::ready(()
    |                  ^^^^^^^^^^^^^^^^^^^^
    = help: Split the function into smaller functions with clear names.
 
-warning: `authored_argument_await` has a cognitive complexity of 2 (limit 0).
+warning: `authored_argument_await` has a cognitive complexity of 1 (limit 0).
   --> $DIR/threshold_zero.rs:218:18
    |
 LL |     pub async fn authored_argument_await(future: impl core::future::Future<Output = u8>) -> u8 {

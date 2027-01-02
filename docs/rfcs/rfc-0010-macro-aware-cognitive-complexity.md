@@ -791,7 +791,10 @@ a pre-expansion pass cannot provide.
    blocks phase 1 (§7.2).
 2. Should `.await` stay `AuthoredDesugaring`, keeping Clippy parity if Clippy
    charges its lowered `match`, or be treated as shorthand like `?` in the
-   Sonar model?
+   Sonar model? Decided: `.await` stays `AuthoredDesugaring` for provenance and
+   charges nothing. It is not a decision the author wrote, and charging it
+   scores straight-line `async` code by its length. Scores for `async` code
+   therefore no longer match Clippy's.
 3. Should a `charged_macros` setting let users assign a fixed increment to
    control-flow DSL macros such as `tokio::select!`?
 4. Is a per-item threshold override, equivalent to
@@ -843,6 +846,9 @@ the other.
   `for`, `while`, `?`, `async` or `.await` written in source stays authored
   even though rustc lowers it. A desugared construct inside a macro definition
   body is still generated, because the macro mark lies beyond the desugaring.
+- **`.await` charges nothing.** Clippy charges the `match` it lowers to; see
+  open question 2. This usually lowers a score, but can raise one: the return
+  credit is forfeited once it exceeds the branch count.
 - **No scoring-model setting.** The lint implements Clippy's arithmetic only.
   The Sonar-faithful model remains roadmap item 15.6 and is not selectable.
 - **No excluded-unit note.** The diagnostic reports the body, its total and the
