@@ -38,7 +38,7 @@ fn is_attribute_reemission(span: Span) -> bool {
 
 /// Report whether `expression` is an `async` block, the shape in which
 /// `#[tokio::test]` moves a function body.
-fn is_async_block(expression: &ast::Expr) -> bool {
+const fn is_async_block(expression: &ast::Expr) -> bool {
     matches!(expression.kind, ast::ExprKind::Gen(..))
 }
 
