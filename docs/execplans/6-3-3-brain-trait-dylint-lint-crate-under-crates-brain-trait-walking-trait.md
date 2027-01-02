@@ -72,6 +72,39 @@ wrappers, and distinguish waiting from a terminal result.
 - [x] 2027-01-02. Owner approved the plan, including the interpretation of
   the gate in the decision log.
 - [ ] EP-M1. Establish the compiler-free policy and verify the gate.
+  - [x] 2027-01-02. Created `crates/brain_trait/` (manifest, feature-free
+    `policy/`, tests, feature file, behaviour harness) and refreshed
+    `Cargo.lock`.
+  - [x] 2027-01-02. Policy unit tests pass: `cargo test --offline -p
+    brain_trait --no-default-features --lib` reports `110 passed`. Behaviour
+    scenarios pass: `--test policy_behaviour` reports `9 passed`.
+  - [x] 2027-01-02. Three insta snapshots blessed after individual review
+    (`warned_trait`, `all_required_denied`, `all_default_denied`); no pending
+    snapshot files remain.
+  - [x] 2027-01-02. `verus/brain_trait_gate/mod.rs` plus `faults.rs` verified
+    with `--no-cheating`: `14 verified, 0 errors`. Seeded fault lemmas reject
+    dropping deny admission (3 errors) and strict boundaries (7 errors) in
+    scratch mutation runs. Production mutation controls: dropping
+    `methods_deny` admission failed 5 unit tests and gave proptest
+    counterexamples (`methods_warn=2, methods_deny=0, method_count=0`);
+    strict boundaries failed 16 unit tests and 3 behaviour scenarios (mixed
+    warning at 20 methods). Both restored and re-run green.
+  - [x] 2027-01-02. `scripts/run-verus.sh` `brain-trait` group, Makefile
+    `verus-brain-trait` target and contract tests added (`8 passed`).
+  - [x] 2027-01-02. Design doc, developers' guide and ADR 0015 dated
+    clarification updated.
+  - [x] 2027-01-02. Milestone gates exit zero: `make lint` (interrogate,
+    skill manifests, ruff, rustdoc, Clippy and Whitaker Dylint),
+    `make typecheck`, and `make test` (the warmed nested-build pass `22
+    passed`, the main nextest pass `4191 passed, 14 skipped`, the
+    feature-free core pass `196 passed`, and the root-lib pass `514
+    passed, 1 skipped`). `make check-fmt`, `make markdownlint`, `make
+    nixie`, `make test-workflow-contracts` (`1231 passed`) and the
+    proof targets also exited zero. Logs:
+    `/tmp/lint-…-walking-trait.out`,
+    `/tmp/typecheck-…-walking-trait.out` and
+    `/tmp/test-…-walking-trait.out`.
+  - [x] 2027-01-02. Run the milestone gates sequentially and commit.
 - [ ] EP-M2. Exercise the standalone late lint through the compiler.
 - [ ] EP-M3. Verify suite selection, document behaviour and close 6.3.3.
 
@@ -83,6 +116,20 @@ lint's independent complexity trigger does not apply to traits. The shared
 `format_note` explains burden only for positive required counts and gives no
 numeric burden. The primary omits zero complexity and total items. These
 omissions matter for all-default and all-required interfaces.
+
+- 2027-01-02. The initial baseline `make test` (before the new crate compiled)
+  failed at `warm-test-builds`: after `crates/brain_trait/` was added mid-run,
+  the `--locked` nextest step refused the stale `Cargo.lock`. The lock was
+  refreshed with `cargo metadata --format-version 1 --offline` (28 added
+  lines). The plan asked to retain `brain_trait_metrics_behaviour` and
+  `brain_trait_evaluation_behaviour` results; those two `whitaker-common` tests
+  are run directly instead and recorded below.
+- 2027-01-02. Representation boundary checked: `TraitMetricsBuilder::build`
+  (`common/src/brain_trait_metrics/metrics.rs:263`) counts from its item vector
+  and sums CC with plain `+=` `usize` arithmetic and no truncation. Every count
+  and sum is bounded by the HIR inventory read, so no compiler-derived input
+  can reach overflow. No policy code truncates a count. This is recorded in the
+  design doc and no public API change was needed.
 
 ## Decision log
 

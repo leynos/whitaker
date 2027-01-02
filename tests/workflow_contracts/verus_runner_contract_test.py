@@ -75,6 +75,23 @@ def test_the_brain_type_group_selects_its_proof(tmp_path: Path) -> None:
     assert arguments[arguments.index("--proof-file") + 1] == proof
 
 
+def test_the_brain_trait_group_selects_its_proof(tmp_path: Path) -> None:
+    """Select the brain_trait gate proof when the group is named."""
+    status, arguments = _run_without_make(tmp_path, "brain-trait")
+
+    assert status == 0
+    proof = str(REPOSITORY_ROOT / "verus" / "brain_trait_gate" / "mod.rs")
+    assert arguments[arguments.index("--proof-file") + 1] == proof
+
+
+def test_the_brain_trait_group_forwards_no_cheating(tmp_path: Path) -> None:
+    """Forward `--no-cheating` to Verus when the group is named with it."""
+    status, arguments = _run_without_make(tmp_path, "brain-trait", "--no-cheating")
+
+    assert status == 0
+    assert "--extra-arg=--no-cheating" in arguments
+
+
 def test_a_failing_run_exits_one_with_the_install_hint(tmp_path: Path) -> None:
     """Fail closed, naming the install target, when the tool reports failure."""
     bin_directory = tmp_path / "bin"
