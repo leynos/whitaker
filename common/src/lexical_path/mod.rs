@@ -11,7 +11,7 @@
 //! resolve symlinks and must not be used for filesystem access decisions,
 //! which go through `cap_std`. It is for classifying compiler-reported source
 //! paths, and its public entry point is [`anchor_and_normalize`]. The
-//! step-level core ([`PathStep`] and [`normalize_steps`]) is crate-private so
+//! step-level core (`PathStep` and `normalize_steps`) is crate-private so
 //! the Verus model and the Kani harness can reason about the same shape
 //! without exposing an internal representation.
 
