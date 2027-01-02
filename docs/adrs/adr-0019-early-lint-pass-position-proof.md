@@ -195,7 +195,9 @@ not the diagnosis, so the survey now records the two facts apart.
   or `#![no_core]` crate, or one with `#[no_implicit_prelude]` anywhere, there
   may be no such second binding, and the glob's macro then wins silently. A
   crate with both a glob and such an attribute therefore reports plain literals
-  only, not format strings.
+  only, not format strings. A `#![no_core]` crate, or one that binds another
+  crate as `core` or `std`, reports nothing under a glob, because the qualified
+  call might not resolve.
 
 On `nightly-2026-05-28`, probes of all 18 format macro names in editions 2015,
 2018, 2021 and 2024 gave `E0659` for a glob at the crate root, in a nested

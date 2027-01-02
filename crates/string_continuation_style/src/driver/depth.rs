@@ -11,7 +11,10 @@ use rustc_ast::{
     ast::{self, ItemKind},
     visit::{self, Visitor},
 };
-use rustc_span::Span;
+use rustc_span::{
+    Span,
+    hygiene::{ExpnKind, MacroKind},
+};
 use whitaker_common::SimplePath;
 use whitaker_lint_core::path_exclusion::PathExclusions;
 
@@ -19,6 +22,19 @@ use super::{
     literal::{join_format_string, outermost_macro_name, plain_join_literal},
     shadow::is_format_macro_name,
 };
+
+/// Report whether `span` belongs to what an attribute macro wrote back.
+///
+/// `#[rstest]` re-emits the function it decorates, so the item and its body
+/// braces carry the macro's context while the statements inside keep the
+/// user's. Only those containers are forgiven: a statement or expression the
+/// macro generates still counts as expansion, as does anything an attribute
+/// macro emits when it was itself produced by another macro.
+fn is_attribute_reemission(span: Span) -> bool {
+    let expansion = span.ctxt().outer_expn_data();
+    matches!(expansion.kind, ExpnKind::Macro(MacroKind::Attr, _))
+        && !expansion.call_site.from_expansion()
+}
 
 /// Positive safe-span set consumed by the expression checks.
 #[derive(Default)]
@@ -50,6 +66,15 @@ struct WrapperDepth<'a> {
     path_exclusions: &'a PathExclusions,
     safe_literal_spans: HashSet<Span>,
     safe_format_spans: HashSet<Span>,
+}
+
+// Containers an attribute macro may rebuild around the user's statements.
+macro_rules! visit_container {
+    ($method:ident, $node:ident : $ty:ident, $walk:ident) => {
+        fn $method(&mut self, $node: &'ast ast::$ty) {
+            self.with_container($node.span, |visitor| visit::$walk(visitor, $node));
+        }
+    };
 }
 
 // Keep the repeated span/walk shape local to this visitor; the invocation list
@@ -91,6 +116,12 @@ impl<'a> WrapperDepth<'a> {
     /// Runs `visit` at a depth one greater when `span` came from expansion.
     fn with_span(&mut self, span: Span, visit: impl FnOnce(&mut Self)) {
         self.with_expansion(span.from_expansion(), visit);
+    }
+
+    /// Run `visit` for an item or block, which an attribute macro may rebuild.
+    fn with_container(&mut self, span: Span, visit: impl FnOnce(&mut Self)) {
+        let is_expansion = span.from_expansion() && !is_attribute_reemission(span);
+        self.with_expansion(is_expansion, visit);
     }
 
     /// Records a plain literal expression that no wrapper encloses.
@@ -156,7 +187,7 @@ impl<'ast> Visitor<'ast> for WrapperDepth<'_> {
     /// Walks an item, tracking the module path for `excluded_paths`.
     fn visit_item(&mut self, item: &'ast ast::Item) {
         let previous_path_len = self.module_path.len();
-        self.with_span(item.span, |visitor| {
+        self.with_container(item.span, |visitor| {
             if let ItemKind::Mod(_, ident, _) = &item.kind {
                 visitor.module_path.push(ident.name.as_str().to_owned());
             }
@@ -167,7 +198,7 @@ impl<'ast> Visitor<'ast> for WrapperDepth<'_> {
 
     /// Walks an associated item one depth deeper when its span is expanded.
     fn visit_assoc_item(&mut self, item: &'ast ast::AssocItem, context: visit::AssocCtxt) {
-        self.with_span(item.span, |visitor| {
+        self.with_container(item.span, |visitor| {
             visit::walk_assoc_item(visitor, item, context);
         });
     }
@@ -192,7 +223,7 @@ impl<'ast> Visitor<'ast> for WrapperDepth<'_> {
 
     visit_with_span!(visit_stmt, statement: Stmt, statement.span, walk_stmt);
     visit_with_span!(visit_local, local: Local, local.span, walk_local);
-    visit_with_span!(visit_block, block: Block, block.span, walk_block);
+    visit_container!(visit_block, block: Block, walk_block);
     visit_with_span!(visit_arm, arm: Arm, arm.span, walk_arm);
     visit_with_span!(visit_expr_field, field: ExprField, field.span, walk_expr_field);
     visit_with_span!(visit_field_def, field: FieldDef, field.span, walk_field_def);
@@ -241,7 +272,7 @@ impl<'ast> Visitor<'ast> for WrapperDepth<'_> {
             visit::FnKind::Fn(_, _, function) => function.sig.span,
             visit::FnKind::Closure(..) => span,
         };
-        self.with_span(effective_span, |visitor| visit::walk_fn(visitor, kind));
+        self.with_container(effective_span, |visitor| visit::walk_fn(visitor, kind));
     }
 
     visit_with_span!(visit_where_predicate, predicate: WherePredicate, predicate.span, walk_where_predicate);
