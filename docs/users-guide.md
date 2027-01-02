@@ -1388,10 +1388,10 @@ Reports functions, methods and closures whose cognitive complexity exceeds the
 configured limit, counting only control flow that the source authored. It
 reproduces Clippy's `cognitive_complexity` arithmetic over a filtered node set,
 so a body with no macro-generated control flow scores as Clippy scores it, with
-two exceptions, both in `async` code, where scores no longer match Clippy's:
-Clippy charges each `.await`, which this lint does not; and Clippy leaves the
-contents of an `async` block unscored, while this lint charges them to the
-enclosing function.
+three exceptions. Clippy charges each `.await`, which this lint does not.
+Clippy leaves the contents of an `async` block unscored, while this lint
+charges them to the enclosing function. Clippy counts every copy a macro makes
+of an expression the author wrote, while this lint counts it once.
 
 The score is the branch count minus the return adjustment:
 
