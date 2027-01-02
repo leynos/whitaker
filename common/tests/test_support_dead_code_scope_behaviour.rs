@@ -60,15 +60,19 @@ impl ScopeWorld {
 
 /// Parse an attribute text such as `allow(dead_code, reason = "x")` into the
 /// lint-level attribute the adapter would extract.
+///
+/// # Panics
+///
+/// Panics when the fixture text is not a lint-level attribute of the shared
+/// feature file's form; a scenario step cannot return a value to its caller.
 fn parse_attribute(text: &str) -> LintLevelAttribute {
     let (name, rest) = text
         .split_once('(')
-        .unwrap_or_else(|| panic!("`{text}` is not a lint-level attribute"));
+        .expect("a lint-level attribute has an argument list");
     let list = rest
         .strip_suffix(')')
-        .unwrap_or_else(|| panic!("`{text}` has no closing paren"));
-    let level = LintLevel::from_attribute_name(name)
-        .unwrap_or_else(|| panic!("`{name}` is not a lint level"));
+        .expect("a lint-level attribute has a closing parenthesis");
+    let level = LintLevel::from_attribute_name(name).expect("the level is a known lint level");
     let names: Vec<String> = list
         .split(',')
         .map(str::trim)
@@ -124,8 +128,7 @@ fn when_generated_in_support(world: &ScopeWorld, attribute: String) {
 #[then("it is reported as a suppression of \"{expected}\"")]
 fn then_reported(world: &ScopeWorld, expected: String) {
     let reported = *world.reported.borrow();
-    let coverage =
-        reported.unwrap_or_else(|| panic!("expected a finding for {expected:?}, got {reported:?}"));
+    let coverage = reported.expect("expected a finding for the configured attribute");
     assert_eq!(
         coverage_name(coverage),
         expected,
