@@ -113,8 +113,10 @@ separate safe-span sets for exactly this reason.
 
    One kind of container does not count: an item, block or function that an
    attribute macro written by the user wrote back, including a statement that
-   only declares such an item. `#[rstest]` rebuilds a function this way, and
-   the statements inside keep the user's own context, so they still decide.
+   only declares such an item. `#[rstest]` rebuilds a function this way,
+   `#[tokio::test]` moves its body into a `let`-bound `async` block, which is
+   treated the same, and the statements inside keep the user's own context, so
+   they still decide.
 
 2. **Format strings: the outermost non-root expansion frame is a known
    formatting macro.** For `ExprKind::FormatArgs`, walk the literal span's

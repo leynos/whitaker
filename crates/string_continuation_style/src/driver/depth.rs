@@ -36,6 +36,27 @@ fn is_attribute_reemission(span: Span) -> bool {
         && !expansion.call_site.from_expansion()
 }
 
+/// Report whether `expression` is an `async` block, the shape in which
+/// `#[tokio::test]` moves a function body.
+fn is_async_block(expression: &ast::Expr) -> bool {
+    matches!(expression.kind, ast::ExprKind::Gen(..))
+}
+
+/// Report whether `statement` only holds a function body that a macro moved:
+/// a nested item, or a `let` bound to an `async` block.
+fn holds_moved_body(statement: &ast::Stmt) -> bool {
+    match &statement.kind {
+        ast::StmtKind::Item(_) => true,
+        ast::StmtKind::Let(local) => local_holds_moved_body(local),
+        _ => false,
+    }
+}
+
+/// Report whether `local` is bound to an `async` block.
+fn local_holds_moved_body(local: &ast::Local) -> bool {
+    matches!(&local.kind, ast::LocalKind::Init(value) if is_async_block(value))
+}
+
 /// Positive safe-span set consumed by the expression checks.
 #[derive(Default)]
 pub(crate) struct SafeSpans {
@@ -205,14 +226,25 @@ impl<'ast> Visitor<'ast> for WrapperDepth<'_> {
 
     visit_with_span!(visit_foreign_item, item: ForeignItem, item.span, walk_item);
 
-    /// Walks a statement. One that only declares an item is a container too:
-    /// `#[rstest]` without cases nests the function it decorates this way.
+    /// Walks a statement. One that only holds a moved body is a container too:
+    /// `#[rstest]` without cases nests the function it decorates, and
+    /// `#[tokio::test]` binds the body to an `async` block.
     fn visit_stmt(&mut self, statement: &'ast ast::Stmt) {
         let walk = |visitor: &mut Self| visit::walk_stmt(visitor, statement);
-        if matches!(statement.kind, ast::StmtKind::Item(_)) {
+        if holds_moved_body(statement) {
             self.with_container(statement.span, walk);
         } else {
             self.with_span(statement.span, walk);
+        }
+    }
+
+    /// Walks a `let`, which is a container when it binds a moved body.
+    fn visit_local(&mut self, local: &'ast ast::Local) {
+        let walk = |visitor: &mut Self| visit::walk_local(visitor, local);
+        if local_holds_moved_body(local) {
+            self.with_container(local.span, walk);
+        } else {
+            self.with_span(local.span, walk);
         }
     }
 
@@ -227,12 +259,14 @@ impl<'ast> Visitor<'ast> for WrapperDepth<'_> {
         if let ast::ExprKind::FormatArgs(arguments) = &expression.kind {
             self.records_format_candidate(expression, arguments);
         }
-        self.with_span(expression.span, |visitor| {
-            visit::walk_expr(visitor, expression);
-        });
+        let walk = |visitor: &mut Self| visit::walk_expr(visitor, expression);
+        if is_async_block(expression) {
+            self.with_container(expression.span, walk);
+        } else {
+            self.with_span(expression.span, walk);
+        }
     }
 
-    visit_with_span!(visit_local, local: Local, local.span, walk_local);
     visit_container!(visit_block, block: Block, walk_block);
     visit_with_span!(visit_arm, arm: Arm, arm.span, walk_arm);
     visit_with_span!(visit_expr_field, field: ExprField, field.span, walk_expr_field);
