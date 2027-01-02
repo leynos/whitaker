@@ -65,6 +65,10 @@ impl ScopeWorld {
 ///
 /// Panics when the fixture text is not a lint-level attribute of the shared
 /// feature file's form; a scenario step cannot return a value to its caller.
+#[expect(
+    clippy::expect_used,
+    reason = "fixture text comes from the shared feature file and is a lint-level attribute"
+)]
 fn parse_attribute(text: &str) -> LintLevelAttribute {
     let (name, rest) = text
         .split_once('(')
@@ -126,6 +130,10 @@ fn when_generated_in_support(world: &ScopeWorld, attribute: String) {
 }
 
 #[then("it is reported as a suppression of \"{expected}\"")]
+#[expect(
+    clippy::expect_used,
+    reason = "the scenario's when step must have produced a finding for this assertion to check"
+)]
 fn then_reported(world: &ScopeWorld, expected: String) {
     let reported = *world.reported.borrow();
     let coverage = reported.expect("expected a finding for the configured attribute");
