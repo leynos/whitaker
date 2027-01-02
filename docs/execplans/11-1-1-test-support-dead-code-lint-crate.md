@@ -5,7 +5,12 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT
+Status: APPROVED 2027-01-02. The user approved the plan as a whole, including
+the three decisions flagged for attention: `DEC-004` (scope, including
+harness-root suppressions that dominate support modules), `DEC-006` (`warnings`
+is left out of v1), and `DEC-009` (ship all 35 locale catalogues).
+Implementation has begun on branch `11-1-1-test-support-dead-code-impl`,
+tracking the PR head `origin/11-1-1-test-support-dead-code-lint-crate`.
 
 Roadmap item: 11.1.1 in `docs/roadmap.md`. Requires 1.1.1, which is done.
 
@@ -195,7 +200,8 @@ Observable success:
   ahead of the draft's base). Second reconnaissance over the new tree.
 - [x] (2026-12-13) Expert design review completed (compiler internals,
   verification strategy, architecture and delivery) and plan revised.
-- [ ] Plan approved by the user.
+- [x] (2027-01-02) Plan approved by the user, including `DEC-004`, `DEC-006`,
+  and `DEC-009`.
 - [ ] Stage A: prototype and confirm compiler facts.
 - [ ] `EP-M1`: shared kernels, promoted normalizer, Verus model and witnesses.
 - [ ] `EP-M2`: locale catalogues, lint crate, UI tests, and diagnostics.
