@@ -35,7 +35,7 @@ pub open spec fn is_parents_then_names(steps: Seq<Step>, split: int) -> bool {
         && (forall|index: int| split <= index < steps.len() ==> #[trigger] steps[index] is Name)
 }
 
-/// The abstract normal form: `[Root] ++ Name*` or `Parent* ++ Name*`.
+/// The abstract normal form: `[Root] + Name*` or `Parent* + Name*`.
 pub open spec fn is_normal_form(steps: Seq<Step>) -> bool {
     if steps.len() == 0 {
         true
@@ -77,6 +77,143 @@ pub open spec fn normalize_from(steps: Seq<Step>, index: int, stack: Seq<Step>) 
 /// Lexical normalization of a step sequence.
 pub open spec fn normalize(steps: Seq<Step>) -> Seq<Step> {
     normalize_from(steps, 0, Seq::<Step>::empty())
+}
+
+/// The stack after consuming `step` from `stack`, matching the fold.
+pub open spec fn step_stack(stack: Seq<Step>, step: Step) -> Seq<Step> {
+    match step {
+        Step::Root => seq![Step::Root],
+        Step::Current => stack,
+        Step::Parent => {
+            if stack.len() > 0 && stack[stack.len() - 1] is Name {
+                stack.subrange(0, stack.len() - 1)
+            } else if stack.len() > 0 && stack[stack.len() - 1] == Step::Root {
+                stack
+            } else {
+                stack.push(Step::Parent)
+            }
+        }
+        Step::Name(name) => stack.push(Step::Name(name)),
+    }
+}
+
+/// One step of `normalize_from` is one step of `step_stack`.
+pub proof fn lemma_normalize_from_step(steps: Seq<Step>, index: int, stack: Seq<Step>)
+    requires
+        0 <= index < steps.len(),
+    ensures
+        normalize_from(steps, index, stack)
+            == normalize_from(steps, index + 1, step_stack(stack, steps[index])),
+{
+}
+
+/// A normal stack stays normal after one step.
+pub proof fn lemma_step_stack_normal(stack: Seq<Step>, step: Step)
+    requires
+        is_normal_form(stack),
+    ensures
+        is_normal_form(step_stack(stack, step)),
+{
+    match step {
+        Step::Root => {
+            assert(is_normal_form(seq![Step::Root]));
+        }
+        Step::Current => {
+        }
+        Step::Parent => {
+            if stack.len() > 0 && stack[stack.len() - 1] is Name {
+                let prefix = stack.subrange(0, stack.len() - 1);
+                if stack[0] == Step::Root {
+                    assert forall|index: int| 1 <= index < prefix.len()
+                        implies #[trigger] prefix[index] is Name by {
+                        assert(prefix[index] == stack[index]);
+                    }
+                } else {
+                    let split = choose|split: int| #[trigger] is_parents_then_names(stack, split);
+                    assert(is_parents_then_names(prefix, if split > prefix.len() {
+                        prefix.len() as int
+                    } else {
+                        split
+                    }));
+                }
+            } else if stack.len() > 0 && stack[stack.len() - 1] == Step::Root {
+                assert(stack == seq![Step::Root]);
+            } else {
+                if stack.len() == 0 {
+                    assert(is_parents_then_names(stack.push(Step::Parent), 1));
+                } else {
+                    assert(stack[0] != Step::Root);
+                    let split = choose|split: int| #[trigger] is_parents_then_names(stack, split);
+                    let pushed = stack.push(Step::Parent);
+                    let boundary = stack.len() as int;
+                    assert(is_parents_then_names(pushed, boundary + 1)) by {
+                        assert(pushed.len() == stack.len() + 1);
+                        assert forall|index: int| 0 <= index < boundary + 1
+                            implies #[trigger] pushed[index] is Parent by {
+                            if index < boundary {
+                                assert(pushed[index] == stack[index]);
+                            }
+                        }
+                        assert forall|index: int| boundary + 1 <= index < pushed.len()
+                            implies #[trigger] pushed[index] is Name by {}
+                    };
+                }
+            }
+        }
+        Step::Name(name) => {
+            let pushed = stack.push(Step::Name(name));
+            if stack.len() == 0 {
+                assert(is_parents_then_names(pushed, 0));
+            } else if stack[0] == Step::Root {
+                assert forall|index: int| 1 <= index < pushed.len()
+                    implies #[trigger] pushed[index] is Name by {
+                        if index < stack.len() {
+                            assert(pushed[index] == stack[index]);
+                        }
+                    }
+            } else {
+                let split = choose|split: int| #[trigger] is_parents_then_names(stack, split);
+                assert(is_parents_then_names(pushed, split)) by {
+                    assert forall|index: int| 0 <= index < split
+                        implies #[trigger] pushed[index] is Parent by {
+                        assert(pushed[index] == stack[index]);
+                    }
+                    assert forall|index: int| split <= index < pushed.len()
+                        implies #[trigger] pushed[index] is Name by {
+                        if index < stack.len() {
+                            assert(pushed[index] == stack[index]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The fold preserves normal-formness of the stack.
+pub proof fn lemma_normalize_from_normal(steps: Seq<Step>, index: int, stack: Seq<Step>)
+    requires
+        0 <= index <= steps.len(),
+        is_normal_form(stack),
+    ensures
+        is_normal_form(normalize_from(steps, index, stack)),
+    decreases steps.len() - index,
+{
+    if index >= steps.len() {
+    } else {
+        lemma_normalize_from_step(steps, index, stack);
+        lemma_step_stack_normal(stack, steps[index]);
+        lemma_normalize_from_normal(steps, index + 1, step_stack(stack, steps[index]));
+    }
+}
+
+/// `LP-NF`: every step sequence normalizes to a normal form.
+pub proof fn lemma_normalize_normal_form(steps: Seq<Step>)
+    ensures
+        is_normal_form(normalize(steps)),
+{
+    assert(is_normal_form(Seq::<Step>::empty()));
+    lemma_normalize_from_normal(steps, 0, Seq::<Step>::empty());
 }
 
 /// Witness: a name, a pop, a current segment, and a name.
