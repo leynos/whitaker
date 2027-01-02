@@ -823,6 +823,12 @@ jobs:
       - name: Reset sccache statistics
         run: sccache --zero-stats
 
+      - name: Export RUSTUP_HOME for Dylint
+        # Dylint 6.3.0 reads `RUSTUP_HOME` to decide whether the restored
+        # driver is current. Unset, that check errors and every UI test
+        # rebuilds the driver.
+        run: echo "RUSTUP_HOME=$(rustup show home)" >> "$GITHUB_ENV"
+
       - name: Test
         run: make test NEXTEST_PROFILE=ci
 
