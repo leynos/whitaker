@@ -36,13 +36,13 @@ pub fn is_macro_argument(source: &str, offset: usize) -> bool {
         if start >= offset {
             break;
         }
-        let end = start.saturating_add(token.len as usize);
+        let end = start.saturating_add(token.len);
         let text = source.get(start..end).unwrap_or_default();
         start = end;
         match token.kind {
-            TokenKind::Whitespace
-            | TokenKind::LineComment
-            | TokenKind::BlockComment { .. } => continue,
+            TokenKind::Whitespace | TokenKind::LineComment | TokenKind::BlockComment { .. } => {
+                continue;
+            }
             TokenKind::OpenParen | TokenKind::OpenBrace | TokenKind::OpenBracket => {
                 groups.push(opens_invocation(previous));
             }
