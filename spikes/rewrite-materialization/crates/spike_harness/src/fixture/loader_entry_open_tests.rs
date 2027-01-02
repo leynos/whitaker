@@ -1,20 +1,17 @@
 //! Platform tests for kernel no-follow entry opening.
 //!
 //! The Linux tests run a scenario under `strace` to confirm the kernel
-//! `O_NOFOLLOW` open is used for both a directory and a regular file, and
-//! confirm the procfs prerequisite is reported. The macOS tests confirm the
-//! volfs alias resolves to the retained directory and that an unavailable
-//! alias is reported as an `Unsupported` prerequisite.
+//! `O_NOFOLLOW` open is used for both a directory and a regular file. The
+//! Unix tests replace the retained parent's path before the open and confirm
+//! the open still reads the retained directory's entry.
 
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(unix)]
 
-#[cfg(target_os = "linux")]
 use std::fs;
 
 use camino::Utf8PathBuf;
 use cap_std::{ambient_authority, fs_utf8::Dir};
 
-#[cfg(target_os = "linux")]
 use crate::fixture::loader_entry::{EntryOpenError, open_entry_directory, read_regular_file};
 
 /// Build a temporary workspace root and an open capability for it.
@@ -27,15 +24,19 @@ fn workspace_root() -> (tempfile::TempDir, Utf8PathBuf, Dir) {
 }
 
 /// Assert the trace shows no-follow opens for the named directory and file.
+///
+/// The opens are relative to the retained parent's directory descriptor
+/// (`openat` with a plain entry name), so the name in the trace is the bare
+/// entry name rather than a path beneath a descriptor directory.
 #[cfg(target_os = "linux")]
 fn assert_named_no_follow_opens(log: &str) {
-    for suffix in ["/entry\"", "/file.rs\""] {
+    for name in ["\"entry\"", "\"file.rs\""] {
         let matched = log.lines().any(|line| {
-            line.contains("openat") && line.contains(suffix) && line.contains("O_NOFOLLOW")
+            line.contains("openat") && line.contains(name) && line.contains("O_NOFOLLOW")
         });
         assert!(
             matched,
-            "the trace must show an O_NOFOLLOW open for the entry ending `{suffix}`"
+            "the trace must show an O_NOFOLLOW open for `{name}`"
         );
     }
 }
@@ -90,7 +91,7 @@ fn the_linux_entry_open_uses_a_kernel_no_follow_open() {
 
 /// Scenario run under `strace` by [`the_linux_entry_open_uses_a_kernel_no_follow_open`],
 /// which also passes when run directly.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 #[test]
 fn manual_resolver_follow_scenario_is_refused() {
     use std::os::unix::fs::symlink;
@@ -121,97 +122,82 @@ fn manual_resolver_follow_scenario_is_refused() {
     );
 }
 
-#[cfg(target_os = "linux")]
-#[test]
-fn the_linux_entry_open_uses_the_procfs_descriptor_directory() {
-    assert!(
-        std::fs::metadata("/proc/self/fd").is_ok(),
-        "the Linux entry open must use the procfs descriptor directory"
-    );
+/// Which retained-parent entry a replacement test stages.
+#[cfg(unix)]
+#[derive(Clone, Copy)]
+enum ParentEntry {
+    Directory,
+    RegularFile,
 }
 
-#[cfg(target_os = "linux")]
-#[test]
-fn a_missing_descriptor_directory_is_reported() {
-    let refusal = super::require_fd_directory("/nonexistent-fd-directory-for-test")
-        .expect_err("a missing descriptor directory must be refused");
+/// Replace the retained parent's path with a decoy before opening its child,
+/// and confirm the open still reads the retained directory's entry.
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::directory(ParentEntry::Directory)]
+#[case::regular_file(ParentEntry::RegularFile)]
+fn a_replaced_parent_path_does_not_redirect_the_entry_open(#[case] entry: ParentEntry) {
+    let (_workspace, root, _parent) = workspace_root();
+    let moved = root.join("moved");
+    let retained = root.join("parent");
+    let decoy = root.join("decoy");
+    fs::create_dir_all(&retained).expect("the retained directory must be creatable");
+    fs::create_dir_all(&decoy).expect("the decoy directory must be creatable");
+    match entry {
+        ParentEntry::Directory => {
+            fs::create_dir_all(retained.join("entry"))
+                .expect("the retained entry must be creatable");
+            fs::create_dir_all(decoy.join("entry")).expect("the decoy entry must be creatable");
+            fs::write(retained.join("entry").join("marker.txt"), "retained\n")
+                .expect("the retained marker must be writable");
+            fs::write(decoy.join("entry").join("marker.txt"), "decoy\n")
+                .expect("the decoy marker must be writable");
+        }
+        ParentEntry::RegularFile => {
+            fs::write(retained.join("file.rs"), "fn retained() {}\n")
+                .expect("the retained file must be writable");
+            fs::write(decoy.join("file.rs"), "fn decoy() {}\n")
+                .expect("the decoy file must be writable");
+        }
+    }
+    let retained_parent = Dir::open_ambient_dir(&retained, ambient_authority())
+        .expect("the retained parent must open");
+    fs::rename(&retained, &moved).expect("the retained directory must be movable");
+    fs::rename(&decoy, &retained).expect("the decoy must replace the retained path");
+    let opened = match entry {
+        ParentEntry::Directory => {
+            open_entry_directory(&retained_parent, "entry").and_then(|opened| {
+                opened
+                    .read_to_string("marker.txt")
+                    .map_err(EntryOpenError::Io)
+            })
+        }
+        ParentEntry::RegularFile => read_regular_file(&retained_parent, "file.rs")
+            .map(|bytes| String::from_utf8(bytes).expect("the retained file must be UTF-8")),
+    }
+    .expect("the retained parent's entry must still open");
+    let expected = match entry {
+        ParentEntry::Directory => "retained\n",
+        ParentEntry::RegularFile => "fn retained() {}\n",
+    };
     assert_eq!(
-        refusal.kind(),
-        std::io::ErrorKind::Unsupported,
-        "the refusal must report an unsupported prerequisite"
-    );
-    assert!(
-        refusal.to_string().contains("requires the"),
-        "the refusal must name the descriptor-directory requirement"
+        opened, expected,
+        "the open must read the retained parent's entry, not the decoy"
     );
 }
 
-#[cfg(target_os = "macos")]
+/// The open refuses a symbolic link at the final component on Unix.
+#[cfg(unix)]
 #[test]
-fn the_volfs_alias_names_the_retained_directory() {
-    use crate::fixture::loader_identity::EntryIdentity;
-    let (_workspace, _root, parent) = workspace_root();
-    let parent_metadata = parent
-        .dir_metadata()
-        .expect("the parent directory must have metadata");
-    let identity = EntryIdentity::of_cap(&parent_metadata);
-    let alias = super::retained_alias(&parent)
-        .expect("the macOS temporary directory must have a volfs alias");
+fn a_final_symlink_is_refused_by_the_kernel_open() {
+    use std::os::unix::fs::symlink;
+    let (_workspace, root, parent) = workspace_root();
+    fs::create_dir_all(root.join("real")).expect("the real directory must be creatable");
+    symlink("real", root.join("entry")).expect("the symlink must be creatable");
+    let refusal = open_entry_directory(&parent, "entry")
+        .expect_err("a final symlink must be refused by the kernel open");
     assert!(
-        alias.as_str().starts_with("/.vol/"),
-        "the alias must use the volfs path form"
-    );
-    let resolved = std::fs::symlink_metadata(alias.as_str()).expect("the volfs alias must resolve");
-    assert!(
-        identity.matches_std(&resolved),
-        "the volfs alias must name the retained directory"
-    );
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn an_unavailable_volfs_alias_is_reported_as_unsupported() {
-    use crate::fixture::loader_identity::EntryIdentity;
-    let (_workspace, _root, parent) = workspace_root();
-    let metadata = parent
-        .dir_metadata()
-        .expect("the parent directory must have metadata");
-    let identity = EntryIdentity::of_cap(&metadata);
-    let alias = super::DirectoryAlias::from_text("/.vol/2147483647/1");
-    let refusal = super::verify_volfs_alias(&alias, identity)
-        .expect_err("an unresolvable volfs alias must be refused");
-    assert_eq!(
-        refusal.kind(),
-        std::io::ErrorKind::Unsupported,
-        "the refusal must report the volfs prerequisite"
-    );
-    assert!(
-        refusal.to_string().contains("volfs"),
-        "the refusal must name the volfs prerequisite"
-    );
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn a_volfs_alias_for_another_directory_is_refused() {
-    use crate::fixture::loader_identity::EntryIdentity;
-    let (_workspace, _root, parent) = workspace_root();
-    let alias = super::retained_alias(&parent)
-        .expect("the macOS temporary directory must have a volfs alias");
-    let root_metadata = std::fs::metadata("/").expect("the root directory must have metadata");
-    let root_identity =
-        EntryIdentity::of_cap(&cap_std::fs::Metadata::from_just_metadata(root_metadata));
-    let refusal = super::verify_volfs_alias(&alias, root_identity)
-        .expect_err("a volfs alias naming another directory must be refused");
-    assert_eq!(
-        refusal.kind(),
-        std::io::ErrorKind::Unsupported,
-        "the refusal must report the volfs prerequisite"
-    );
-    assert!(
-        refusal
-            .to_string()
-            .contains("does not name the retained directory"),
-        "the refusal must report the alias mismatch, got {refusal}"
+        matches!(refusal, EntryOpenError::Symlink),
+        "the refusal must report the symbolic link, got {refusal:?}"
     );
 }

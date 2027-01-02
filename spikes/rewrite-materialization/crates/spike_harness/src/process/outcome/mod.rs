@@ -20,6 +20,8 @@ use std::{
 
 use camino::Utf8Path;
 #[cfg(unix)]
+use cap_fs_ext::OpenOptionsSyncExt as _;
+#[cfg(unix)]
 use cap_std::{
     ambient_authority,
     fs::{Dir, Metadata, MetadataExt as _, OpenOptions},
@@ -142,10 +144,10 @@ fn open_inspected(
     }
     let mut options = OpenOptions::new();
     options.read(true);
-    // `cap-std` exposes non-blocking only through this hidden extension helper.
-    // Without it, a FIFO swapped in after `symlink_metadata` would block the
-    // open on a helper thread the deadline could not interrupt.
-    options._cap_fs_ext_nonblock(true);
+    // `cap-std` does not put non-blocking in its own API; `cap-fs-ext` adds
+    // it. Without it, a FIFO swapped in after `symlink_metadata` would block
+    // the open on a helper thread the deadline could not interrupt.
+    options.nonblock(true);
     let opened = match parent.open_with(name, &options) {
         Ok(opened) => opened,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),

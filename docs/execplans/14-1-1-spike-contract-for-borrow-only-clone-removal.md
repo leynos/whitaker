@@ -6,7 +6,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 be kept up to date as work proceeds.
 
 Status: COMPLETE (approved 2026-12-16; implementation and documentation
-complete 2026-12-26)
+complete 2026-12-26; owner-authorized addendum 2027-01-02 after the
+post-completion repair rounds)
 
 Branch: `14-1-1-spike-contract-for-borrow-only-clone-removal`
 
@@ -134,7 +135,10 @@ depends on it.
   `RUSTC_WRAPPER`, use the repository's pinned toolchain, and build under the
   root `target/rewrite-spike/` directory, never under `/tmp`.
 - `docs/users-guide.md` does not change, because nothing user-visible ships.
-- Completed ExecPlans under `docs/execplans/` must not be edited.
+- Completed ExecPlans under `docs/execplans/` must not be edited. On 2027-01-02
+  the owner authorized a dated addendum to this completed plan for the
+  post-completion repair rounds; the historical sections below remain as they
+  were written, and the addendum records what changed.
 - Implementation begins only after the user explicitly approves this plan.
 
 ## Tolerances (exception triggers)
@@ -207,6 +211,15 @@ be reported, not absorbed.
   This includes about 90 lines of root lint tables copied into the spike
   manifest.
 - Documentation: if documentation exceeds 600 net lines, stop and escalate.
+
+**Owner-authorized exception (2027-01-02).** The owner raised the ceilings for
+files, code, and documentation to **200 files, 30,000 code net lines, and 3,000
+documentation net lines**, and asked for this record of how the budget was
+spent and what was done to reduce duplication, NIH (not-invented-here), and
+unnecessary code. Fixture data (1,200) and configuration (450) are unchanged.
+The dated addendum under `Outcomes & retrospective` reports the measured
+figures against the raised ceilings.
+
 - Interface: no root-workspace public API may change. Needing one is an
   escalation.
 - Dependencies: only the dependencies listed in `Interfaces and dependencies`
@@ -756,6 +769,56 @@ offset an overrun in another.
   emit, so fixtures must not exercise shapes the detectors reject. Date/Author:
   2026-11-16, planning agent.
 
+### Post-completion decision log addendum (2027-01-02)
+
+- D14. Decision: add `cap-fs-ext = "4.0.3"` as a direct dependency of
+  `spike_harness` and open fixture entries descriptor-relative with
+  `FollowSymlinks::No` and non-blocking set. Rationale: the post-completion
+  assessment found that the original Linux `/proc/self/fd/<fd>/<name>` and macOS
+  `/.vol/<device>/<inode>/<name>` opens were not descriptor-relative; XNU
+  rebuilt an absolute path from the volfs alias and released the vnode before
+  resolving the child name, so replacing the parent path could redirect the
+  open. `cap-std` 4.0.3's `OpenOptions` follow control is `pub(crate)` and the
+  hidden `_cap_fs_ext_follow` takes a type `cap-std` does not re-export;
+  `cap-fs-ext` 4.0.3 (already present transitively in the lockfile) is the
+  supported extension-trait surface. The owner authorized `cap-primitives` or
+  `cap-fs-ext` for `spike_harness` on 2027-01-02. The single capability open
+  `parent.as_cap_std().open_with(name, &options)` is descriptor-relative on
+  Linux, macOS, and Windows, removes the Linux procfs and macOS volfs
+  prerequisites and their `Unsupported` errors, and keeps the Windows
+  reparse-point and directory-capability flags. A parent-replacement regression
+  test (directory and regular file) replaces the retained parent's path with a
+  decoy and asserts the open still reads the retained directory's entry.
+  Date/Author: 2027-01-02, implementation agent; authorized by the owner.
+
+- D15. Decision: the owner raised the tolerance ceilings to 200 files, 30,000
+  code net lines, and 3,000 documentation net lines, and requested a record of
+  how the budget was spent and what was done to reduce duplication, NIH, and
+  unnecessary code. Rationale: the completed implementation measured 164 files,
+  ~24,000 code lines, and ~2,000 documentation lines against 120 / 6,000 / 600;
+  the overrun was reported rather than absorbed, and the owner accepted a
+  raised ceiling instead of splitting the workspace or removing tests. Fixture
+  data (1,200) and configuration (450) are unchanged. The addendum under
+  `Outcomes & retrospective` reports the measured figures and the reductions.
+  Date/Author: 2027-01-02, implementation agent; authorized by the owner.
+
+- D16. Decision: edit this completed ExecPlan through a dated addendum. The
+  repository and plan rules treat completed ExecPlans as historical documents
+  and forbid editing them after completion; the owner authorized a dated
+  addendum on 2027-01-02 so the status, dependency authorization, tolerance
+  exception, and post-completion repair rounds are recorded where readers look
+  for them. The pre-completion sections keep their original text except for the
+  status line, the constraints note, the tolerance exception, and the
+  dependency list, which point at this addendum. Date/Author: 2027-01-02,
+  implementation agent; authorized by the owner.
+
+- D17. Decision: remove the unused `googletest` and `pretty_assertions`
+  dev-dependencies from the spike workspace and its four packages. Rationale:
+  the repository had zero references to either crate; keeping them added five
+  packages (`googletest`, `googletest_macro`, `pretty_assertions`, `diff`, and
+  `yansi`) to `Cargo.lock` for no test coverage. Date/Author: 2027-01-02,
+  implementation agent.
+
 ## Outcomes & retrospective
 
 ### Budget report (2026-12-26, at completion)
@@ -881,6 +944,71 @@ further. Splitting it would not reduce lines, only move them.
   refinements (14.1.1)", outstanding decisions, and `rust,ignore` fences), RFC
   0007 §6.2 carries the forward note, the developers' guide and repository
   layout carry pointers, and roadmap item 14.1.1 is marked done.
+
+### Post-completion addendum (2027-01-02)
+
+After completion on 2026-12-26, the pull-request review process ran twenty-nine
+repair rounds against the executable spike. The substantive changes were:
+fixture loading bound to retained capability roots and captured filesystem
+identities; atomic no-follow entry opens and regular-file reads; bounded,
+non-blocking outcome reads; kernel no-follow opens on Linux and macOS; and,
+after the owner's 2027-01-02 authorization, the descriptor-relative
+`cap-fs-ext` open recorded in D14 that removed the Linux procfs and macOS volfs
+prerequisites. The verification record
+`docs/verification/rewrite-materialization/pr638-2026-12-30/README.md` holds
+the round-by-round evidence, seeded faults, gate results, and assessment
+replies.
+
+#### Budget report addendum (2027-01-02, owner-authorized exception)
+
+The owner raised the ceilings to 200 files, 30,000 code net lines, and 3,000
+documentation net lines (D15); fixture data (1,200) and configuration (450) are
+unchanged. Measured at this addendum against `git merge-base origin/main HEAD`
+(`bfda74f9f`), excluding this ExecPlan file and the generated spike
+`Cargo.lock`, counting net lines per the `Tolerances` definitions:
+
+| Category      | Raised ceiling | Original | Measured | Status                  |
+| ------------- | -------------- | -------- | -------- | ----------------------- |
+| Files         | 200            | 120      | 163      | within raised ceiling   |
+| Code          | 30,000         | 6,000    | 23,812   | within raised ceiling   |
+| Fixture data  | 1,200          | 1,200    | 1,106    | within original ceiling |
+| Configuration | 450            | 450      | 315      | within original ceiling |
+| Documentation | 3,000          | 600      | 2,034    | within raised ceiling   |
+
+The measured figures predate this addendum's own text and the round-29 record;
+the verification record's table carries the final figure. The raised ceiling
+was spent as follows. Code, by area: `spike_harness/src` 12,340,
+`spike_contract/src` 3,327, `spike_cli/tests` 2,465, `spike_plan/src` 1,418,
+`spike_plan/tests` 1,061, Verus 964, `spike_cli/src` 939,
+`spike_contract/tests` 683, `spike_test_backends/src` 386, root wiring 136,
+`spike_harness/tests` 93. Fixture data: four fixtures 682, insta snapshots 350,
+test data 58, proptest regressions 16. Most of the code growth after completion
+came from the capability and identity tests (retained-root, parent-replacement,
+transient symlink, FIFO, and recreated-entry cases) and from the denied-lint
+policy's documentation and attribute cost recorded in the 2026-12-26 budget
+report.
+
+What was done to reduce duplication, NIH, and unnecessary code:
+
+- The fixture loader centralizes entry validation (`EntryName`), kind checks
+  (`EntryKind`), open-error classification (`classify_open_error`), and
+  platform identity (`EntryIdentity`) so the directory and regular-file paths
+  share one checked open instead of repeating flag and identity logic.
+- The 2027-01-02 repair replaced the handcrafted Linux procfs and macOS volfs
+  paths, the Unix `O_NOFOLLOW`/`O_NONBLOCK` constant table
+  (`loader_open_flags.rs`, deleted), and the macOS alias probe with one
+  `cap-std`/`cap-fs-ext` capability open, and switched the outcome reader to the
+  `OpenOptionsSyncExt::nonblock` trait method instead of the hidden
+  `_cap_fs_ext_nonblock` helper. This removed about 250 net lines and two
+  platform prerequisites.
+- `spike_harness` reuses `cap-std`, `camino`, `similar`, and `tempfile`
+  rather than hand-rolling filesystem, diff, or temp-directory code; nested
+  Cargo runs share the bounded process runner; test setup uses `#[rstest]` case
+  tables rather than duplicated functions.
+- The unused `googletest` and `pretty_assertions` dev-dependencies were removed
+  (D17), dropping five lockfile packages; the snapshot test redacts volatile
+  identity values in test code rather than adding `insta`'s `filters` feature
+  (which would add `strip-ansi-escapes`).
 
 ## Context and orientation
 
@@ -1034,8 +1162,8 @@ production crates.
 
 The root `Cargo.lock` has these versions, which the spike should match:
 
-- `rstest` 0.28.0, `rstest-bdd` 0.6.0, `googletest` 0.14.4,
-  `pretty_assertions` 1.4.1, `insta` 1.49.0, and `proptest` 1.12.0;
+- `rstest` 0.28.0, `rstest-bdd` 0.6.0, `insta` 1.49.0, and `proptest`
+  1.12.0;
 - `sha2` 0.11.1, `serde_json` 1.0.154, `cap-std` 4.0.3, and `camino` 1.2.6;
 - `similar` 2.7.0, which the root pulls in only transitively;
 - `tempfile` 3.27.0; and
@@ -2530,28 +2658,29 @@ The proof covers the three lemmas named in `Verification plan`:
 
 - `crates/spike_contract`, a library.
   - Dependencies: `serde` (with `derive`), `sha2`, and `thiserror`.
-  - Dev-dependencies: `rstest`, `googletest`, `pretty_assertions`, and
-    `proptest`.
+  - Dev-dependencies: `rstest` and `proptest`.
 - `crates/spike_plan`, a library.
   - Dependencies: `spike_contract` and `thiserror`.
-  - Dev-dependencies: `rstest`, `googletest`, `pretty_assertions`, and
-    `proptest`.
+  - Dev-dependencies: `rstest` and `proptest`.
 - `crates/spike_harness`, a library.
   - Dependencies: `spike_contract`, `spike_plan`, `serde`, `serde_json`,
     `toml`, `sha2`, `thiserror`, `camino`, `cap-std` (with `fs_utf8`),
-    `similar`, and `tempfile`.
-  - Dev-dependencies: `rstest`, `googletest`, and `pretty_assertions`.
+    `similar`, and `tempfile`, plus `cap-fs-ext` 4.0.3 (owner-authorized
+    2027-01-02 for the descriptor-relative no-follow entry open; see D14).
+  - Dev-dependencies: `rstest`.
 - `crates/spike_test_backends`, a library.
   - Dependencies: `spike_contract`.
 - `crates/spike_cli`, the binary `rewrite-spike`.
   - Dependencies: `spike_contract`, `spike_harness`, `spike_test_backends`,
     `serde_json`, and `camino`.
-  - Dev-dependencies: `rstest`, `rstest-bdd`, `rstest-bdd-macros`,
-    `googletest`, `pretty_assertions`, `insta` (with `json`), and `toml`.
+  - Dev-dependencies: `rstest`, `rstest-bdd`, `rstest-bdd-macros`, `insta`
+    (with `json`), and `toml`.
 
 Every requirement is a caret requirement matching the root workspace's version.
 Nothing is added to the root workspace. These are the only authorized
-dependencies.
+dependencies. (`cap-fs-ext` 4.0.3 was authorized by the owner on 2027-01-02
+(D14); the unused `googletest` and `pretty_assertions` dev-dependencies were
+removed in the same addendum.)
 
 ### Contract types (`spike_contract`)
 
@@ -2735,6 +2864,10 @@ spike exit artefacts then archive or remove the spike.
     - Split `EP-M4` into `EP-M4a` and `EP-M4b`, and moved the recipe schemas
       into `EP-M3`.
     - Re-derived the budgets.
+
+- 2027-01-02: owner-authorized post-completion addendum (D14–D17, the
+  tolerance exception and budget addendum, and the post-completion repair
+  rounds recorded in the verification record).
 
 [^lsp]: Language Server Protocol Specification 3.17, `TextEdit` and
     `TextDocumentEdit`:

@@ -113,15 +113,6 @@ impl EntryIdentity {
         let second_identity = Self::of_cap(second);
         first_identity.is_available() && first_identity == second_identity
     }
-
-    /// Format the macOS volfs alias for this identity, if it has Unix fields.
-    #[cfg(target_os = "macos")]
-    pub(super) fn volfs_alias(self) -> Option<String> {
-        match self.0 {
-            Some(PlatformIdentity::Unix { dev, ino }) => Some(format!("/.vol/{dev}/{ino}")),
-            _ => None,
-        }
-    }
 }
 
 /// Build the error reported when a supported identity cannot be captured.

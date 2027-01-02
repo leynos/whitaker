@@ -18,7 +18,6 @@ mod loader_checks;
 mod loader_entry;
 mod loader_entry_open;
 mod loader_identity;
-mod loader_open_flags;
 mod loader_sources;
 mod loader_tree;
 pub mod manifest;

@@ -2788,9 +2788,12 @@ once and writes its outcome, `compare` runs the validation pipeline against
 every fixture, `fixtures` checks the fixture corpus and the compiler outcomes,
 and `backends` lists the registered backend names. Measurements against the
 ExecPlan's tolerance thresholds are recorded in the
-[PR 638 verification record](verification/rewrite-materialization/pr638-2026-12-30/README.md);
-the completed ExecPlan is a historical record and is not edited after
-completion.
+[PR 638 verification record](verification/rewrite-materialization/pr638-2026-12-30/README.md).
+The completed ExecPlan
+(`docs/execplans/14-1-1-spike-contract-for-borrow-only-clone-removal.md`) is a
+historical record; the owner authorized a dated addendum on 2027-01-02 that
+records the post-completion repair rounds, the `cap-fs-ext` dependency
+authorization, and the raised file, code, and documentation ceilings.
 
 ### Clone-detector index structure
 

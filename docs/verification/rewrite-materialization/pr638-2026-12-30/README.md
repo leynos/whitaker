@@ -331,6 +331,20 @@ tolerance definition; `b2001d117` (710 documentation lines) and `b2322714e`
 | Configuration | 450    | 323                     | 319                     | 323                    | within budget     |
 | Documentation | 600    | 710                     | 836                     | 1,856                  | over by 1,256     |
 
+**Owner-authorized exception (2027-01-02).** The owner raised the ceilings for
+files, code, and documentation to **200 files, 30,000 code net lines, and 3,000
+documentation net lines**, and asked for a record of how the budget was spent
+and what was done to reduce duplication, NIH, and unnecessary code. Fixture
+data (1,200) and configuration (450) are unchanged. The raised ceilings are
+recorded in the ExecPlan's `Tolerances` section and in its dated addendum
+(D15). The twenty-ninth-round working tree measures **163 files, 23,812 code,
+1,106 fixture data, 315 configuration, and 2,034 documentation net** against
+the raised ceilings (and before this round's record text): files within 200,
+code within 30,000, documentation within 3,000. The table above preserves the
+twenty-seventh-round measurement under the original ceilings for history; the
+twenty-ninth-round figures and the reduction record are under "Twenty-ninth
+repair round" below.
+
 The `Measured in this round` column is the twenty-seventh-round working-tree
 measurement against `bfda74f9f`: 164 files, code 23,993, fixture data 1,106,
 configuration 323 and documentation 1,856 net, the last including this record,
@@ -360,7 +374,11 @@ self-approved by the implementation agent. Documentation grew from 1,107 net at
 and in the spike README, and was already over budget at the previous head. The
 twenty-eighth-round working tree, which adds the snapshot-redaction test code
 and the developers' guide and record text, measures 164 files, 24,029 code,
-1,106 fixture data, 323 configuration and 2,034 documentation net; the table's
+1,106 fixture data, 323 configuration and 2,034 documentation net; the
+twenty-ninth-round working tree measures 163 files, 23,812 code, 1,106 fixture
+data, 315 configuration and 2,034 documentation net after the descriptor-
+relative open replaced two platform-specific paths and the unused
+`googletest`/`pretty_assertions` dev-dependencies were removed. The table's
 `Measured in this round` column remains the twenty-seventh-round measurement.
 
 Historical round measurements at the committed heads (net lines, excluding the
@@ -1414,6 +1432,132 @@ macOS parent race as an owner decision, which remains outstanding. The proof
 assessment of `a5e66b795` (`14-1-1-proof-a5e66b795-20270101T1218Z`, reply
 comment `8280903991`) again answered "Yes. The proof supports the stated
 sequence model" and raised no proof defect.
+
+## Twenty-ninth repair round: authorized `cap-fs-ext` descriptor-relative open, ExecPlan addendum, and budget exception
+
+The owner replied to the round-28 escalation (comment `8280807840`) on
+2027-01-01/02 with three authorizations: (1) add `cap-primitives = "4.0.3"` or
+`cap-fs-ext = "4.0.3"` as a direct dependency of `spike_harness` (or restrict
+the loader to Linux and Windows and fail closed on macOS); (2) allow a dated
+addendum or edit to the completed ExecPlan; and (3) record an authorized budget
+exception raising the ceilings to **200 files / 30,000 code lines / 3,000
+documentation lines**, recording how the budget was spent and what was done to
+reduce duplication, NIH, and unnecessary code.
+
+### Descriptor-relative fixture-entry open
+
+`cap-fs-ext = "4.0.3"` was chosen (it was already in the spike lockfile
+transitively through `cap-std` 4.0.3 and provides the idiomatic
+`OpenOptionsFollowExt::follow(FollowSymlinks::No)` and
+`OpenOptionsSyncExt::nonblock` extension traits). The fixture loader now has
+one capability-based open on Linux, macOS, and Windows:
+
+```rust
+let mut options = cap_std::fs::OpenOptions::new();
+options.read(true);
+options.follow(FollowSymlinks::No);
+options.nonblock(true);
+parent.as_cap_std().open_with(entry.as_str(), &options)
+```
+
+On Windows it additionally sets the share mode `0x7` and the flags
+`FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS` through
+`cap_std::fs::OpenOptionsExt`. `cap-std` issues the open relative to the
+retained parent's directory descriptor: `openat2` with
+`RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS` and `O_NOFOLLOW | O_NONBLOCK` on
+Linux (falling back to the manual resolver, which with `FollowSymlinks::No`
+returns `ELOOP` for a final symbolic link rather than following it), `openat`
+with `O_NOFOLLOW | O_NONBLOCK` on macOS, and `CreateFileAtW` through the
+directory handle on Windows. Replacing the parent's path after it was retained
+can no longer redirect the open. This repairs the round-29 assessment's finding
+1 and removes both platform prerequisites: the Linux `/proc/self/fd`
+requirement and the macOS volfs alias requirement.
+
+Removed with the old mechanism: the Linux `/proc/self/fd/<fd>/<name>` path and
+`require_fd_directory`; the macOS `DirectoryAlias`, `retained_alias`,
+`verify_volfs_alias`, and `volfs_prerequisite_error` helpers and
+`EntryIdentity::volfs_alias`; and the whole `loader_open_flags.rs` module (Unix
+`NOFOLLOW`/`NONBLOCK` constant table and the Windows constants moved to private
+constants in `loader_entry_open.rs`). The outcome reader in
+`process/outcome/mod.rs` now calls
+`cap_fs_ext::OpenOptionsSyncExt::nonblock(&mut options, true)` instead of the
+hidden `_cap_fs_ext_nonblock` helper, and its comment explains the dependency.
+
+Tests:
+
+- `loader_entry_open_tests.rs` drops the procfs and volfs tests (the
+  prerequisites they tested no longer exist) and adds
+  `a_replaced_parent_path_does_not_redirect_the_entry_open` (`#[rstest]` cases
+  for a directory and a regular file): the retained parent capability is
+  opened, its path is renamed to `moved` and replaced by a decoy directory, and
+  the open must still read the retained directory's entry and never the decoy.
+  `a_final_symlink_is_refused_by_the_kernel_open` covers a symbolic link at the
+  final component, and the Linux `strace` test still injects
+  `openat2:error=ENOSYS` and asserts that the traced opens are `O_NOFOLLOW`
+  opens of the bare entry names (`"entry"`, `"file.rs"`), which confirms they
+  are issued relative to the retained directory descriptor.
+- `cargo-nextest` over `spike_harness`: 178 passed, 0 failed, 0 skipped;
+  `cargo clippy --all-targets --all-features -- -D warnings` passes; local
+  `cs check` reports 10.00 for each changed Rust file.
+
+### ExecPlan addendum and budget exception
+
+The owner authorized a dated addendum to the completed ExecPlan
+(`docs/execplans/14-1-1-spike-contract-for-borrow-only-clone-removal.md`). Its
+status line notes the addendum, the `Constraints` rule carries the
+authorization, the `Tolerances` section records the raised ceilings (200 files,
+30,000 code, 3,000 documentation; fixture data 1,200 and configuration 450
+unchanged), the `Decision log` gains D14 (`cap-fs-ext` authorization and the
+descriptor-relative open), D15 (the tolerance exception and reduction record),
+D16 (the dated addendum), and D17 (removing the unused
+`googletest`/`pretty_assertions` dev-dependencies), the
+`Interfaces and dependencies` package list adds `cap-fs-ext` and drops the
+removed dev-deps, and a dated `Outcomes & retrospective` addendum records the
+measured figures, area breakdown, and reductions.
+
+Unused-dependency reduction (D17): `googletest` and `pretty_assertions` had no
+references anywhere in the spike crates. Removing them from the workspace and
+the four packages that declared them drops five packages from
+`spikes/rewrite-materialization/Cargo.lock` (`diff`, `googletest`,
+`googletest_macro`, `pretty_assertions`, and `yansi`) while adding only
+`cap-fs-ext`.
+
+Measured at this round against `git merge-base origin/main HEAD` (`bfda74f9f`),
+excluding the ExecPlan file and the generated spike `Cargo.lock`, counting net
+lines: **163 files, 23,812 code, 1,106 fixture data, 315 configuration, and
+2,034 documentation** (before this round's record text). Against the raised
+ceilings: files within 200, code within 30,000, documentation within 3,000;
+fixture data and configuration remain within their unchanged original ceilings.
+Code by area: `spike_harness/src` 12,340, `spike_contract/src` 3,327,
+`spike_cli/tests` 2,465, `spike_plan/src` 1,418, `spike_plan/tests` 1,061,
+Verus 964, `spike_cli/src` 939, `spike_contract/tests` 683,
+`spike_test_backends/src` 386, root wiring 136, `spike_harness/tests` 93.
+Fixture data: four fixtures 682, insta snapshots 350, test data 58, proptest
+regressions 16.
+
+How the budget was spent and what reduced duplication, NIH, and unnecessary
+code are recorded in the ExecPlan's `Outcomes & retrospective` addendum: the
+code budget is dominated by `spike_harness` (fixture integrity, identity and
+capability checks, bounded process runner, compiler profiles, determinism,
+diffing, and report serialization), with the denied-lint policy's attribute and
+documentation cost; the 2027-01-02 repair replaced the handcrafted procfs and
+volfs paths and flag table with one `cap-std`/`cap-fs-ext` open (about 250 net
+lines fewer), shared one checked open and identity comparison across the
+directory and file paths, reused `cap-std`, `camino`, `similar`, and `tempfile`
+for filesystem, diff, and temp-directory work, used `#[rstest]` case tables
+over duplicated tests, and removed the unused dev-dependencies rather than
+enriching the lockfile.
+
+Evidence on this Linux host, run sequentially on this round's tree:
+`make spike-rewrite-test` passed **399 tests, 0 skipped**;
+`make spike-rewrite-fixtures` reported **4 fixtures consistent** with
+`probe: control accepted by both profiles; canary nll=rejected{E0499}
+polonius-next=accepted`;
+and `make verus-rewrite-edit-plan` reported **18 verified, 0 errors**.
+`make check-fmt`, `make markdownlint` (0 errors across 175 files), and
+`make spelling` pass. macOS loader tests have not been run on macOS hardware;
+the capability open relies on `cap-std`'s macOS `openat` implementation. The PR
+body was updated with this round's summary and budget.
 
 ## Quiet-host `make test` overhead
 
