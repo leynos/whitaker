@@ -69,19 +69,19 @@ enum Shape {
     Empty,
 }
 
-fn expression(kind: ExprKind) -> Box<ast::Expr> {
-    Box::new(ast::Expr {
+fn expression(kind: ExprKind) -> ast::Expr {
+    ast::Expr {
         id: ast::DUMMY_NODE_ID,
         kind,
         span: DUMMY_SP,
         attrs: ast::AttrVec::new(),
         tokens: None,
-    })
+    }
 }
 
-fn async_block() -> Box<ast::Expr> {
+fn async_block() -> ast::Expr {
     let block = ast::Block {
-        stmts: Default::default(),
+        stmts: std::iter::empty().collect(),
         id: ast::DUMMY_NODE_ID,
         rules: BlockCheckMode::Default,
         span: DUMMY_SP,
@@ -124,10 +124,12 @@ fn let_statement(kind: LocalKind) -> StmtKind {
 fn statements_that_hold_a_moved_body(#[case] shape: Shape, #[case] expected: bool) {
     create_default_session_globals_then(|| {
         let kind = match shape {
-            Shape::LetAsync => let_statement(LocalKind::Init(async_block())),
-            Shape::LetValue => let_statement(LocalKind::Init(expression(ExprKind::Underscore))),
+            Shape::LetAsync => let_statement(LocalKind::Init(Box::new(async_block()))),
+            Shape::LetValue => {
+                let_statement(LocalKind::Init(Box::new(expression(ExprKind::Underscore))))
+            }
             Shape::LetNothing => let_statement(LocalKind::Decl),
-            Shape::AsyncExpression => StmtKind::Semi(async_block()),
+            Shape::AsyncExpression => StmtKind::Semi(Box::new(async_block())),
             Shape::Empty => StmtKind::Empty,
         };
         let statement = ast::Stmt {
