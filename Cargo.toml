@@ -1,6 +1,10 @@
 [workspace]
 members = ["cli", "common", "crates/*", "installer", "suite", "vendor/dylint_testing"]
 resolver = "2"
+# Dylint builds a missing driver as a package in the temporary directory. The
+# attribute-macro UI test keeps that directory here, so Cargo must not count
+# what is built in it as part of this workspace.
+exclude = ["crates/string_continuation_style/.ui-tmp"]
 
 # Dylint 6.3.0 must recognize rustc commands prefixed by Cargo's compiler
 # wrapper so UI tests can retain compiler admission.

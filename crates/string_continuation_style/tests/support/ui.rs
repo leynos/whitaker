@@ -37,12 +37,8 @@ fn ui() {
 fn ui_attribute_macros() {
     let test_path = child_test_path(module_path!(), "ui_attribute_macros");
     let temporary = Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".ui-tmp");
-    Dir::create_ambient_dir_all(temporary.join("no-fixtures"), ambient_authority())
+    Dir::create_ambient_dir_all(&temporary, ambient_authority())
         .expect("the example's temporary directory should be created");
-    // Dylint builds a missing driver as a package in the temporary directory,
-    // and Cargo refuses a package inside this workspace. Running no fixtures
-    // here builds the driver first, so the child finds it.
-    run_ui_directory(".ui-tmp/no-fixtures");
     let outcome = run_in_child(
         &test_path,
         &[
