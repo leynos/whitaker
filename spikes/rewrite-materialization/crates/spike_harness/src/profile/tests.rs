@@ -5,6 +5,8 @@ use super::*;
 /// A canned executor that answers from a table keyed by `(package, flags)`.
 struct FakeExecutor {
     answers: Vec<((String, Vec<String>), CompileReport)>,
+    /// Whether `prepare_probe` has run; the commit query requires it.
+    prepared: bool,
 }
 
 impl FakeExecutor {
@@ -22,12 +24,18 @@ impl FakeExecutor {
                     )
                 })
                 .collect(),
+            prepared: false,
         }
     }
 }
 
 impl CommandExecutor for FakeExecutor {
     fn compile(&mut self, package: &str, flags: &[String]) -> Result<CompileReport, HarnessError> {
+        if !self.prepared {
+            return Err(HarnessError::Compiler {
+                message: format!("`{package}` compiled before `prepare_probe` ran"),
+            });
+        }
         self.answers
             .iter()
             .find(|((name, wanted), _)| name == package && wanted == flags)
@@ -57,9 +65,19 @@ impl CommandExecutor for FakeExecutor {
     }
 
     fn compiler_commit(&mut self) -> Result<Option<String>, HarnessError> {
+        if !self.prepared {
+            return Err(HarnessError::Compiler {
+                message: String::from("the commit query must run after `prepare_probe`"),
+            });
+        }
         Ok(Some(String::from(
             "57d06900fd7d9ee06d3a7f323bb77f17ab3cfaf8",
         )))
+    }
+
+    fn prepare_probe(&mut self) -> Result<(), HarnessError> {
+        self.prepared = true;
+        Ok(())
     }
 }
 
@@ -112,12 +130,18 @@ fn pinned_answers() -> Vec<((&'static str, &'static [&'static str]), CompileRepo
     ]
 }
 
+/// Prepare `executor` and run the profile probe, as `probe_with_expected` does.
+fn prepared_probe(executor: &mut FakeExecutor) -> Result<ProbeResult, HarnessError> {
+    executor.prepare_probe()?;
+    probe(executor)
+}
+
 #[test]
 fn the_pinned_nightly_shape_selects_no_flag_for_nll() {
     // Default flags: NLL accepts the control and rejects the canary with
     // exactly E0499, which is what the planning probe measured.
     let mut executor = FakeExecutor::new(pinned_answers());
-    let result = probe(&mut executor).expect("the probe must run");
+    let result = prepared_probe(&mut executor).expect("the probe must run");
     match result {
         ProbeResult::Available { nll, polonius } => {
             assert!(
@@ -149,7 +173,7 @@ fn a_newer_nightly_shape_selects_polonius_off_for_nll() {
         ((CONTROL_PACKAGE, &["-Zpolonius=next"][..]), accepted()),
         ((CANARY_PACKAGE, &["-Zpolonius=next"][..]), accepted()),
     ]);
-    let result = probe(&mut executor).expect("the probe must run");
+    let result = prepared_probe(&mut executor).expect("the probe must run");
     match result {
         ProbeResult::Available { nll, .. } => assert_eq!(
             nll.flags,
@@ -168,7 +192,7 @@ fn a_control_rejected_by_default_makes_the_probe_unavailable() {
         (CONTROL_PACKAGE, &[][..]),
         rejected(Code("dead_code")),
     )]);
-    let result = probe(&mut executor).expect("the probe must run");
+    let result = prepared_probe(&mut executor).expect("the probe must run");
     assert!(
         matches!(result, ProbeResult::Unavailable { .. }),
         "a rejected control must make the probe unavailable, got {result:?}"
@@ -213,7 +237,7 @@ fn an_unusable_canary_makes_the_probe_unavailable() {
                 rejected(Code(case.polonius_code)),
             ),
         ]);
-        let result = probe(&mut executor).expect("the probe must run");
+        let result = prepared_probe(&mut executor).expect("the probe must run");
         assert!(
             matches!(result, ProbeResult::Unavailable { .. }),
             "{}, got {result:?}",
@@ -235,7 +259,7 @@ fn a_polonius_control_rejection_makes_the_probe_unavailable() {
         ),
         ((CANARY_PACKAGE, &["-Zpolonius=next"][..]), accepted()),
     ]);
-    let result = probe(&mut executor).expect("the probe must run");
+    let result = prepared_probe(&mut executor).expect("the probe must run");
     match result {
         ProbeResult::Unavailable { cause } => assert!(
             cause.contains("control"),
@@ -332,5 +356,22 @@ fn a_matching_toolchain_still_probes_both_profiles() {
     assert!(
         matches!(probe.result, ProbeResult::Available { .. }),
         "a matching commit must let both profiles be selected, got {probe:?}"
+    );
+}
+
+#[test]
+fn the_toolchain_probe_prepares_packages_before_the_commit_query() {
+    // `FakeExecutor::compiler_commit` refuses to answer until
+    // `prepare_probe` has run, so a successful toolchain probe proves the
+    // write step runs first and the commit query stays a read-only query.
+    let mut executor = FakeExecutor::new(pinned_answers());
+    let probe = probe_with_expected(
+        &mut executor,
+        &[(String::from("own001"), String::from("57d06900f"))],
+    )
+    .expect("a prepared executor must answer the commit query");
+    assert!(
+        matches!(probe.result, ProbeResult::Available { .. }),
+        "the prepared probe must select both profiles, got {probe:?}"
     );
 }

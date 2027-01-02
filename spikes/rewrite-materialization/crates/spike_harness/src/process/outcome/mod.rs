@@ -1,16 +1,18 @@
 //! Bounded reading of a backend's outcome file.
 //!
 //! The outcome path is controlled by the backend process, so a surviving
-//! descendant can swap it after any check. On Unix the path is first inspected
-//! without following symlinks, then opened relative to its parent directory
-//! with a non-blocking `cap_std` open; the opened descriptor's device and inode
-//! must match the inspected regular file and the name must still be that same
-//! regular file after the open. `cap-std` may resolve an in-directory relative
-//! symlink during the open, so no-follow is enforced by comparing the opened
-//! and re-inspected descriptor rather than by the open flags alone: a swap to
-//! another file, a FIFO, or a symlink present at re-inspection is refused, and
-//! no other inode is ever read. At most one byte past [`OUTCOME_CAP`] is read
-//! on a helper thread joined against the shared deadline.
+//! descendant can swap it after any check. On Unix the path is opened relative
+//! to its parent directory with `FollowSymlinks::No` and a non-blocking
+//! `cap_std`/`cap-fs-ext` capability open, and that opened handle is the
+//! authoritative inspection: a symbolic link at the name is refused by the
+//! kernel instead of followed, and a FIFO is refused without blocking. The
+//! opened descriptor is required to be a regular file, and the name must still
+//! name the same regular file (same device and inode) after the open; a
+//! replacement that reuses the inode after the inspected handle was opened
+//! cannot be substituted because the handle itself already names the file. A
+//! concurrent swap after the re-inspection cannot redirect the already-open
+//! descriptor. At most one byte past [`OUTCOME_CAP`] is read on a helper thread
+//! joined against the shared deadline.
 
 use std::{
     io::Read,
@@ -20,7 +22,7 @@ use std::{
 
 use camino::Utf8Path;
 #[cfg(unix)]
-use cap_fs_ext::OpenOptionsSyncExt as _;
+use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt as _, OpenOptionsSyncExt as _};
 #[cfg(unix)]
 use cap_std::{
     ambient_authority,
@@ -33,11 +35,11 @@ use crate::spike_error::HarnessError;
 /// Read the outcome file, refusing a non-regular, oversized, or slow-to-read
 /// outcome.
 ///
-/// On Unix the path is inspected without following symlinks and opened
-/// relative to its parent directory through `cap_std`, with a non-blocking
-/// open; the opened descriptor and the re-inspected name must both match the
-/// inspected regular file, so a path replaced after the backend exits cannot
-/// redirect the read to another inode or block it.
+/// On Unix the path is opened without following a symbolic link, relative to
+/// its parent directory, with a non-blocking `cap_std`/`cap-fs-ext` capability
+/// open; the opened descriptor is the inspected handle, so a path replaced
+/// after the backend exits cannot redirect the read to another inode or block
+/// it.
 pub(super) fn read_outcome(
     backend: BackendName<'_>,
     outcome_path: &Utf8Path,
@@ -100,12 +102,14 @@ fn read_outcome_file(path: &Utf8Path) -> Result<Option<Vec<u8>>, OutcomeFailure>
 
 /// Open the outcome file without following a symlink or blocking on a FIFO.
 ///
-/// On Unix the parent directory is opened as a capability, the path is
-/// inspected without following symlinks, and the file is opened relative to
-/// the parent with `O_NONBLOCK`. The opened descriptor must be a regular file
-/// with the inspected device and inode, and the name must still inspect as
-/// that same regular file; a swap to another file, a symlink, or a FIFO after
-/// inspection is refused, and the read is never redirected.
+/// The parent directory is opened as a capability and the file is opened
+/// relative to it with `FollowSymlinks::No` and non-blocking options, so the
+/// opened descriptor is the authoritative inspection: a symbolic link at the
+/// name is refused by the kernel rather than followed, and a FIFO is refused
+/// without blocking. The opened descriptor must be a regular file, and the
+/// name must still inspect as the same regular file (same device and inode)
+/// after the open; the handle is retained for the read, so a later replacement
+/// cannot redirect it.
 #[cfg(unix)]
 fn open_outcome(path: &Utf8Path) -> Result<Option<std::fs::File>, OutcomeFailure> {
     let (directory, name) = parent_and_name(path);
@@ -114,39 +118,27 @@ fn open_outcome(path: &Utf8Path) -> Result<Option<std::fs::File>, OutcomeFailure
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(OutcomeFailure::Io(error)),
     };
-    let before = match parent.symlink_metadata(name) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(OutcomeFailure::Io(error)),
-    };
-    open_inspected(&parent, name, &before)
+    open_inspected(&parent, name)
 }
 
-/// Open the inspected path and require it to still be the inspected file.
+/// Open `name` beneath `parent` and retain the inspected regular-file handle.
 ///
-/// A path swapped after inspection can become a symlink or a FIFO; the
-/// non-blocking open never hangs on the FIFO, and the opened descriptor must
-/// match the inspected regular file's device and inode. `cap-std` may resolve
-/// an in-directory relative symlink during the open, so the name is inspected
-/// again after the open and must still be a regular file with the inspected
-/// device and inode; a symlink to the renamed inspected file is refused there.
-/// A concurrent swap that occurs after that re-inspection but before the read
-/// cannot redirect the already-open descriptor, which still names the
-/// inspected inode.
+/// A symlink at the name is refused by the no-follow open itself; a FIFO is
+/// refused without blocking by the non-blocking option. The opened descriptor
+/// must be a regular file and the name must still inspect as the same device
+/// and inode after the open. A replacement that reuses the inode after the
+/// descriptor opened cannot substitute another file, because the read uses the
+/// opened handle, not the name.
 #[cfg(unix)]
-fn open_inspected(
-    parent: &Dir,
-    name: &str,
-    before: &Metadata,
-) -> Result<Option<std::fs::File>, OutcomeFailure> {
-    if !before.is_file() {
-        return Err(OutcomeFailure::NotRegular);
-    }
+fn open_inspected(parent: &Dir, name: &str) -> Result<Option<std::fs::File>, OutcomeFailure> {
     let mut options = OpenOptions::new();
     options.read(true);
+    // Asking for no-follow makes the open authoritative: a symbolic link at
+    // the name is refused by the kernel instead of being resolved.
+    options.follow(FollowSymlinks::No);
     // `cap-std` does not put non-blocking in its own API; `cap-fs-ext` adds
-    // it. Without it, a FIFO swapped in after `symlink_metadata` would block
-    // the open on a helper thread the deadline could not interrupt.
+    // it. Without it, a FIFO at the name would block the open on a helper
+    // thread the deadline could not interrupt.
     options.nonblock(true);
     let opened = match parent.open_with(name, &options) {
         Ok(opened) => opened,
@@ -155,43 +147,38 @@ fn open_inspected(
         Err(error) => return Err(OutcomeFailure::Io(error)),
     };
     let after = opened.metadata().map_err(OutcomeFailure::Io)?;
-    if !is_same_regular_file(before, &after) {
+    if !after.is_file() {
         return Err(OutcomeFailure::NotRegular);
     }
-    if !still_same_file(parent, name, before)? {
+    if !still_same_file(parent, name, &after)? {
         return Err(OutcomeFailure::NotRegular);
     }
     Ok(Some(opened.into_std()))
 }
 
-/// Return whether `name` still inspects as the same regular file as `before`.
+/// Return whether `name` still inspects as the same regular file as `opened`.
 ///
 /// A missing name, a symlink, or a different inode is a non-regular outcome;
 /// other inspection errors are I/O failures.
 #[cfg(unix)]
-fn still_same_file(parent: &Dir, name: &str, before: &Metadata) -> Result<bool, OutcomeFailure> {
+fn still_same_file(parent: &Dir, name: &str, opened: &Metadata) -> Result<bool, OutcomeFailure> {
     match parent.symlink_metadata(name) {
-        Ok(current) => Ok(is_same_regular_file(before, &current)),
+        Ok(current) => {
+            Ok(current.is_file() && current.dev() == opened.dev() && current.ino() == opened.ino())
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(OutcomeFailure::Io(error)),
     }
 }
 
-/// Return whether the opened descriptor is the same regular file as inspected.
-#[cfg(unix)]
-fn is_same_regular_file(before: &Metadata, after: &Metadata) -> bool {
-    after.is_file() && after.dev() == before.dev() && after.ino() == before.ino()
-}
-
 /// Return whether `error` is `cap-std` refusing a symlink that escapes its
-/// parent directory or loops.
+/// parent directory, loops, or a final symbolic link refused by no-follow.
 ///
-/// `cap-std` resolves symlinks during `open_with` and reports an escaping
-/// target as a synthesized permission error with no underlying OS code; a
-/// real permission failure from the kernel carries `EACCES`. A symlink cycle
-/// or the expansion limit surfaces as `ELOOP` (40 on Linux, 62 on macOS and
-/// the BSDs, 90 on MIPS). A path that became such a symlink between inspection
-/// and open is a non-regular outcome, not an I/O failure.
+/// `cap-std` reports an escaping target as a synthesized permission error with
+/// no underlying OS code; a real permission failure from the kernel carries
+/// `EACCES`. A final symbolic link refused by `FollowSymlinks::No` surfaces as
+/// `ELOOP` (40 on Linux, 62 on macOS and the BSDs, 90 on MIPS), as does a
+/// symlink cycle or the expansion limit.
 #[cfg(unix)]
 fn is_escape_refusal(error: &std::io::Error) -> bool {
     let is_loop = |code| error.raw_os_error() == Some(code);

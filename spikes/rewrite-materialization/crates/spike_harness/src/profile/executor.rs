@@ -98,12 +98,15 @@ impl CargoExecutor {
     #[must_use]
     pub fn packages(&self) -> &Utf8Path { &self.packages }
 
-    /// Write the control and canary packages under `packages`.
+    /// Write the control and canary packages under `packages` and create the
+    /// target directory the commit query uses.
     ///
     /// The control is a trivial library; the canary is a minimal conditional
     /// reborrow, which NLL rejects with `E0499` and Polonius accepts. Both are
     /// written at run time rather than checked in, because they are harness
-    /// infrastructure rather than fixture data.
+    /// infrastructure rather than fixture data. This is the probe's only write
+    /// step: [`CommandExecutor::compiler_commit`] then runs read-only against
+    /// the prepared control package.
     ///
     /// # Errors
     ///
@@ -114,6 +117,9 @@ impl CargoExecutor {
             write_file(&root.join("Cargo.toml"), &manifest)?;
             write_file(&root.join("src/lib.rs"), source)?;
         }
+        let target = self.probe_target_dir();
+        Dir::create_ambient_dir_all(&target, ambient_authority())
+            .map_err(|error| HarnessError::write(&target, error))?;
         Ok(())
     }
 
@@ -239,9 +245,10 @@ impl CommandExecutor for CargoExecutor {
     fn compiler_commit(&mut self) -> Result<Option<String>, HarnessError> {
         // Ask the same Cargo invocation path that compiles fixtures which
         // compiler it selects. Reading an inherited `RUSTC` would name a
-        // compiler the scrubbed fixture environment never uses.
-        self.write_probe_packages()?;
-        let target = self.fresh_target_dir("compiler-identity", &[])?;
+        // compiler the scrubbed fixture environment never uses. The packages
+        // and target directory were prepared by `prepare_probe`; this query
+        // writes nothing.
+        let target = self.probe_target_dir();
         let mut command = std::process::Command::new(Path::new(self.cargo.as_str()));
         command
             .arg("rustc")
@@ -279,6 +286,18 @@ impl CommandExecutor for CargoExecutor {
 }
 
 impl CargoExecutor {
+    /// Return the prepared target directory the commit query uses.
+    ///
+    /// [`prepare_probe`](CommandExecutor::prepare_probe) creates this
+    /// directory as part of the probe's write step, so the read-only commit
+    /// query only names it.
+    fn probe_target_dir(&self) -> Utf8PathBuf {
+        let key = Sha256Digest::of_bytes(b"compiler-identity|[]");
+        self.run_root
+            .join("targets")
+            .join(format!("compiler-identity-{}", short_digest(&key)))
+    }
+
     /// Create a fresh, empty target directory for one compile.
     fn fresh_target_dir(
         &self,

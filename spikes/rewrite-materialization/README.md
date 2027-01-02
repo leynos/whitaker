@@ -198,17 +198,17 @@ reports a cleanup diagnostic when no signal program could signal the group or
 when a stalled signal helper's own group could not be signalled, then kills and
 reaps the child. One start-referenced deadline covers spawning, waiting for the
 child, collecting its streams, and reading the outcome file. On Unix the
-outcome is inspected without following symlinks, opened relative to its parent
-directory as a non-blocking `cap_std` capability, and both the opened
-descriptor and a post-open re-inspection of the name must match the inspected
-regular file's device and inode within the cap, on a helper thread joined
-against that same deadline; `cap-std` may resolve an in-directory relative
-symlink, so a symlink swapped in before re-inspection is refused there and a
-concurrent swap after it cannot redirect the already-open descriptor. A symlink
-to the renamed inspected file, a FIFO, or a growing file cannot redirect or
-block the read. Reader threads report while the parent polls, so a stream-cap
-breach is returned immediately even if the child then hangs; every breach is a
-typed failure, never a silent truncation.
+outcome is opened relative to its parent directory with `FollowSymlinks::No`
+and a non-blocking `cap_std`/`cap-fs-ext` capability open, and that opened
+handle is the authoritative inspection: a symbolic link at the name is refused
+by the kernel rather than followed, a FIFO is refused without blocking, and the
+opened descriptor must be a regular file. The name must still inspect as the
+same regular file (same device and inode) after the open, and the retained
+handle is read, so a later replacement cannot redirect the read; a symlink, a
+FIFO, a same-inode symlink swap, or a growing file cannot redirect or block it.
+Reader threads report while the parent polls, so a stream-cap breach is
+returned immediately even if the child then hangs; every breach is a typed
+failure, never a silent truncation.
 
 ## Fixture-entry opening
 
@@ -250,13 +250,15 @@ Two profiles are compared: ordinary non-lexical lifetimes (NLL) and Polonius
 because it moved. On the pinned nightly the default is NLL and `-Zpolonius=off`
 is rejected; newer nightlies default to Polonius.
 
-The probe compiles a control package that every candidate flag set must accept,
-then a canary — a minimal conditional reborrow — that NLL must reject with
-exactly `E0499` and Polonius must accept. Both packages are compiled under the
-Polonius flags too: a control rejected by Polonius makes the probe unavailable,
-because a canary accepted while ordinary code fails would not show that the
-profile is usable. The control stops a canary rejected for an unrelated reason
-from selecting the wrong flag.
+The probe prepares its control and canary packages and target directory in one
+explicit write step (`prepare_probe`), reads the compiler commit through a
+read-only `cargo rustc -vV` query, and then compiles a control package that
+every candidate flag set must accept, then a canary — a minimal conditional
+reborrow — that NLL must reject with exactly `E0499` and Polonius must accept.
+Both packages are compiled under the Polonius flags too: a control rejected by
+Polonius makes the probe unavailable, because a canary accepted while ordinary
+code fails would not show that the profile is usable. The control stops a
+canary rejected for an unrelated reason from selecting the wrong flag.
 
 A compile is accepted only when the compiler exits zero and Cargo reports a
 successful `build-finished`; `cargo check` emits no `compiler-artifact`, so the

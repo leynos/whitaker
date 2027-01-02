@@ -192,9 +192,28 @@ fn a_stalled_compile_becomes_an_inconclusive_deadline_outcome() {
     );
 }
 
+/// Return the names directly under `target_dir`, sorted for comparison.
+#[cfg(unix)]
+fn target_dir_contents(target_dir: &Utf8Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(target_dir)
+        .expect("the target directory must be listable")
+        .map(|entry| {
+            entry
+                .expect("the entry must be readable")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    names
+}
+
 #[cfg(unix)]
 #[test]
-fn the_toolchain_commit_comes_from_cargo_compiler_selection() {
+fn the_toolchain_commit_query_is_read_only() {
+    // The commit query runs after `prepare_probe` and must write nothing: no
+    // package files and no target directory are created by the query itself.
     let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
     let root = Utf8PathBuf::from_path_buf(directory.path().to_path_buf())
         .expect("the temporary path must be UTF-8");
@@ -213,6 +232,15 @@ fn the_toolchain_commit_comes_from_cargo_compiler_selection() {
     );
     let packages = root.join("packages");
     let mut executor = CargoExecutor::new(cargo, root.join("run"), packages);
+    executor
+        .prepare_probe()
+        .expect("the probe packages must be writable");
+    let target_dir = root.join("run").join("targets");
+    assert!(
+        target_dir.is_dir(),
+        "`prepare_probe` must create the target directory the query names"
+    );
+    let before = target_dir_contents(&target_dir);
     let commit = executor
         .compiler_commit()
         .expect("the compiler identity check must run");
@@ -220,6 +248,11 @@ fn the_toolchain_commit_comes_from_cargo_compiler_selection() {
         commit,
         Some(String::from("abcdef0123456789abcdef0123456789abcdef01")),
         "the commit hash must come from the cargo-selected compiler"
+    );
+    let after = target_dir_contents(&target_dir);
+    assert_eq!(
+        before, after,
+        "the commit query must not create anything under the target directory"
     );
     let args = std::fs::read_to_string(&args_path).expect("the fake cargo must record its args");
     assert!(

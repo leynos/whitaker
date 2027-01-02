@@ -28,6 +28,9 @@ pub fn probe_with_expected<E: CommandExecutor>(
     executor: &mut E,
     expected: &[(String, String)],
 ) -> Result<ToolchainProbe, HarnessError> {
+    // The commit query is read-only, so the probe's write step runs first and
+    // the query and every later compile see the prepared packages.
+    executor.prepare_probe()?;
     let commit = executor.compiler_commit()?;
     let Some(found) = commit.clone() else {
         return Ok(ToolchainProbe {
@@ -113,6 +116,9 @@ pub fn polonius_flags() -> Vec<String> { vec![String::from("-Zpolonius=next")] }
 
 /// Probe the host's compiler and select both profiles' flags.
 ///
+/// The caller must already have run [`CommandExecutor::prepare_probe`];
+/// `probe_with_expected` does so before calling this function.
+///
 /// # Errors
 ///
 /// Returns [`HarnessError::Compiler`] only when the compiler cannot be run at
@@ -120,7 +126,6 @@ pub fn polonius_flags() -> Vec<String> { vec![String::from("-Zpolonius=next")] }
 /// [`ProbeResult::Unavailable`], because that is a property of the toolchain
 /// rather than an infrastructure fault.
 pub fn probe<E: CommandExecutor>(executor: &mut E) -> Result<ProbeResult, HarnessError> {
-    executor.prepare_probe()?;
     let control = executor.compile(CONTROL_PACKAGE, &[])?;
     if !classify(CONTROL_PACKAGE, &control).is_accepted() {
         return Ok(ProbeResult::Unavailable {

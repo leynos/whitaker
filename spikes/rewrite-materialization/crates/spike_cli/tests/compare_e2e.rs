@@ -203,6 +203,26 @@ fn an_unknown_backend_exits_two_and_names_the_backend() {
 }
 
 #[test]
+fn the_backends_subcommand_lists_every_registered_backend() {
+    let output = Command::new(binary())
+        .arg("backends")
+        .output()
+        .expect("the backends process must start");
+    assert_exit_code(&output, 0, "listing the registered backends must succeed");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let names: Vec<&str> = stdout.lines().collect();
+    let mut expected: Vec<&str> = spike_test_backends::all()
+        .iter()
+        .map(|backend| spike_contract::SpikeBackend::name(&**backend))
+        .collect();
+    expected.sort_unstable();
+    assert_eq!(
+        names, expected,
+        "the `backends` subcommand must print every registered backend name, one per line"
+    );
+}
+
+#[test]
 fn an_empty_corpus_is_refused_before_a_backend_runs() {
     let root = scratch_directory("empty-corpus");
     let report_path = report_path("empty-corpus-report");

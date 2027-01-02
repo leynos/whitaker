@@ -125,6 +125,8 @@ impl CommandExecutor for FakeExecutor {
     fn compiler_commit(&mut self) -> Result<Option<String>, HarnessError> {
         Ok(self.commit.clone())
     }
+
+    fn prepare_probe(&mut self) -> Result<(), HarnessError> { Ok(()) }
 }
 
 use crate::profile::{CANARY_CODE, CANARY_PACKAGE, CONTROL_PACKAGE};

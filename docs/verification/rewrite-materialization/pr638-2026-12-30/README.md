@@ -337,10 +337,10 @@ documentation net lines**, and asked for a record of how the budget was spent
 and what was done to reduce duplication, NIH, and unnecessary code. Fixture
 data (1,200) and configuration (450) are unchanged. The raised ceilings are
 recorded in the ExecPlan's `Tolerances` section and in its dated addendum
-(D15). The twenty-ninth-round working tree measures **163 files, 23,812 code,
-1,106 fixture data, 315 configuration, and 2,034 documentation net** against
-the raised ceilings (and before this round's record text): files within 200,
-code within 30,000, documentation within 3,000. The table above preserves the
+(D15). The final working tree (after the thirtieth repair round) measures **163
+files, 23,946 code, 1,106 fixture data, 315 configuration, and 2,179
+documentation net** against the raised ceilings: files within 200, code within
+30,000, documentation within 3,000. The table above preserves the
 twenty-seventh-round measurement under the original ceilings for history; the
 twenty-ninth-round figures and the reduction record are under "Twenty-ninth
 repair round" below.
@@ -1446,11 +1446,12 @@ reduce duplication, NIH, and unnecessary code.
 
 ### Descriptor-relative fixture-entry open
 
-`cap-fs-ext = "4.0.3"` was chosen (it was already in the spike lockfile
-transitively through `cap-std` 4.0.3 and provides the idiomatic
+`cap-fs-ext = "4.0.3"` was chosen (it provides the idiomatic
 `OpenOptionsFollowExt::follow(FollowSymlinks::No)` and
-`OpenOptionsSyncExt::nonblock` extension traits). The fixture loader now has
-one capability-based open on Linux, macOS, and Windows:
+`OpenOptionsSyncExt::nonblock` extension traits). `cap-primitives` 4.0.3 was
+already in the spike lockfile as `cap-std`'s transitive dependency;
+`cap-fs-ext` itself is added to the lockfile by this repair. The fixture loader
+now has one capability-based open on Linux, macOS, and Windows:
 
 ```rust
 let mut options = cap_std::fs::OpenOptions::new();
@@ -1558,6 +1559,60 @@ and `make verus-rewrite-edit-plan` reported **18 verified, 0 errors**.
 `make spelling` pass. macOS loader tests have not been run on macOS hardware;
 the capability open relies on `cap-std`'s macOS `openat` implementation. The PR
 body was updated with this round's summary and budget.
+
+## Thirtieth repair round: outcome identity, probe write/query separation, and follow-up findings
+
+The round-30 assessments of `21a5450e8`
+(`14-1-1-execplan-21a5450e8-20270102T0020Z`, reply comment 8294574000, and
+`14-1-1-proof-21a5450e8-20270102T0020Z`, reply comment 8294603272) found the
+new fixture-entry open sound at source level and the proof unchanged, and
+raised these follow-up items:
+
+1. **Outcome-file identity race.** `open_outcome` inspected the name with
+   `symlink_metadata` and kept only metadata; a surviving backend descendant
+   could remove the inspected file and a reused inode could let a replacement
+   pass the device/inode comparisons. `process/outcome/mod.rs` now opens the
+   outcome with `FollowSymlinks::No` and non-blocking through the retained
+   parent capability (`parent.open_with(name, &options)`), making the opened
+   handle the authoritative inspection: a symbolic link at the name is refused
+   by the kernel, a FIFO is refused without blocking, the opened descriptor
+   must be a regular file, the name must still inspect as the same device and
+   inode after the open, and the retained handle is read, so a later
+   replacement cannot redirect it. `open_inspected` no longer takes a prior
+   `symlink_metadata`; the unit tests were updated accordingly and gained
+   `the_opened_handle_keeps_the_inspected_file_under_a_replacement`, which
+   replaces the name after the open and reads the inspected bytes from the
+   retained handle.
+2. **Unit Architecture pre-merge check (CodeRabbit):**
+   `CargoExecutor::compiler_commit` was documented as a query but called
+   `write_probe_packages` and `fresh_target_dir`. `prepare_probe` now runs
+   first in `probe_with_expected` and is the probe's single write step
+   (packages plus the probe target directory); `compiler_commit` only runs the
+   read-only `cargo rustc -vV` against the prepared directory, and its trait
+   documentation says so. `probe()` no longer calls `prepare_probe`; callers go
+   through `probe_with_expected` (the BDD step and tests were updated). New
+   tests: `the_toolchain_probe_prepares_packages_before_the_commit_query` in
+   `profile/tests.rs` (the fake executor refuses `compiler_commit` until
+   prepared) and `the_toolchain_commit_query_is_read_only` in
+   `profile/executor_tests.rs` (the target directory is unchanged by the query).
+3. **Documentation corrections:** D14 in the ExecPlan and the round-29 section
+   above said `cap-fs-ext` was already in the lockfile; in fact
+   `cap-primitives` was the transitive dependency and `cap-fs-ext` was added by
+   this repair. Both texts are corrected. The ExecPlan budget addendum carries
+   the final figures (163 files, 23,946 code, 1,106 fixture data, 315
+   configuration, 2,179 documentation).
+4. **Non-blocking suggestion from the pre-merge summary:** an end-to-end test
+   for `rewrite-spike backends` was added
+   (`the_backends_subcommand_lists_every_registered_backend` in
+   `compare_e2e.rs`), asserting the printed names equal the sorted registered
+   backends.
+
+Evidence on this Linux host: `make spike-rewrite-test` passed **402 tests, 0
+skipped** (399 plus the three new tests); `make spike-rewrite-fixtures`
+reported four fixtures consistent; `make verus-rewrite-edit-plan` reported 18
+verified, 0 errors; `make spike-rewrite-check` passes; `make check-fmt`,
+`make markdownlint`, and `make spelling` pass; local `cs check` reports 10.00
+for each changed Rust file. macOS runtime evidence remains a maintainer check.
 
 ## Quiet-host `make test` overhead
 

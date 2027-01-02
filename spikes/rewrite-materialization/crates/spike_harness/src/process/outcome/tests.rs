@@ -1,7 +1,8 @@
 //! Unit tests for bounded outcome reading.
 //!
-//! These cover symlink, FIFO and path-swap refusals, including the same-inode
-//! symlink swap `cap-std` would otherwise resolve, and the racing reader.
+//! These cover symlink, FIFO and path-swap refusals through the authoritative
+//! no-follow open, the retained handle under a later replacement, and the
+//! racing reader.
 
 use std::time::Instant;
 
@@ -62,13 +63,10 @@ fn a_relative_symlink_after_inspection_is_refused_as_non_regular() {
     std::fs::write(&target, b"sentinel").expect("the target must be writable");
     let parent = Dir::open_ambient_dir(directory.path(), ambient_authority())
         .expect("the parent directory must open");
-    let before = parent
-        .symlink_metadata("outcome.json")
-        .expect("the outcome must stat");
     symlink_file(std::path::Path::new("target.json"), &swap);
     std::fs::rename(&swap, &outcome).expect("the symlink swap must land");
     let violation =
-        open_inspected(&parent, "outcome.json", &before).expect_err("a swapped symlink is refused");
+        open_inspected(&parent, "outcome.json").expect_err("a swapped symlink is refused");
     assert!(
         matches!(violation, OutcomeFailure::NotRegular),
         "a swapped relative symlink must be a non-regular refusal, not `{violation:?}`"
@@ -89,13 +87,9 @@ fn a_fifo_after_inspection_is_refused_without_blocking() {
     assert!(status.success(), "mkfifo must create the FIFO");
     let parent = Dir::open_ambient_dir(directory.path(), ambient_authority())
         .expect("the parent directory must open");
-    let before = parent
-        .symlink_metadata("outcome.json")
-        .expect("the outcome must stat");
     std::fs::rename(&fifo, &outcome).expect("the FIFO swap must land");
     let started = Instant::now();
-    let violation =
-        open_inspected(&parent, "outcome.json", &before).expect_err("a swapped FIFO is refused");
+    let violation = open_inspected(&parent, "outcome.json").expect_err("a swapped FIFO is refused");
     assert!(
         matches!(violation, OutcomeFailure::NotRegular),
         "a swapped FIFO must be a non-regular refusal, not `{violation:?}`"
@@ -109,25 +103,50 @@ fn a_fifo_after_inspection_is_refused_without_blocking() {
 #[cfg(unix)]
 #[test]
 fn a_symlink_to_the_renamed_inspected_file_is_refused() {
-    // `cap-std` resolves an in-directory relative symlink, so a swap that
-    // renames the inspected file and links the old name to it still opens
-    // the inspected inode; the post-open re-inspection must refuse it.
+    // The no-follow open is authoritative: a swap that renames the inspected
+    // file and links the old name to it is refused at the open, not followed
+    // to the same inode.
     let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
     let outcome = directory.path().join("outcome.json");
     let renamed = directory.path().join("renamed.json");
     std::fs::write(&outcome, b"agreed").expect("the outcome must be writable");
     let parent = Dir::open_ambient_dir(directory.path(), ambient_authority())
         .expect("the parent directory must open");
-    let before = parent
-        .symlink_metadata("outcome.json")
-        .expect("the outcome must stat");
     std::fs::rename(&outcome, &renamed).expect("the inspected file must be renamed");
     symlink_file(std::path::Path::new("renamed.json"), &outcome);
-    let violation = open_inspected(&parent, "outcome.json", &before)
+    let violation = open_inspected(&parent, "outcome.json")
         .expect_err("a symlink to the renamed inspected file is refused");
     assert!(
         matches!(violation, OutcomeFailure::NotRegular),
         "a same-inode symlink swap must be a non-regular refusal, not `{violation:?}`"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn the_opened_handle_keeps_the_inspected_file_under_a_replacement() {
+    use std::io::Read as _;
+    // Once the no-follow open returns, the retained handle names the inspected
+    // file object. Replacing the name afterwards, even with a same-sized file
+    // that reuses the inode, cannot redirect a read from that handle.
+    let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
+    let outcome = directory.path().join("outcome.json");
+    std::fs::write(&outcome, b"agreed").expect("the outcome must be writable");
+    let parent = Dir::open_ambient_dir(directory.path(), ambient_authority())
+        .expect("the parent directory must open");
+    let mut opened = open_inspected(&parent, "outcome.json")
+        .expect("the regular outcome must open")
+        .expect("the outcome must be present");
+    std::fs::remove_file(&outcome).expect("the outcome must be removable");
+    std::fs::write(&outcome, b"forged").expect("the replacement must be writable");
+    let mut bytes = Vec::new();
+    opened
+        .read_to_end(&mut bytes)
+        .expect("the retained handle must read");
+    assert_eq!(
+        bytes.as_slice(),
+        b"agreed",
+        "the retained handle must read the inspected file, not the replacement"
     );
 }
 

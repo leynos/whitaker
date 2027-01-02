@@ -100,6 +100,8 @@ impl CommandExecutor for FakeExecutor {
     fn compiler_commit(&mut self) -> Result<Option<String>, HarnessError> {
         Ok(Some(String::from(PINNED_COMMIT)))
     }
+
+    fn prepare_probe(&mut self) -> Result<(), HarnessError> { Ok(()) }
 }
 
 /// Return an accepted compile report.

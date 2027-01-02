@@ -780,16 +780,17 @@ offset an overrun in another.
   resolving the child name, so replacing the parent path could redirect the
   open. `cap-std` 4.0.3's `OpenOptions` follow control is `pub(crate)` and the
   hidden `_cap_fs_ext_follow` takes a type `cap-std` does not re-export;
-  `cap-fs-ext` 4.0.3 (already present transitively in the lockfile) is the
-  supported extension-trait surface. The owner authorized `cap-primitives` or
-  `cap-fs-ext` for `spike_harness` on 2027-01-02. The single capability open
-  `parent.as_cap_std().open_with(name, &options)` is descriptor-relative on
-  Linux, macOS, and Windows, removes the Linux procfs and macOS volfs
-  prerequisites and their `Unsupported` errors, and keeps the Windows
-  reparse-point and directory-capability flags. A parent-replacement regression
-  test (directory and regular file) replaces the retained parent's path with a
-  decoy and asserts the open still reads the retained directory's entry.
-  Date/Author: 2027-01-02, implementation agent; authorized by the owner.
+  `cap-fs-ext` 4.0.3 is the supported extension-trait surface. The owner
+  authorized `cap-primitives` or `cap-fs-ext` for `spike_harness` on 2027-01-02.
+  `cap-primitives` was already in the spike lockfile as `cap-std`'s transitive
+  dependency; `cap-fs-ext` itself was added by this repair. The single
+  capability open `parent.as_cap_std().open_with(name, &options)` is
+  descriptor-relative on Linux, macOS, and Windows, removes the Linux procfs
+  and macOS volfs prerequisites and their `Unsupported` errors, and keeps the
+  Windows reparse-point and directory-capability flags. A parent-replacement
+  regression test (directory and regular file) replaces the retained parent's
+  path with a decoy and asserts the open still reads the retained directory's
+  entry. Date/Author: 2027-01-02, implementation agent; authorized by the owner.
 
 - D15. Decision: the owner raised the tolerance ceilings to 200 files, 30,000
   code net lines, and 3,000 documentation net lines, and requested a record of
@@ -970,15 +971,16 @@ unchanged. Measured at this addendum against `git merge-base origin/main HEAD`
 | Category      | Raised ceiling | Original | Measured | Status                  |
 | ------------- | -------------- | -------- | -------- | ----------------------- |
 | Files         | 200            | 120      | 163      | within raised ceiling   |
-| Code          | 30,000         | 6,000    | 23,812   | within raised ceiling   |
+| Code          | 30,000         | 6,000    | 23,946   | within raised ceiling   |
 | Fixture data  | 1,200          | 1,200    | 1,106    | within original ceiling |
 | Configuration | 450            | 450      | 315      | within original ceiling |
-| Documentation | 3,000          | 600      | 2,034    | within raised ceiling   |
+| Documentation | 3,000          | 600      | 2,179    | within raised ceiling   |
 
-The measured figures predate this addendum's own text and the round-29 record;
-the verification record's table carries the final figure. The raised ceiling
-was spent as follows. Code, by area: `spike_harness/src` 12,340,
-`spike_contract/src` 3,327, `spike_cli/tests` 2,465, `spike_plan/src` 1,418,
+The figure is the working-tree measurement at the final repair commit
+(`21a5450e8` plus this round's documentation and outcome-reader changes); the
+verification record carries the round-by-round breakdown. The raised ceiling
+was spent as follows. Code, by area: `spike_harness/src` 12,453,
+`spike_contract/src` 3,327, `spike_cli/tests` 2,486, `spike_plan/src` 1,418,
 `spike_plan/tests` 1,061, Verus 964, `spike_cli/src` 939,
 `spike_contract/tests` 683, `spike_test_backends/src` 386, root wiring 136,
 `spike_harness/tests` 93. Fixture data: four fixtures 682, insta snapshots 350,

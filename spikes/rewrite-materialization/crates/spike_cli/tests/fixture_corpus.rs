@@ -38,7 +38,7 @@ use spike_harness::{
         ProfileName,
         classify,
         executor::CargoExecutor,
-        probe,
+        probe_with_expected,
     },
 };
 
@@ -204,10 +204,9 @@ fn when_capability_probe(world: &CorpusWorld) {
         camino::Utf8PathBuf::from_path_buf(run_root.clone()).expect("UTF-8"),
         camino::Utf8PathBuf::from_path_buf(run_root.join("packages")).expect("UTF-8"),
     );
-    executor
-        .write_probe_packages()
-        .expect("the probe packages must be writable");
-    let result = probe(&mut executor).expect("the probe must run");
+    let result = probe_with_expected(&mut executor, &[])
+        .expect("the probe must run")
+        .result;
     *world.probe.borrow_mut() = Some(result);
 }
 
