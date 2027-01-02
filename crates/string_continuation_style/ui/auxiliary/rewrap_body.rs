@@ -5,7 +5,7 @@
 
 extern crate proc_macro;
 
-use proc_macro::{Delimiter, Group, Ident, Span, TokenStream, TokenTree};
+use proc_macro::{Delimiter, Group, Ident, Punct, Spacing, Span, TokenStream, TokenTree};
 
 /// Re-emit the item with its statements kept and its body braces rebuilt.
 #[proc_macro_attribute]
@@ -43,17 +43,18 @@ pub fn nest_function(_attribute: TokenStream, item: TokenStream) -> TokenStream 
     outer.into_iter().collect()
 }
 
-/// Add a statement holding a continued literal to the function's body.
+/// Add `let _added: &str = <the attribute's literal>;` to the function's body.
 ///
-/// The statement is the macro's own, so the literal in it must stay unreported.
+/// The literal keeps the user's token, so only the statement around it is the
+/// macro's own, and it must stay unreported.
 #[proc_macro_attribute]
-pub fn add_statement(_attribute: TokenStream, item: TokenStream) -> TokenStream {
+pub fn add_statement(attribute: TokenStream, item: TokenStream) -> TokenStream {
     let mut tokens: Vec<TokenTree> = item.into_iter().collect();
     if let Some(TokenTree::Group(body)) = tokens.pop() {
-        let added: TokenStream = "let _added: &str = \"alpha \\\n    beta\";"
-            .parse()
-            .unwrap_or_default();
-        let statements = added.into_iter().chain(body.stream()).collect();
+        let mut statements: TokenStream = "let _added: &str =".parse().unwrap_or_default();
+        statements.extend(attribute);
+        statements.extend([TokenTree::Punct(Punct::new(';', Spacing::Alone))]);
+        statements.extend(body.stream());
         tokens.push(Group::new(Delimiter::Brace, statements).into());
     }
     tokens.into_iter().collect()

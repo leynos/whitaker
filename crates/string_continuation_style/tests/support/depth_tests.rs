@@ -9,7 +9,7 @@ use rustc_ast::ast::{
     LocalKind,
     StmtKind,
 };
-use rustc_span::{DUMMY_SP, create_default_session_globals_then};
+use rustc_span::{DUMMY_SP, Ident, Symbol, create_default_session_globals_then};
 use whitaker_lint_core::path_exclusion::PathExclusions;
 
 use super::{WrapperDepth, holds_moved_body, is_async_block};
@@ -67,8 +67,10 @@ enum Shape {
     LetNothing,
     AsyncExpression,
     Empty,
+    Item,
 }
 
+/// Build an expression of `kind` at a source span.
 fn expression(kind: ExprKind) -> ast::Expr {
     ast::Expr {
         id: ast::DUMMY_NODE_ID,
@@ -79,6 +81,7 @@ fn expression(kind: ExprKind) -> ast::Expr {
     }
 }
 
+/// Build an empty `async` block.
 fn async_block() -> ast::Expr {
     let block = ast::Block {
         stmts: std::iter::empty().collect(),
@@ -95,6 +98,24 @@ fn async_block() -> ast::Expr {
     ))
 }
 
+/// Build a statement declaring an `extern crate` item.
+fn item_statement() -> StmtKind {
+    let name = Ident::new(Symbol::intern("sample"), DUMMY_SP);
+    StmtKind::Item(Box::new(ast::Item {
+        attrs: ast::AttrVec::new(),
+        id: ast::DUMMY_NODE_ID,
+        span: DUMMY_SP,
+        vis: ast::Visibility {
+            kind: ast::VisibilityKind::Inherited,
+            span: DUMMY_SP,
+            tokens: None,
+        },
+        kind: ast::ItemKind::ExternCrate(None, name),
+        tokens: None,
+    }))
+}
+
+/// Build a `let _` statement with the initialiser `kind` describes.
 fn let_statement(kind: LocalKind) -> StmtKind {
     StmtKind::Let(Box::new(ast::Local {
         id: ast::DUMMY_NODE_ID,
@@ -114,13 +135,14 @@ fn let_statement(kind: LocalKind) -> StmtKind {
     }))
 }
 
-/// Only a `let` bound to an `async` block holds a moved body.
+/// An item, or a `let` bound to an `async` block, holds a moved body.
 #[rstest::rstest]
 #[case::let_async(Shape::LetAsync, true)]
 #[case::let_value(Shape::LetValue, false)]
 #[case::let_nothing(Shape::LetNothing, false)]
 #[case::async_expression(Shape::AsyncExpression, false)]
 #[case::empty(Shape::Empty, false)]
+#[case::item(Shape::Item, true)]
 fn statements_that_hold_a_moved_body(#[case] shape: Shape, #[case] expected: bool) {
     create_default_session_globals_then(|| {
         let kind = match shape {
@@ -131,6 +153,7 @@ fn statements_that_hold_a_moved_body(#[case] shape: Shape, #[case] expected: boo
             Shape::LetNothing => let_statement(LocalKind::Decl),
             Shape::AsyncExpression => StmtKind::Semi(Box::new(async_block())),
             Shape::Empty => StmtKind::Empty,
+            Shape::Item => item_statement(),
         };
         let statement = ast::Stmt {
             id: ast::DUMMY_NODE_ID,

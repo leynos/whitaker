@@ -1,4 +1,7 @@
 //! Runs lint UI fixtures under each supported locale.
+//!
+//! One further test compiles an example as a test harness, to check literals
+//! under the real `rstest`, `tokio` and `proptest` macros.
 
 use std::io::{self, Write};
 
