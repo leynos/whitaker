@@ -219,6 +219,12 @@ Reading the expansion's `macro_def_id` to prove that a macro comes from `core`
 or `std` was rejected for now: an `EarlyContext` has no `TyCtxt` to name the
 defining crate.
 
+2027-01-02: a plain literal written inside a `name!` invocation is withheld
+([issue 816](https://github.com/leynos/whitaker/issues/816)). Wrapper depth
+misses a `:literal` capture that a macro expands to by itself, which leaves no
+enclosing node, so `whitaker_string_literals::macro_arguments` reads the
+position from the source text. The text above records the original decision.
+
 ## References
 
 - [RFC 0002 `string_continuation_style`](../rfcs/rfc-0002-string-continuation-style.md).

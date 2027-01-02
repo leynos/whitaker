@@ -2167,6 +2167,9 @@ crate.
 
 **What is not diagnosed:**
 
+- A literal written inside a macro invocation, such as `my_macro!("…")`, unless
+  it is the format string of a built-in formatting macro, because a `:literal`
+  matcher would reject `concat!()`
 - Raw strings, which do not interpret continuation escapes at all
 - Byte strings and C strings, where `concat!()` would change the type
 - Format strings containing any implicit capture (`{name}`), because
