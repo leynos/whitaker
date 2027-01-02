@@ -8,6 +8,7 @@
 pub mod classification;
 pub mod continuation;
 pub mod facts;
+pub mod macro_arguments;
 #[cfg(test)]
 mod props;
 pub mod rewrite;

@@ -14,6 +14,7 @@ use rustc_span::{NormalizedPos, Pos, Span};
 use whitaker_string_literals::{
     classification::{ContinuationDisposition, classify},
     facts::{CaptureStatus, LiteralContext, LiteralFacts},
+    macro_arguments::is_macro_argument,
     rewrite::{ConcatPath, Newline, cooked_literal_body, gate::preserves_value},
 };
 
@@ -62,7 +63,10 @@ pub(crate) fn plain_literal_rewrite(
 ) -> Option<LiteralRewrite> {
     let literal = plain_join_literal(expression)?;
 
-    if expression.span.from_expansion() || !safe_literal_spans.contains(&expression.span) {
+    if expression.span.from_expansion()
+        || !safe_literal_spans.contains(&expression.span)
+        || was_passed_to_a_macro(context, expression.span)
+    {
         return None;
     }
 
@@ -78,6 +82,20 @@ pub(crate) fn plain_literal_rewrite(
             }
         },
     )
+}
+
+/// Reports whether the literal at `span` was written as a macro argument.
+///
+/// A matcher such as `$l:literal` leaves no trace in the expanded tree and
+/// rejects `concat!()`, so any literal written inside an invocation keeps its
+/// continuation.
+fn was_passed_to_a_macro(context: &SourceContext<'_, '_>, span: Span) -> bool {
+    let source_file = context.cx.sess().source_map().lookup_source_file(span.lo());
+    let offset = (span.lo() - source_file.start_pos).to_usize();
+    source_file
+        .src
+        .as_deref()
+        .is_some_and(|source| is_macro_argument(source, offset))
 }
 
 /// Extracts a rewrite when `expression` is a safe, editable format string
