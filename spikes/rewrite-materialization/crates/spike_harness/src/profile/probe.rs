@@ -15,12 +15,61 @@ pub struct ToolchainProbe {
     pub commit: Option<String>,
 }
 
+/// The result of the read-only compiler identity query.
+///
+/// [`check_toolchain_commit`] produces this without compiling anything. The
+/// commit is `None` when `rustc -vV` reported no commit hash; `mismatch` names
+/// the first fixture whose required commit the compiler does not satisfy.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommitCheck {
+    /// The full commit hash `rustc -vV` reported, when it was readable.
+    pub found: String,
+    /// Why the compiler cannot serve the fixtures, when its commit disagrees.
+    pub mismatch: Option<String>,
+}
+
+/// Run the read-only identity query and check the commit against the fixtures.
+///
+/// This is a query path: it runs `rustc -vV` through
+/// [`CommandExecutor::compiler_commit`] and writes no files, creates no
+/// directories, and reads no package. It does not require
+/// [`CommandExecutor::prepare_probe`]. Returns `Ok(None)` when the compiler
+/// reported no commit hash, a [`CommitCheck`] whose `mismatch` explains the
+/// first disagreeing fixture, or a matching [`CommitCheck`].
+///
+/// # Errors
+///
+/// Propagates [`CommandExecutor::compiler_commit`]'s errors.
+pub fn check_toolchain_commit<E: CommandExecutor>(
+    executor: &mut E,
+    expected: &[(String, String)],
+) -> Result<Option<CommitCheck>, HarnessError> {
+    let Some(found) = executor.compiler_commit()? else {
+        return Ok(None);
+    };
+    let mismatch = expected
+        .iter()
+        .find(|(_, required)| !found.starts_with(required.as_str()))
+        .map(|(fixture, required)| {
+            format!(
+                "`rustc -vV` reports commit `{found}` but fixture `{fixture}` requires \
+                 `{required}`"
+            )
+        });
+    Ok(Some(CommitCheck { found, mismatch }))
+}
+
 /// Check `rustc -vV` against every manifest's commit, then probe the profiles.
 ///
-/// This is a query path: it writes no files. The caller must have run
-/// [`CommandExecutor::prepare_probe`] first so the probe packages exist before
-/// the first compile; `fixture_run::run` and `pipeline::run_pipeline` do so
-/// explicitly before calling this function.
+/// This path is not read-only. The commit check itself is a query: it runs
+/// `rustc -vV` and writes nothing. When every fixture's commit matches, the
+/// profile probe compiles the control and canary packages through
+/// [`CommandExecutor::compile`], so the caller must have run
+/// [`CommandExecutor::prepare_probe`] to write those packages. The production
+/// executor also creates a fresh target directory for each compile and removes
+/// a stale one; the fake executors in tests compile in memory. Use
+/// [`check_toolchain_commit`] alone when only the read-only identity query is
+/// wanted.
 ///
 /// A commit that does not match, or cannot be read, makes both profiles
 /// `unavailable`, as decision `D5` requires: a silent toolchain fallback
@@ -28,35 +77,31 @@ pub struct ToolchainProbe {
 ///
 /// # Errors
 ///
-/// Propagates [`CommandExecutor`]'s errors from the commit check and probe.
+/// Propagates [`CommandExecutor`]'s errors from the commit check and the
+/// profile probe's compiles.
 pub fn probe_with_expected<E: CommandExecutor>(
     executor: &mut E,
     expected: &[(String, String)],
 ) -> Result<ToolchainProbe, HarnessError> {
-    let commit = executor.compiler_commit()?;
-    let Some(found) = commit.clone() else {
+    let Some(commit) = check_toolchain_commit(executor, expected)? else {
         return Ok(ToolchainProbe {
             result: ProbeResult::Unavailable {
                 cause: String::from("`rustc -vV` did not report a commit hash"),
             },
-            commit,
+            commit: None,
         });
     };
-    for (fixture, required) in expected {
-        if !found.starts_with(required) {
-            return Ok(ToolchainProbe {
-                result: ProbeResult::Unavailable {
-                    cause: format!(
-                        "`rustc -vV` reports commit `{found}` but fixture `{fixture}` requires \
-                         `{required}`"
-                    ),
-                },
-                commit,
-            });
-        }
+    if let Some(cause) = commit.mismatch {
+        return Ok(ToolchainProbe {
+            result: ProbeResult::Unavailable { cause },
+            commit: Some(commit.found),
+        });
     }
     let result = probe(executor)?;
-    Ok(ToolchainProbe { result, commit })
+    Ok(ToolchainProbe {
+        result,
+        commit: Some(commit.found),
+    })
 }
 
 /// A profile the probe selected, with the flags that select it.
@@ -118,9 +163,11 @@ pub fn polonius_flags() -> Vec<String> { vec![String::from("-Zpolonius=next")] }
 
 /// Probe the host's compiler and select both profiles' flags.
 ///
-/// The caller must already have run [`CommandExecutor::prepare_probe`] and
-/// [`CommandExecutor::compiler_commit`]; `probe_with_expected` does the latter
-/// after the caller's prepare step.
+/// This is not a query path: it compiles the control and canary packages
+/// through [`CommandExecutor::compile`]. The caller must already have run
+/// [`CommandExecutor::prepare_probe`] to write those packages; the production
+/// executor also creates a fresh target directory per compile and removes a
+/// stale one.
 ///
 /// # Errors
 ///

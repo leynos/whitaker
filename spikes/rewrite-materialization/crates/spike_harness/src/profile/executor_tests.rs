@@ -3,6 +3,7 @@
 //! Split out of the module file to keep both within the repository's file-size
 //! budget; the tests exercise the same `super::` items as before.
 
+#[cfg(unix)]
 use std::time::Duration;
 
 use spike_contract::{SourceMap, WorkspaceRelativePath};

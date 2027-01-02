@@ -7,10 +7,13 @@
 use std::{fs, path::Path};
 
 use camino::Utf8PathBuf;
+#[cfg(unix)]
 use cap_std::{ambient_authority, fs_utf8::Dir};
 
 use super::*;
-use crate::fixture::loader_tree::{open_corpus, open_fixture, verify_root_identity};
+#[cfg(unix)]
+use crate::fixture::loader_tree::verify_root_identity;
+use crate::fixture::loader_tree::{open_corpus, open_fixture};
 
 /// Return a UTF-8 path for `path`.
 fn utf8(path: &Path) -> Utf8PathBuf {
@@ -18,6 +21,7 @@ fn utf8(path: &Path) -> Utf8PathBuf {
 }
 
 /// Create a `SourceTarget` for `name` under `root`.
+#[cfg(unix)]
 fn target(root: &Utf8Path, name: &str) -> SourceTarget {
     let root_dir = Dir::open_ambient_dir(root, ambient_authority()).expect("the root must open");
     SourceTarget {
@@ -28,6 +32,7 @@ fn target(root: &Utf8Path, name: &str) -> SourceTarget {
 }
 
 /// Open the authorized root directory capability for `root`.
+#[cfg(unix)]
 fn root_dir(root: &Utf8Path) -> Dir {
     Dir::open_ambient_dir(root, ambient_authority()).expect("the root must open")
 }
@@ -128,6 +133,7 @@ fn a_root_swapped_after_authorization_is_refused() {
 ///
 /// The replacement directory is created while the primary root still exists so
 /// the replacement carries a distinct directory identity on every filesystem.
+#[cfg(unix)]
 fn root_workspace() -> (tempfile::TempDir, Utf8PathBuf, Utf8PathBuf, Utf8PathBuf) {
     let outer = tempfile::tempdir().expect("an outer directory must be creatable");
     let path = utf8(outer.path());

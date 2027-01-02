@@ -30,9 +30,11 @@ mod rustc_program;
 pub use executor::CargoExecutor;
 pub use invocation::Invocation;
 pub use probe::{
+    CommitCheck,
     ProbeResult,
     SelectedProfile,
     ToolchainProbe,
+    check_toolchain_commit,
     nll_flag_candidates,
     polonius_flags,
     probe,
@@ -240,11 +242,13 @@ pub trait CommandExecutor {
 
     /// Write the packages the capability probe compiles.
     ///
-    /// This is the probe's explicit write step. Production writes the control
-    /// and canary packages; a fake executor has nothing to write. The profile
-    /// runners ([`crate::fixture_run::run`] and
+    /// This is the probe's explicit package write step. Production writes the
+    /// control and canary packages; a fake executor has nothing to write. The
+    /// profile runners ([`crate::fixture_run::run`] and
     /// [`crate::pipeline::run_pipeline`]) call it before
-    /// [`probe_with_expected`], which is a query path.
+    /// [`probe_with_expected`]. The probe's compile path also creates fresh
+    /// target directories through [`CommandExecutor::compile`]; use
+    /// [`check_toolchain_commit`] for the read-only identity query alone.
     ///
     /// # Errors
     ///

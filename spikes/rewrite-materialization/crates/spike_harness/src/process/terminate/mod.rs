@@ -8,11 +8,13 @@
 
 #[cfg(unix)]
 use std::os::unix::process::CommandExt as _;
-use std::{
-    path::Path,
-    process::{Child, Command, Stdio},
-    time::{Duration, Instant},
-};
+#[cfg(unix)]
+use std::path::Path;
+#[cfg(unix)]
+use std::process::Stdio;
+use std::process::{Child, Command};
+#[cfg(unix)]
+use std::time::{Duration, Instant};
 
 /// How long one signal program may run before it is killed and the fallback
 /// tried.
@@ -176,6 +178,7 @@ fn run_kill(program: &Path, group: &str, timeout: Duration) -> Result<(), String
 }
 
 /// Render the failure for a stalled signal program and its cleanup.
+#[cfg(unix)]
 fn stalled_failure(program: &Path, wait_failure: &str, cleanup: Result<(), String>) -> String {
     match cleanup {
         Ok(()) => format!("`{}` {wait_failure}", program.display()),

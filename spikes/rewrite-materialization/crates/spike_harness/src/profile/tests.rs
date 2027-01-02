@@ -383,10 +383,10 @@ fn the_toolchain_probe_prepares_packages_before_any_compile() {
 }
 
 #[test]
-fn probe_with_expected_writes_nothing_and_needs_a_prepared_executor() {
-    // The probe is a query path: called without `prepare_probe` it must fail
-    // on the first compile because the fake refuses to compile before the
-    // write step, while `compiler_commit` still answers.
+fn probe_with_expected_needs_a_prepared_executor() {
+    // The probe compiles through the executor: called without `prepare_probe`
+    // it must fail on the first compile because the fake refuses to compile
+    // before the write step, while the read-only commit query still answers.
     let mut executor = FakeExecutor::new(pinned_answers());
     let failure = probe_with_expected(
         &mut executor,

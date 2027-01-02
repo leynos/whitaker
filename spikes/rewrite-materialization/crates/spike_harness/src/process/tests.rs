@@ -11,6 +11,8 @@ use std::{
 
 use camino::{Utf8Path, Utf8PathBuf};
 
+#[cfg(unix)]
+use super::terminate_with_timeout;
 use super::{
     BackendCall,
     BackendName,
@@ -21,7 +23,6 @@ use super::{
     run_backend,
     run_backend_call,
     run_command,
-    terminate_with_timeout,
 };
 
 #[cfg(unix)]

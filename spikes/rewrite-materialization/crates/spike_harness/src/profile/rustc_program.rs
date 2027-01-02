@@ -234,6 +234,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_unreadable_candidate_surfaces_the_metadata_failure() {
         // A regular file where a PATH directory is expected makes `metadata`

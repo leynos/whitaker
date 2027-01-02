@@ -342,17 +342,18 @@ documentation net lines**, and asked for a record of how the budget was spent
 and what was done to reduce duplication, NIH, and unnecessary code. Fixture
 data (1,200) and configuration (450) are unchanged. The raised ceilings are
 recorded in the ExecPlan's `Tolerances` section and in its dated addendum
-(D15). The final repaired head measures **167 files, 24,962 code, 1,106 fixture
-data, 315 configuration, and 2,465 documentation net** against the raised
+(D15). The final repaired head measures **167 files, 25,242 code, 1,106 fixture
+data, 315 configuration, and 2,524 documentation net** against the raised
 ceilings: files within 200, code within 30,000, documentation within 3,000.
 (The figure was 2,232 at `f96b3f3c5` before the round-32/round-33 code and
 record changes; its earlier 2,179 was measured before the round-31 record text.
 The 2,280 figure was the round-32 head before the round-33 identity tests; the
 round-33 head measured 2,329, the round-34 head 2,367, the round-35 head 2,408,
-and the round-36 head 2,465. Each figure is measured with the same script that
-counts each round.) The table above preserves the twenty-seventh-round
-measurement under the original ceilings for history; the twenty-ninth-round
-figures and the reduction record are under "Twenty-ninth repair round" below.
+the round-36 head 2,465, and the round-37 head 2,524. Each figure is measured
+with the same script that counts each round.) The table above preserves the
+twenty-seventh-round measurement under the original ceilings for history; the
+twenty-ninth-round figures and the reduction record are under "Twenty-ninth
+repair round" below.
 
 The `Measured in this round` column is the twenty-seventh-round working-tree
 measurement against `bfda74f9f`: 164 files, code 23,993, fixture data 1,106,
@@ -1834,6 +1835,64 @@ configuration pin tests (169 lines), and `profile/rustc_program.rs` holds the
 resolver and its unit tests (257 lines); every file stays within 400 lines.
 
 Evidence on this Linux host: `make spike-rewrite-test` passed **419 tests, 0
+skipped**; `make spike-rewrite-fixtures` reported four fixtures consistent;
+`make verus-rewrite-edit-plan` reported 18 verified, 0 errors;
+`make spike-rewrite-check` passes; `make check-fmt`, `make markdownlint`, and
+`make spelling` pass; local `cs check` reports 10.00 for each changed Rust
+file. macOS runtime evidence remains a maintainer check.
+
+## Thirty-seventh repair round: a read-only commit query and Windows test targets
+
+The round-36 assessments of `a72ce0f98`
+(`14-1-1-execplan-a72ce0f98-20270102T1518Z`, reply comment 8310039190;
+`14-1-1-proof-a72ce0f98-20270102T1518Z`, reply comment 8310070823) accepted the
+proof and tallied the budget figures (167 files, 24,962 code, 1,106 fixture
+data, 315 configuration, 2,465 documentation at that head), and raised two
+findings:
+
+1. **`probe_with_expected` still wrote behind a read-only claim.** Its doc
+   said "writes no files", yet it called `probe` → `CommandExecutor::compile`,
+   and the production `CargoExecutor::compile` creates a fresh target directory
+   (and removes an existing one), while `prepare_probe` also wrote packages.
+   The read-only identity query is now a separate public function,
+   `check_toolchain_commit`, returning `CommitCheck { found, mismatch }`; it
+   calls the injected executor's `compiler_commit()` and writes nothing, never
+   invoking Cargo. `probe_with_expected` delegates to it for the commit check
+   and its documentation now states that it is **not** read-only and that the
+   probe compiles through the executor, creating target directories under the
+   run root. `probe` carries the same boundary note, and the trait's
+   `prepare_probe` documentation names it the explicit package write step. The
+   regression `the_read_only_commit_check_never_compiles_or_creates_trees` in
+   `profile/identity_tests.rs` runs `check_toolchain_commit` on a prepared
+   production `CargoExecutor` whose fake Cargo logs and exits 1: the check
+   succeeds, the Cargo log is absent, and neither the package tree nor the run
+   root's `targets` directory exists.
+   `a_commit_check_names_the_first_mismatched_fixture` asserts the mismatch
+   names the first disagreeing fixture and commit. The production-path test
+   `the_prepared_probe_compiles_into_fresh_target_dirs` in
+   `profile/nested_build_tests.rs` builds a prepared production executor with a
+   fake Cargo that answers the control and canary compiles; it asserts the
+   package trees are absent before `prepare_probe`, written by it, the
+   `targets` tree is absent before the probe, and the probe creates four fresh
+   target directories named for `spike_control-` and `spike_canary-`.
+2. **Unix-only test helpers were unguarded on non-Unix targets.** The
+   unreadable-candidate test in `profile/rustc_program.rs` and the
+   `executable_script` import in `profile/proxy_tests.rs` now carry
+   `#[cfg(unix)]`. Checking the harness test target for
+   `x86_64-pc-windows-msvc` exposed the same gap in `profile/identity_tests.rs`,
+   `profile/nested_build_tests.rs`, `profile/executor_tests.rs`,
+   `process/tests.rs`, `process/terminate/mod.rs`, `process/outcome/tests.rs`,
+   and `fixture/loader_sources_tests.rs`, where Unix-only helpers and imports
+   were unguarded or left unused on Windows; all now compile clean.
+
+Testing split: the new identity tests keep `profile/identity_tests.rs` at 260
+lines, the production-path probe test keeps `profile/nested_build_tests.rs` at
+287 lines, and `profile/probe.rs` stays at 247 lines; every file stays within
+400 lines. A cross-target
+`cargo check -p spike_harness --tests --target x86_64-pc-windows-msvc` exits 0
+with no warnings.
+
+Evidence on this Linux host: `make spike-rewrite-test` passed **422 tests, 0
 skipped**; `make spike-rewrite-fixtures` reported four fixtures consistent;
 `make verus-rewrite-edit-plan` reported 18 verified, 0 errors;
 `make spike-rewrite-check` passes; `make check-fmt`, `make markdownlint`, and

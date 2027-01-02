@@ -4,9 +4,12 @@
 //! repository's 400-line budget; these tests exercise `resolve_rustc` and the
 //! shared compiler program through a prepending Cargo proxy.
 
+#[cfg(unix)]
 use std::time::Duration;
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::profile::executor::tests::executable_script;
 
 /// Return `name` found as a file on `PATH`, for a test needing real Cargo.

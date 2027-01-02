@@ -4,8 +4,10 @@
 //! no-follow open, the retained handle under a later replacement, and the
 //! racing reader.
 
+#[cfg(unix)]
 use std::time::Instant;
 
+#[cfg(unix)]
 use super::*;
 
 #[cfg(unix)]

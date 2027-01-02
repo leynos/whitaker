@@ -5,6 +5,7 @@
 //! scrubbed-environment contract.
 
 use super::*;
+#[cfg(unix)]
 use crate::profile::executor::tests::executable_script;
 
 #[cfg(unix)]
@@ -166,5 +167,94 @@ fn the_identity_query_ignores_an_inherited_rustc() {
     assert!(
         stdout.contains("1 passed"),
         "the child must run one passing test, stdout: {stdout}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn the_read_only_commit_check_never_compiles_or_creates_trees() {
+    // `check_toolchain_commit` is the read-only identity path: it runs
+    // `rustc -vV` and writes nothing, so it must succeed without
+    // `prepare_probe`, never invoke Cargo, and leave the package and target
+    // trees absent even for a prepared production executor.
+    use crate::profile::check_toolchain_commit;
+    let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
+    let root = Utf8PathBuf::from_path_buf(directory.path().to_path_buf())
+        .expect("the temporary path must be UTF-8");
+    let cargo = root.join("fake-cargo");
+    let cargo_log = root.join("cargo.log");
+    executable_script(
+        &cargo,
+        &format!(
+            "#!/bin/sh\nprintf 'cargo ran\\n' >> '{}'\nexit 1\n",
+            cargo_log.as_str()
+        ),
+    );
+    let rustc = root.join("fake-rustc");
+    executable_script(
+        &rustc,
+        &format!("#!/bin/sh\nprintf 'commit-hash: {PATH_RUSTC_COMMIT}\\n'\n"),
+    );
+    let packages = root.join("packages");
+    let run_root = root.join("run");
+    std::fs::create_dir_all(&run_root).expect("the run root must be creatable");
+    let mut executor = CargoExecutor::new(&cargo, &run_root, &packages).with_rustc_program(&rustc);
+    let verified = check_toolchain_commit(
+        &mut executor,
+        &[(String::from("own001"), String::from(PATH_RUSTC_COMMIT))],
+    )
+    .expect("the commit check must run without prepare_probe")
+    .expect("the fake compiler must report a commit");
+    assert_eq!(
+        (verified.found.as_str(), verified.mismatch),
+        (PATH_RUSTC_COMMIT, None),
+        "a matching commit must be reported with no mismatch"
+    );
+    assert!(
+        !cargo_log.exists(),
+        "the read-only commit check must never invoke Cargo"
+    );
+    assert!(
+        !packages.exists() && !run_root.join("targets").exists(),
+        "the read-only commit check must not create package or target trees"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_commit_check_names_the_first_mismatched_fixture() {
+    use crate::profile::check_toolchain_commit;
+    let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
+    let root = Utf8PathBuf::from_path_buf(directory.path().to_path_buf())
+        .expect("the temporary path must be UTF-8");
+    let rustc = root.join("fake-rustc");
+    executable_script(
+        &rustc,
+        &format!("#!/bin/sh\nprintf 'commit-hash: {PATH_RUSTC_COMMIT}\\n'\n"),
+    );
+    let mut executor = CargoExecutor::new(
+        root.join("fake-cargo"),
+        root.join("run"),
+        root.join("packages"),
+    )
+    .with_rustc_program(&rustc);
+    let verified = check_toolchain_commit(
+        &mut executor,
+        &[
+            (
+                String::from("own001"),
+                String::from("2222222222222222222222222222222222222222"),
+            ),
+            (String::from("bor001"), String::from("deadbeef0")),
+        ],
+    )
+    .expect("the commit check must run")
+    .expect("the fake compiler must report a commit");
+    let mismatch = verified
+        .mismatch
+        .expect("a disagreeing fixture must mismatch");
+    assert!(
+        mismatch.contains("bor001") && mismatch.contains("deadbeef0"),
+        "the mismatch must name the first disagreeing fixture and commit, got: {mismatch}"
     );
 }

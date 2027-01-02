@@ -4,11 +4,14 @@
 //! 400-line file budget; these tests exercise `run_cargo`, its compiler pin,
 //! and the environment a nested build sees.
 
+#[cfg(unix)]
 use std::time::Duration;
 
+#[cfg(unix)]
 use super::*;
 #[cfg(unix)]
 use crate::profile::executor::proxy_tests::{assert_child_passed, find_on_path, path_with_first};
+#[cfg(unix)]
 use crate::profile::executor::tests::executable_script;
 
 /// The environment marker that turns the test binary into the config child.
@@ -166,4 +169,119 @@ fn write_cargo_config(workdir: &Utf8Path, rustc_program: &Utf8Path) {
         format!("[build]\nrustc = \"{}\"\n", rustc_program.as_str()),
     )
     .expect("the cargo config must be writable");
+}
+
+/// Write a fake `cargo` answering the profile probe's compiles.
+#[cfg(unix)]
+fn write_probe_fake_cargo(path: &Utf8Path) {
+    executable_script(
+        path,
+        concat!(
+            "#!/bin/sh\n",
+            "manifest=''\n",
+            "prev=''\n",
+            "for arg in \"$@\"; do\n",
+            "  if [ \"$prev\" = '--manifest-path' ]; then manifest=\"$arg\"; fi\n",
+            "  prev=\"$arg\"\n",
+            "done\n",
+            "case \"$manifest\" in\n",
+            "  *spike_canary*)\n",
+            "    case \"$CARGO_ENCODED_RUSTFLAGS\" in\n",
+            "      *-Zpolonius=next*)\n",
+            "        printf '{\"reason\":\"build-finished\",\"success\":true}\\n'\n",
+            "        exit 0 ;;\n",
+            "      *)\n",
+            "        printf '{\"reason\":\"compiler-message\",\"message\":",
+            "{\"code\":{\"code\":\"E0499\"},\"level\":\"error\"}}\\n'\n",
+            "        printf '{\"reason\":\"build-finished\",\"success\":false}\\n'\n",
+            "        exit 101 ;;\n",
+            "    esac ;;\n",
+            "  *)\n",
+            "    printf '{\"reason\":\"build-finished\",\"success\":true}\\n'\n",
+            "    exit 0 ;;\n",
+            "esac\n",
+            "exit 1\n",
+        ),
+    );
+}
+
+/// Return the sorted names under `root/targets`.
+#[cfg(unix)]
+fn target_directory_names(root: &Utf8Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(root.join("targets"))
+        .expect("the target root must exist after the probe compiles")
+        .map(|entry| {
+            entry
+                .expect("the target entry must be readable")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+#[cfg(unix)]
+#[test]
+fn the_prepared_probe_compiles_into_fresh_target_dirs() {
+    use crate::profile::{ProbeResult, probe_with_expected};
+    // `probe_with_expected` is not read-only: after `prepare_probe` writes the
+    // packages, its compiles make the production executor create fresh target
+    // directories under the run root. This asserts both trees: the package
+    // tree appears at the prepare step, and the target tree appears only when
+    // the probe compiles.
+    let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
+    let root = Utf8PathBuf::from_path_buf(directory.path().to_path_buf())
+        .expect("the temporary path must be UTF-8");
+    let cargo = root.join("fake-cargo");
+    write_probe_fake_cargo(&cargo);
+    let rustc = root.join("fake-rustc");
+    executable_script(
+        &rustc,
+        "#!/bin/sh\nprintf 'commit-hash: 57d06900fd7d9ee06d3a7f323bb77f17ab3cfaf8\\n'\n",
+    );
+    let packages = root.join("packages");
+    let run_root = root.join("run");
+    std::fs::create_dir_all(&run_root).expect("the run root must be creatable");
+    let mut executor = CargoExecutor::new(cargo, &run_root, &packages).with_rustc_program(&rustc);
+    assert!(
+        !packages.exists() && !run_root.join("targets").exists(),
+        "no package or target directory may exist before the probe"
+    );
+    executor
+        .prepare_probe()
+        .expect("the probe packages must be written");
+    assert!(
+        packages.join("spike_control/Cargo.toml").is_file()
+            && packages.join("spike_canary/src/lib.rs").is_file(),
+        "prepare_probe must write both probe packages"
+    );
+    assert!(
+        !run_root.join("targets").exists(),
+        "prepare_probe must not create target directories"
+    );
+    let probe = probe_with_expected(
+        &mut executor,
+        &[(String::from("own001"), String::from("57d06900f"))],
+    )
+    .expect("the prepared probe must run");
+    assert!(
+        matches!(probe.result, ProbeResult::Available { .. }),
+        "the fake compiler must make both profiles available, got {probe:?}"
+    );
+    let created = target_directory_names(&run_root);
+    assert_eq!(
+        created.len(),
+        4,
+        "the probe must create one fresh target directory per package and flag set, got \
+         {created:?}"
+    );
+    assert!(
+        created
+            .iter()
+            .any(|name| name.starts_with("spike_control-"))
+            && created.iter().any(|name| name.starts_with("spike_canary-")),
+        "the target directories must name both probe packages, got {created:?}"
+    );
 }
