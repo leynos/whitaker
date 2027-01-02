@@ -63,10 +63,9 @@ pub(crate) fn plain_literal_rewrite(
 ) -> Option<LiteralRewrite> {
     let literal = plain_join_literal(expression)?;
 
-    if expression.span.from_expansion()
-        || !safe_literal_spans.contains(&expression.span)
-        || was_passed_to_a_macro(context, expression.span)
-    {
+    let is_unwrapped =
+        !expression.span.from_expansion() && safe_literal_spans.contains(&expression.span);
+    if !is_unwrapped || was_passed_to_a_macro(context, expression.span) {
         return None;
     }
 
