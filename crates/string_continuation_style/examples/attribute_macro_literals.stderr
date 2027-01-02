@@ -1,5 +1,5 @@
 warning: Join the physical lines in this cooked string with `concat!()`.
-  --> $DIR/attribute_macro_literals.rs:20:9
+  --> $DIR/attribute_macro_literals.rs:24:9
    |
 LL |            "fixture /
    |   _________^        -
@@ -10,7 +10,7 @@ LL | ||          literal"
    |    source-line join
    |
 note: The escaped newline removes the physical line break and following indentation, hiding the fragment boundary inside one literal.
-  --> $DIR/attribute_macro_literals.rs:20:9
+  --> $DIR/attribute_macro_literals.rs:24:9
    |
 LL | /         "fixture /
 LL | |          literal"
@@ -19,7 +19,7 @@ LL | |          literal"
    = note: requested on the command line with `-W string-continuation-style`
 
 warning: Join the physical lines in this cooked string with `concat!()`.
-  --> $DIR/attribute_macro_literals.rs:26:20
+  --> $DIR/attribute_macro_literals.rs:31:20
    |
 LL |            let text = "single /
    |   ____________________^       -
@@ -30,7 +30,7 @@ LL | ||                     literal";
    |    source-line join
    |
 note: The escaped newline removes the physical line break and following indentation, hiding the fragment boundary inside one literal.
-  --> $DIR/attribute_macro_literals.rs:26:20
+  --> $DIR/attribute_macro_literals.rs:31:20
    |
 LL |           let text = "single /
    |  ____________________^
@@ -39,7 +39,7 @@ LL | |                     literal";
    = help: Split the cooked string into `concat!()` arguments at each source-line join.
 
 warning: Join the physical lines in this cooked string with `concat!()`.
-  --> $DIR/attribute_macro_literals.rs:35:20
+  --> $DIR/attribute_macro_literals.rs:41:20
    |
 LL |            let text = "cases /
    |   ____________________^      -
@@ -50,7 +50,7 @@ LL | ||                     literal";
    |    source-line join
    |
 note: The escaped newline removes the physical line break and following indentation, hiding the fragment boundary inside one literal.
-  --> $DIR/attribute_macro_literals.rs:35:20
+  --> $DIR/attribute_macro_literals.rs:41:20
    |
 LL |           let text = "cases /
    |  ____________________^
@@ -59,7 +59,7 @@ LL | |                     literal";
    = help: Split the cooked string into `concat!()` arguments at each source-line join.
 
 warning: Join the physical lines in this cooked string with `concat!()`.
-  --> $DIR/attribute_macro_literals.rs:43:20
+  --> $DIR/attribute_macro_literals.rs:50:20
    |
 LL |            let text = "tokio /
    |   ____________________^      -
@@ -70,7 +70,7 @@ LL | ||                     literal";
    |    source-line join
    |
 note: The escaped newline removes the physical line break and following indentation, hiding the fragment boundary inside one literal.
-  --> $DIR/attribute_macro_literals.rs:43:20
+  --> $DIR/attribute_macro_literals.rs:50:20
    |
 LL |           let text = "tokio /
    |  ____________________^
@@ -79,7 +79,7 @@ LL | |                     literal";
    = help: Split the cooked string into `concat!()` arguments at each source-line join.
 
 warning: Join the physical lines in this cooked string with `concat!()`.
-  --> $DIR/attribute_macro_literals.rs:50:20
+  --> $DIR/attribute_macro_literals.rs:58:20
    |
 LL |            let text = "runtime /
    |   ____________________^        -
@@ -90,7 +90,7 @@ LL | ||                     literal";
    |    source-line join
    |
 note: The escaped newline removes the physical line break and following indentation, hiding the fragment boundary inside one literal.
-  --> $DIR/attribute_macro_literals.rs:50:20
+  --> $DIR/attribute_macro_literals.rs:58:20
    |
 LL |           let text = "runtime /
    |  ____________________^
