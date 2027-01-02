@@ -49,6 +49,11 @@ written would describe code that does not exist:
    gated before classification — so §Rule semantics now lists the four that
    exist.
 
+**2026-12-24.** A glob import no longer disables the lint for a crate. It
+qualifies the suggested call, and withholds format strings only where the
+standard prelude does not reach. See §Macro position and the amendment to ADR
+0019.
+
 **2026-08-21.** Substantive revision, following validation of the original text
 against the pinned `nightly-2026-05-28` compiler sources and a six-lens design
 review. Two defects were corrected rather than annotated:
@@ -526,16 +531,23 @@ it from opposite directions, plus a crate-wide switch that governs both.
    an expression, and `write!`/`writeln!` forward through `$($arg:tt)*`. This
    branch replaces, rather than supplements, the depth test on this path; see
    §Format strings.
-3. **The crate does not shadow any of those names, or `concat`.** A bare name
-   check is sound only if the name cannot be shadowed. If the crate under
-   compilation defines a `macro_rules!` with a name in the set or one equal to
-   `concat`, or contains a `use` that binds such a name, or a
+3. **The crate does not definitely shadow any of those names, or `concat`.** A
+   bare name check is sound only if the name cannot be shadowed. If the crate
+   under compilation defines a `macro_rules!` or `macro` with a name in the set
+   or one equal to `concat`, or contains a `use` that binds such a name, or a
    `#[macro_use] extern crate`, the lint disables itself for that crate
    entirely. This applies to both branches. `concat` is included because the
-   suggested replacement spells it bare. What counts is the name a `use` binds,
-   not its terminal segment, so `use module::println as shout` binds `shout`
-   and leaves the lint enabled. The scanner observes `ItemKind::MacroDef` only,
-   so a `macro` item that shadows one of these names is not yet detected.
+   suggested replacement names it. What counts is the name a `use` binds, not
+   its terminal segment, so `use module::println as shout` binds `shout` and
+   leaves the lint enabled.
+
+A glob import is not definite shadowing. It may bind `concat`, so a crate with
+a source glob is offered `::core::concat!(…)`, or `::std::concat!(…)` in an
+edition 2015 crate that has `std`. It cannot quietly take over a format macro's
+name where the standard prelude binds it too, because rustc rejects the use with
+`E0659`. A crate with `#![no_std]`, `#![no_core]` or `#[no_implicit_prelude]`
+may lack that second binding, so there a glob also withholds format strings;
+plain literals are still reported.
 
 Condition 3 is blunt. It will occasionally silence the lint across a whole
 crate that had no real conflict, and its residual hole — a crate reaching a
@@ -1114,18 +1126,22 @@ one fixture per way the position proof of §Macro position can fail — a shorte
 list, and one that does not decay when a third-party crate ships a new macro
 arm.
 
-| Fixture                           | Expected result                                                             |
-| --------------------------------- | --------------------------------------------------------------------------- |
-| `pass_literal_macro_capture.rs`   | A `$l:literal` matcher substituting a joined literal receives no diagnostic |
-| `pass_expanded_item.rs`           | A joined literal inside an expanded item receives no diagnostic             |
-| `pass_expanded_statement.rs`      | A joined literal inside an expanded statement receives no diagnostic        |
-| `pass_derive_generated_impl.rs`   | A joined literal in derive output receives no diagnostic                    |
-| `pass_nested_expansion.rs`        | A joined literal two expansions deep receives no diagnostic                 |
-| `pass_generated_source_file.rs`   | A joined literal in `include!()`-ed generated source receives no diagnostic |
-| `pass_generated_format_string.rs` | `concat!()` and `include_str!()` format strings receive no diagnostic       |
-| `pass_shadowed_println.rs`        | A crate defining its own `println!` disables the lint for that crate        |
-| `pass_local_macro_lookalikes.rs`  | Same-named local and external lookalikes of the facades stay silent         |
-| `pass_facade_macros.rs`           | `log::info!` and `tracing::info!` joins receive no diagnostic               |
+| Fixture                            | Expected result                                                             |
+| ---------------------------------- | --------------------------------------------------------------------------- |
+| `pass_literal_macro_capture.rs`    | A `$l:literal` matcher substituting a joined literal receives no diagnostic |
+| `pass_expanded_item.rs`            | A joined literal inside an expanded item receives no diagnostic             |
+| `pass_expanded_statement.rs`       | A joined literal inside an expanded statement receives no diagnostic        |
+| `pass_derive_generated_impl.rs`    | A joined literal in derive output receives no diagnostic                    |
+| `pass_nested_expansion.rs`         | A joined literal two expansions deep receives no diagnostic                 |
+| `pass_generated_source_file.rs`    | A joined literal in `include!()`-ed generated source receives no diagnostic |
+| `pass_generated_format_string.rs`  | `concat!()` and `include_str!()` format strings receive no diagnostic       |
+| `pass_shadowed_println.rs`         | A crate defining its own `println!` disables the lint for that crate        |
+| `fail_glob_import*.rs`             | A crate with a source glob is offered a qualified `concat!`                 |
+| `fail_nested_glob_import.rs`       | A nested glob is treated like a root one                                    |
+| `fail_macro_glob_import.rs`        | A macro-produced glob, as from `#[rstest]`, does not silence the crate      |
+| `fail_glob_without_std_prelude.rs` | Without the `std` prelude, a glob withholds format strings only             |
+| `pass_local_macro_lookalikes.rs`   | Same-named local and external lookalikes of the facades stay silent         |
+| `pass_facade_macros.rs`            | `log::info!` and `tracing::info!` joins receive no diagnostic               |
 
 Each has a paired control that inverts its gate, per §UI passes. The control is
 an acceptance requirement in its own right, not an optional extra: a silence

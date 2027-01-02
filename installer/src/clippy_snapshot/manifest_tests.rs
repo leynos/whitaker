@@ -33,10 +33,13 @@ fn embedded_toolchain_matches_rust_toolchain_file() {
     let expected = format!("channel = \"{}\"", manifest.toolchain);
     assert!(
         toolchain_file.lines().any(|line| line.trim() == expected),
-        "rust-toolchain.toml must pin {toolchain}, the toolchain embedded in \
-         installer/clippy-snapshot.toml. The installer takes its toolchain generation from that \
-         manifest, so the two move together: follow \"Rust toolchain bump runbook\" in \
-         docs/developers-guide.md, which changes both in one commit.",
+        concat!(
+            "rust-toolchain.toml must pin {toolchain}, the toolchain embedded in ",
+            "installer/clippy-snapshot.toml. The installer takes its toolchain generation ",
+            "from that manifest, so the two move together: follow ",
+            "\"Rust toolchain bump runbook\" in ",
+            "docs/developers-guide.md, which changes both in one commit.",
+        ),
         toolchain = manifest.toolchain
     );
 }

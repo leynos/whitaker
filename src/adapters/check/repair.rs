@@ -289,10 +289,12 @@ pub(super) fn recorded_suite_pin(
         // rolling tip would silently change which lints run, so the choice
         // goes back to the user as an explicit `whitaker install`.
         Err(BootstrapError::Metadata { .. }) => Err(CheckRepairError::Install {
-            message: "the installed lint-suite pin cannot be read, so an automatic repair would \
-                      change which lints run; run `whitaker install` to choose the suite \
-                      explicitly"
-                .to_owned(),
+            message: concat!(
+                "the installed lint-suite pin cannot be read, so an automatic repair would ",
+                "change which lints run; run `whitaker install` to choose the suite ",
+                "explicitly",
+            )
+            .to_owned(),
         }),
         Err(error) => Err(CheckRepairError::Host {
             message: error.to_string(),

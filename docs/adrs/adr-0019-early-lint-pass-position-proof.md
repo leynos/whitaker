@@ -10,6 +10,9 @@ wrapper depth zero, or it arrived through a known compiler built-in macro, or
 the crate is silent — rather than an attempt to identify which macro produced
 it.
 
+Amended (2026-12-24): a glob import no longer silences the crate. See
+[Amendments](#amendments).
+
 ## Date
 
 2026-08-21.
@@ -167,6 +170,45 @@ See the early-pass registration addendum in the
   than relying on the adapter's ordinary tests.
 - Every later early lint inherits the registration shape and the
   descriptor/registration split.
+
+## Amendments
+
+2026-12-24: a glob import changes the spelling of the suggestion instead of
+silencing the crate
+([issue 772](https://github.com/leynos/whitaker/issues/772)). The position
+test, the registration and the opt-out for definite bindings are unchanged. The
+text above records the original decision.
+
+Treating a glob as shadowing left every crate with `#[rstest]` cases unchecked,
+since each case expands to `use super::*`. A glob endangers the suggested call,
+not the diagnosis, so the survey now records the two facts apart.
+
+- A `macro_rules!` or `macro` definition, a `use` binding a listed name, or a
+  `#[macro_use] extern crate` still silences the crate. `macro` items reach the
+  scanner as `ItemKind::MacroDef`, so the gap the decision outcome records for
+  them does not exist.
+- With a source glob in the crate, the suggestion is `::core::concat!(…)`.
+  Edition 2015 cannot name `::core` unless the crate is `#![no_std]` (E0433),
+  so there it is `::std::concat!(…)`. Without a glob it stays `concat!(…)`.
+- A glob cannot quietly take over a format macro's name where the standard
+  prelude also binds it: rustc rejects the use with `E0659`. In a `#![no_std]`
+  or `#![no_core]` crate, or one with `#[no_implicit_prelude]` anywhere, there
+  may be no such second binding, and the glob's macro then wins silently. A
+  crate with both a glob and such an attribute therefore reports plain literals
+  only, not format strings.
+
+On `nightly-2026-05-28`, probes of all 18 format macro names in editions 2015,
+2018, 2021 and 2024 gave `E0659` for a glob at the crate root, in a nested
+module, in a block and produced by a macro; for `#[macro_export]` macros and
+re-exports reached by glob. Under `#![no_std]`, `print`, `println`, `eprint`,
+`eprintln` and `format` resolved to the glob's macro with no error. Under
+`#![no_implicit_prelude]` every name but `assert`, `format_args`, `panic` and
+`unreachable` did. The rule withholds every format string in those crates
+rather than tracking the list, which the compiler may change.
+
+Reading the expansion's `macro_def_id` to prove that a macro comes from `core`
+or `std` was rejected for now: an `EarlyContext` has no `TyCtxt` to name the
+defining crate.
 
 ## References
 

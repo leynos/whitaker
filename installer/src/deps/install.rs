@@ -203,9 +203,11 @@ fn refuse_when_no_repository_attempt(
     if context.no_source_fallback {
         return Err(InstallerError::SourceFallbackForbidden {
             artefact: format!("a published {} archive", tool.package),
-            reason: "no repository install was attempted, because the base directories could not \
-                     be resolved"
-                .to_owned(),
+            reason: concat!(
+                "no repository install was attempted, because the base directories could not ",
+                "be resolved",
+            )
+            .to_owned(),
         });
     }
     Ok(())

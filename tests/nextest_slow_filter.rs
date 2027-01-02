@@ -132,8 +132,10 @@ fn the_installer_manifest_leaves_test_discovery_to_the_layout() {
     assert_eq!(
         package_name(&manifest).as_deref(),
         Some("whitaker-installer"),
-        "the package clause in REQUIRED_DEFAULT_FILTER names `whitaker-installer`; a renamed \
-         installer package would leave the slow-test exclusion pointing at nothing"
+        concat!(
+            "the package clause in REQUIRED_DEFAULT_FILTER names `whitaker-installer`; a renamed ",
+            "installer package would leave the slow-test exclusion pointing at nothing",
+        )
     );
     let declared = declared_test_targets_from(&manifest);
     assert!(
@@ -144,8 +146,10 @@ fn the_installer_manifest_leaves_test_discovery_to_the_layout() {
     );
     assert!(
         !disables_test_auto_discovery(&manifest),
-        "the installer manifest sets `[package] autotests = false`, so Cargo's scan no longer \
-         matches the pinned inventory; remove the setting"
+        concat!(
+            "the installer manifest sets `[package] autotests = false`, so Cargo's scan no longer ",
+            "matches the pinned inventory; remove the setting",
+        )
     );
 }
 

@@ -127,8 +127,10 @@ fn an_uninspectable_record_forwards_through_the_bootstrap() {
     assert_eq!(
         forward_source(Some(&dirs)),
         ForwardSource::Bootstrap,
-        "a record that cannot be inspected must still route through the bootstrap, so the run \
-         reports the defect instead of silently falling back"
+        concat!(
+            "a record that cannot be inspected must still route through the bootstrap, so the run ",
+            "reports the defect instead of silently falling back",
+        )
     );
 }
 

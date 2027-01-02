@@ -155,8 +155,10 @@ fn non_excluded_crate_diagnostics_match_snapshot() -> anyhow::Result<()> {
         .collect::<Result<Vec<_>, _>>()
         .with_context(|| {
             format!(
-                "non_excluded_crate_diagnostics_match_snapshot produced malformed cargo \
-                 output\nstderr:\n{}",
+                concat!(
+                    "non_excluded_crate_diagnostics_match_snapshot produced malformed cargo ",
+                    "output\nstderr:\n{}",
+                ),
                 result.stderr
             )
         })?;
