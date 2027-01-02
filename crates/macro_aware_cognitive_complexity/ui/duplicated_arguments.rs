@@ -59,13 +59,6 @@ pub mod fixture {
     /// Scores 1: the run of `&&`.
     pub fn duplicated_operators(a: bool, b: bool) { twice!(a && b); }
 
-    /// Charge a duplicated `let ... else` once.
-    ///
-    /// Scores 1: the failure block.
-    pub fn duplicated_let_else(value: Option<u8>) {
-        twice!({ let Some(_inner) = value else { return } ; });
-    }
-
     /// Charge two different call sites separately.
     ///
     /// Scores 4: two different `if`s and their `else`s, one pair per call.

@@ -3,7 +3,7 @@
 //! An `async fn` is unwrapped out of its coroutine closure before scoring, and
 //! every other function scores its own body value. The walk itself is the
 //! shared Sonar walk; this module adds what is particular to this lint. A `?`
-//! is free, a node a macro copied is charged once, and an `async` block or
+//! and a `let ... else` are free, a node a macro copied is charged once, and an `async` block or
 //! closure the author did not write adds no level of nesting. Authored closures
 //! are walked as part of the enclosing function, and nested `fn` items are not.
 
@@ -17,7 +17,7 @@ use whitaker_lint_core::{
     hir::{
         async_fn_body,
         node_origin::node_origin,
-        sonar_walk::{self, Charging, SonarWalker},
+        sonar_walk::{self, SonarWalker},
         written::{is_unwritten_construct, is_unwritten_wrapper},
     },
 };
@@ -89,19 +89,18 @@ impl<'v> SonarWalker<'v> for ComplexityWalker<'_, 'v> {
         node_origin(expr.span).is_generated() || is_unwritten_construct(self.cx, expr)
     }
 
+    /// Sonar does not charge a `let ... else`.
+    fn charges_let_else(&self) -> bool { false }
+
     /// A macro that duplicates its argument puts the same authored node in the
     /// expansion more than once, as `tracing` does with its `log` feature.
-    fn admit(&mut self, node: Charging<'v>) -> bool {
-        let (span, construct) = match node {
-            Charging::LetElse(stmt) => (stmt.span, Construct::LetElse),
-            Charging::Expr(expr) => (expr.span, construct_of(expr)),
-        };
+    fn admit(&mut self, expr: &'v Expr<'v>) -> bool {
         let site = Site {
-            construct,
-            lo: span.lo().0,
-            hi: span.hi().0,
+            construct: construct_of(expr),
+            lo: expr.span.lo().0,
+            hi: expr.span.hi().0,
         };
-        self.ledger.claim(site, node_origin(span)) == Claim::First
+        self.ledger.claim(site, node_origin(expr.span)) == Claim::First
     }
 
     fn is_depthless(&mut self, expr: &'v Expr<'v>) -> bool { is_unwritten_wrapper(self.cx, expr) }

@@ -22,15 +22,6 @@ use crate::{
     is_generated,
 };
 
-/// A node the walk is about to charge.
-#[derive(Clone, Copy, Debug)]
-pub enum Charging<'v> {
-    /// An `if`, `match`, loop, labelled jump or boolean run.
-    Expr(&'v Expr<'v>),
-    /// A `let ... else`, charged at its failure block.
-    LetElse(&'v Stmt<'v>),
-}
-
 /// A visitor that charges one function body under the Sonar model.
 ///
 /// Every method but [`Self::charged_boolean`] has a default that reproduces the
@@ -47,6 +38,10 @@ pub trait SonarWalker<'v>: Visitor<'v, Result = ()> + HasSinks {
     /// charges nor nests.
     fn is_macro_written(&mut self, expr: &'v Expr<'v>) -> bool { is_generated(expr.span) }
 
+    /// Report whether the failure block of a `let ... else` charges, and
+    /// opens a level of nesting.
+    fn charges_let_else(&self) -> bool { true }
+
     /// Record whatever else the consumer collects from one expression.
     fn observe_expr(&mut self, _expr: &'v Expr<'v>, _generated: bool) {}
 
@@ -57,7 +52,7 @@ pub trait SonarWalker<'v>: Visitor<'v, Result = ()> + HasSinks {
     ///
     /// Answering `false` skips the node and everything under it, which is how a
     /// consumer leaves out a second copy of one authored node.
-    fn admit(&mut self, _node: Charging<'v>) -> bool { true }
+    fn admit(&mut self, _expr: &'v Expr<'v>) -> bool { true }
 
     /// Report whether a closure or `async` block the classifier calls
     /// [`CcEvent::NestingOnly`] should open no nesting level.
@@ -102,13 +97,10 @@ pub fn visit_stmt<'v, W: SonarWalker<'v>>(walker: &mut W, stmt: &'v Stmt<'v>) {
     // the `Let` expression node is also the condition of `if let` and
     // `while let`, where the enclosing `If` or `Loop` already charges, so
     // classifying the node itself would double-count those two forms.
-    let Some(else_block) = local.els else {
+    let Some(else_block) = local.els.filter(|_| walker.charges_let_else()) else {
         intravisit::walk_stmt(walker, stmt);
         return;
     };
-    if !walker.admit(Charging::LetElse(stmt)) {
-        return;
-    }
     intravisit::walk_pat(walker, local.pat);
     // The initializer runs before the pattern can fail, so it is visited at
     // the enclosing depth; only the else block carries the nesting penalty.
@@ -141,7 +133,7 @@ fn visit_boolean<'v, W: SonarWalker<'v>>(walker: &mut W, expr: &'v Expr<'v>) -> 
     if charges.is_empty() {
         return false;
     }
-    if !walker.admit(Charging::Expr(expr)) {
+    if !walker.admit(expr) {
         return true;
     }
     for _ in 0..charges.charge() {
@@ -165,7 +157,7 @@ fn visit_charged<'v, W: SonarWalker<'v>>(
     event: CcEvent,
     generated: bool,
 ) {
-    if event != CcEvent::NestingOnly && !generated && !walker.admit(Charging::Expr(expr)) {
+    if event != CcEvent::NestingOnly && !generated && !walker.admit(expr) {
         return;
     }
     match event {
@@ -208,7 +200,7 @@ fn visit_if<'v, W: SonarWalker<'v>>(walker: &mut W, expr: &'v Expr<'v>, is_else_
     };
     let generated = walker.is_macro_written(expr);
     walker.observe_expr(expr, generated);
-    if !generated && !walker.admit(Charging::Expr(expr)) {
+    if !generated && !walker.admit(expr) {
         return;
     }
     let event = if is_else_branch {

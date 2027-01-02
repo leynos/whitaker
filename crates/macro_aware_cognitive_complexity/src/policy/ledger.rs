@@ -78,8 +78,6 @@ pub enum Construct {
     Boolean,
     /// A labelled `break` or `continue`.
     Jump,
-    /// The failure block of a `let ... else`.
-    LetElse,
 }
 
 impl ChargeLedger {

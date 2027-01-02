@@ -468,6 +468,22 @@ That keeps Clippy's scores as a test oracle (§11.4) and lets
 `model = "sonar"`. It drives `CognitiveComplexityBuilder` from the same
 classifier.
 
+#### 7.4.1. Amendment: the Sonar model replaces the table above
+
+On 2 January 2027 SonarQube was made the model for this lint, so the Clippy
+arithmetic above is no longer what the lint computes. The lint scores with the
+Sonar mapping that `brain_type` uses, in `whitaker_lint_core::hir::sonar_walk`,
+and has no return credit or baseline. `?`, `return` and `.await` cost nothing.
+
+- **`let ... else` is free**, with no increment and no extra depth for its
+  failure block, as in SonarQube's Rust analyser. Control flow written inside
+  that block counts at the surrounding depth. `brain_type` keeps its own
+  charge; the walk takes it as a parameter, as it does the charge for `?`.
+- **Departure from Sonar: a nested `fn` item stays a unit of its own.** Sonar
+  adds its contents to the enclosing function one level deeper. A nested `fn`
+  captures nothing and is already scored where it is written, so counting it
+  again would report the same code twice. This choice may be revisited.
+
 ### 7.5. Function and closure selection
 
 - **Bodies.** Use `check_fn` for item functions, methods and closures, as

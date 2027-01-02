@@ -280,9 +280,11 @@ pub mod fixture {
     // 3: the `while` and two runs of operators.
     pub fn operator_runs(a: bool, b: bool, c: bool) { while a && b || c { return; } }
 
-    // 3: the `if`, and the `let ... else` one level deep.
+    // 3: the outer `if`, and the `if` inside the failure block one level deep.
+    // The `let ... else` is free and adds no depth, so that `if` costs 2 and
+    // not 3.
     pub fn nested_let_else(value: Option<u8>, flag: bool) {
-        if flag { let Some(_v) = value else { return }; }
+        if flag { let Some(_v) = value else { if flag { return } return }; }
     }
 
     // 1: recursion is not charged.
