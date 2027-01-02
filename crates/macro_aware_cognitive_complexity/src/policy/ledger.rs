@@ -18,8 +18,13 @@ use whitaker_common::node_origin::NodeOrigin;
 /// # Examples
 ///
 /// ```
-/// use macro_aware_cognitive_complexity::policy::{ChargeLedger, Claim, Construct, Site};
-/// use whitaker_common::node_origin::NodeOrigin;
+/// use macro_aware_cognitive_complexity::policy::{
+///     ChargeLedger,
+///     Claim,
+///     Construct,
+///     NodeOrigin,
+///     Site,
+/// };
 ///
 /// let mut ledger = ChargeLedger::default();
 /// let head = Site {

@@ -11,6 +11,8 @@ mod ledger;
 mod tests;
 
 pub use ledger::{ChargeLedger, Claim, Construct, Site};
+/// Re-exported so that a caller names the same type the ledger was built with.
+pub use whitaker_common::node_origin::NodeOrigin;
 
 /// Report whether the source at an `async` block's span reads as one.
 ///
