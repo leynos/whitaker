@@ -60,6 +60,9 @@ pub fn run<E: CommandExecutor>(
     let corpus = load_corpus(corpus_root)?;
     let fixture_count = check_corpus(&corpus)?;
     let expected = expected_identities(&corpus);
+    // The probe packages are written before the read-only identity query and
+    // the first compile, so the write step is explicit at this boundary.
+    executor.prepare_probe()?;
     let toolchain = probe_with_expected(executor, &expected)?;
     let mut lines = vec![
         toolchain_line(&toolchain, &expected),

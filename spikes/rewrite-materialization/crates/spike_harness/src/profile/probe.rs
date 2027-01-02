@@ -17,6 +17,11 @@ pub struct ToolchainProbe {
 
 /// Check `rustc -vV` against every manifest's commit, then probe the profiles.
 ///
+/// This is a query path: it writes no files. The caller must have run
+/// [`CommandExecutor::prepare_probe`] first so the probe packages exist before
+/// the first compile; `fixture_run::run` and `pipeline::run_pipeline` do so
+/// explicitly before calling this function.
+///
 /// A commit that does not match, or cannot be read, makes both profiles
 /// `unavailable`, as decision `D5` requires: a silent toolchain fallback
 /// would make every Polonius outcome a lie.
@@ -28,9 +33,6 @@ pub fn probe_with_expected<E: CommandExecutor>(
     executor: &mut E,
     expected: &[(String, String)],
 ) -> Result<ToolchainProbe, HarnessError> {
-    // The commit query is read-only, so the probe's write step runs first and
-    // the query and every later compile see the prepared packages.
-    executor.prepare_probe()?;
     let commit = executor.compiler_commit()?;
     let Some(found) = commit.clone() else {
         return Ok(ToolchainProbe {
@@ -116,8 +118,9 @@ pub fn polonius_flags() -> Vec<String> { vec![String::from("-Zpolonius=next")] }
 
 /// Probe the host's compiler and select both profiles' flags.
 ///
-/// The caller must already have run [`CommandExecutor::prepare_probe`];
-/// `probe_with_expected` does so before calling this function.
+/// The caller must already have run [`CommandExecutor::prepare_probe`] and
+/// [`CommandExecutor::compiler_commit`]; `probe_with_expected` does the latter
+/// after the caller's prepare step.
 ///
 /// # Errors
 ///

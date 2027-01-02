@@ -204,6 +204,9 @@ fn when_capability_probe(world: &CorpusWorld) {
         camino::Utf8PathBuf::from_path_buf(run_root.clone()).expect("UTF-8"),
         camino::Utf8PathBuf::from_path_buf(run_root.join("packages")).expect("UTF-8"),
     );
+    executor
+        .prepare_probe()
+        .expect("the probe packages must be written");
     let result = probe_with_expected(&mut executor, &[])
         .expect("the probe must run")
         .result;

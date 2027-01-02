@@ -241,8 +241,10 @@ pub trait CommandExecutor {
     /// Write the packages the capability probe compiles.
     ///
     /// This is the probe's explicit write step. Production writes the control
-    /// and canary packages; a fake executor has nothing to write.
-    /// [`probe_with_expected`] calls it before the first compile.
+    /// and canary packages; a fake executor has nothing to write. The profile
+    /// runners ([`crate::fixture_run::run`] and
+    /// [`crate::pipeline::run_pipeline`]) call it before
+    /// [`probe_with_expected`], which is a query path.
     ///
     /// # Errors
     ///

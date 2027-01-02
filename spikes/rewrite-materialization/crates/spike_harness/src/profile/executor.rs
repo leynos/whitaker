@@ -387,5 +387,8 @@ mod identity_tests;
 #[path = "nested_build_tests.rs"]
 mod nested_build_tests;
 #[cfg(test)]
+#[path = "proxy_tests.rs"]
+mod proxy_tests;
+#[cfg(test)]
 #[path = "executor_tests.rs"]
 mod tests;

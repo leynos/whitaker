@@ -126,7 +126,7 @@ fn pinned_answers() -> Vec<((&'static str, &'static [&'static str]), CompileRepo
     ]
 }
 
-/// Prepare `executor` and run the profile probe, as `probe_with_expected` does.
+/// Prepare `executor` and run the profile probe, as the callers do.
 fn prepared_probe(executor: &mut FakeExecutor) -> Result<ProbeResult, HarnessError> {
     executor.prepare_probe()?;
     probe(executor)
@@ -322,10 +322,19 @@ fn the_capability_probe_always_tries_no_flag_first() {
     );
 }
 
+/// Prepare `executor` and run the toolchain probe against `expected`.
+fn prepared_toolchain_probe(
+    executor: &mut FakeExecutor,
+    expected: &[(String, String)],
+) -> Result<ToolchainProbe, HarnessError> {
+    executor.prepare_probe()?;
+    probe_with_expected(executor, expected)
+}
+
 #[test]
 fn a_toolchain_mismatch_makes_both_profiles_unavailable() {
     let mut executor = FakeExecutor::new(pinned_answers());
-    let probe = probe_with_expected(
+    let probe = prepared_toolchain_probe(
         &mut executor,
         &[(String::from("own001"), String::from("deadbeef0"))],
     )
@@ -344,7 +353,7 @@ fn a_toolchain_mismatch_makes_both_profiles_unavailable() {
 #[test]
 fn a_matching_toolchain_still_probes_both_profiles() {
     let mut executor = FakeExecutor::new(pinned_answers());
-    let probe = probe_with_expected(
+    let probe = prepared_toolchain_probe(
         &mut executor,
         &[(String::from("own001"), String::from("57d06900f"))],
     )
@@ -358,10 +367,11 @@ fn a_matching_toolchain_still_probes_both_profiles() {
 #[test]
 fn the_toolchain_probe_prepares_packages_before_any_compile() {
     // `FakeExecutor::compile` refuses to run until `prepare_probe` has run,
-    // so a successful toolchain probe proves the probe's write step runs
-    // before the first compile, and the commit query does not depend on it.
+    // so a successful toolchain probe through `prepared_toolchain_probe`
+    // proves the probe's write step runs before the first compile, and the
+    // commit query does not depend on it.
     let mut executor = FakeExecutor::new(pinned_answers());
-    let probe = probe_with_expected(
+    let probe = prepared_toolchain_probe(
         &mut executor,
         &[(String::from("own001"), String::from("57d06900f"))],
     )
@@ -369,5 +379,22 @@ fn the_toolchain_probe_prepares_packages_before_any_compile() {
     assert!(
         matches!(probe.result, ProbeResult::Available { .. }),
         "the prepared probe must select both profiles, got {probe:?}"
+    );
+}
+
+#[test]
+fn probe_with_expected_writes_nothing_and_needs_a_prepared_executor() {
+    // The probe is a query path: called without `prepare_probe` it must fail
+    // on the first compile because the fake refuses to compile before the
+    // write step, while `compiler_commit` still answers.
+    let mut executor = FakeExecutor::new(pinned_answers());
+    let failure = probe_with_expected(
+        &mut executor,
+        &[(String::from("own001"), String::from("57d06900f"))],
+    );
+    let message = failure.expect_err("an unprepared executor must fail the probe");
+    assert!(
+        message.to_string().contains("prepare_probe"),
+        "the failure must name the missing prepare_probe step, got: {message}"
     );
 }

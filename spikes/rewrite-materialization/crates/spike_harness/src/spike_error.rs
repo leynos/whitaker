@@ -153,6 +153,12 @@ pub enum HarnessError {
         /// The operating system's message.
         message: String,
     },
+    /// No usable `rustc` executable could be resolved from the search path.
+    #[error("cannot resolve `rustc`: {message}")]
+    CompilerResolution {
+        /// What the resolver inspected and why no candidate was usable.
+        message: String,
+    },
     /// A compiler run produced no evidence that the crate was built.
     #[error("the compiler reported success for `{package}` but built no library")]
     NoArtefact {
@@ -185,6 +191,7 @@ impl HarnessError {
             Self::OutcomeVersion { .. } => "spike.harness.outcome.version",
             Self::ToolchainMismatch { .. } => "spike.harness.toolchain.mismatch",
             Self::Compiler { .. } => "spike.harness.compiler.run",
+            Self::CompilerResolution { .. } => "spike.harness.compiler.resolve",
             Self::NoArtefact { .. } => "spike.harness.compiler.no_artefact",
         }
     }
@@ -290,6 +297,9 @@ mod tests {
             },
             HarnessError::Compiler {
                 message: String::from("offline"),
+            },
+            HarnessError::CompilerResolution {
+                message: String::from("no absolute executable on PATH"),
             },
             HarnessError::NoArtefact {
                 package: String::from("probe_lib"),

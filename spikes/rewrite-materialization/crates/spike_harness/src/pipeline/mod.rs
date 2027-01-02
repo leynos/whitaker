@@ -82,6 +82,9 @@ pub fn run_pipeline<E: CommandExecutor>(
 ) -> Result<SpikeReport, HarnessError> {
     let corpus = load_corpus(inputs.fixture_root)?;
     let expected = expected_identities(&corpus);
+    // The probe packages are written before the read-only identity query and
+    // the first compile, so the write step is explicit at this boundary.
+    executor.prepare_probe()?;
     let toolchain = probe_with_expected(executor, &expected)?;
     let mut fixtures = Vec::with_capacity(corpus.fixtures.len());
     for loaded in &corpus.fixtures {

@@ -59,7 +59,15 @@ impl Runtime {
     /// Read the runtime settings from the process environment.
     fn from_environment() -> Result<Self, String> {
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| String::from("cargo"));
-        let rustc = spike_harness::profile::resolve_rustc(std::env::var_os("PATH").as_deref());
+        let current_dir = std::env::current_dir()
+            .map_err(|error| format!("cannot read the working directory: {error}"))?;
+        let working_directory = camino::Utf8PathBuf::from_path_buf(current_dir)
+            .map_err(|raw| format!("the working directory `{}` is not UTF-8", raw.display()))?;
+        let rustc = spike_harness::profile::resolve_rustc(
+            std::env::var_os("PATH").as_deref(),
+            &working_directory,
+        )
+        .map_err(|error| format!("cannot resolve an absolute `rustc` on PATH: {error}"))?;
         let target_dir = target_directory(std::env::var("CARGO_TARGET_DIR").ok());
         let environment_names = std::env::vars_os()
             .map(|(name, _)| name.to_string_lossy().into_owned())

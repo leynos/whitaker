@@ -342,17 +342,17 @@ documentation net lines**, and asked for a record of how the budget was spent
 and what was done to reduce duplication, NIH, and unnecessary code. Fixture
 data (1,200) and configuration (450) are unchanged. The raised ceilings are
 recorded in the ExecPlan's `Tolerances` section and in its dated addendum
-(D15). The final repaired head measures **166 files, 24,658 code, 1,106 fixture
-data, 315 configuration, and 2,408 documentation net** against the raised
+(D15). The final repaired head measures **167 files, 24,962 code, 1,106 fixture
+data, 315 configuration, and 2,465 documentation net** against the raised
 ceilings: files within 200, code within 30,000, documentation within 3,000.
 (The figure was 2,232 at `f96b3f3c5` before the round-32/round-33 code and
 record changes; its earlier 2,179 was measured before the round-31 record text.
 The 2,280 figure was the round-32 head before the round-33 identity tests; the
-round-33 head measured 2,329, and the round-34 head 2,367. Each figure is
-measured with the same script that counts each round.) The table above
-preserves the twenty-seventh-round measurement under the original ceilings for
-history; the twenty-ninth-round figures and the reduction record are under
-"Twenty-ninth repair round" below.
+round-33 head measured 2,329, the round-34 head 2,367, the round-35 head 2,408,
+and the round-36 head 2,465. Each figure is measured with the same script that
+counts each round.) The table above preserves the twenty-seventh-round
+measurement under the original ceilings for history; the twenty-ninth-round
+figures and the reduction record are under "Twenty-ninth repair round" below.
 
 The `Measured in this round` column is the twenty-seventh-round working-tree
 measurement against `bfda74f9f`: 164 files, code 23,993, fixture data 1,106,
@@ -1777,6 +1777,63 @@ lines), and `profile/rustc_program.rs` holds the resolver and its parameterized
 unit tests (138 lines); every file stays within 400 lines.
 
 Evidence on this Linux host: `make spike-rewrite-test` passed **414 tests, 0
+skipped**; `make spike-rewrite-fixtures` reported four fixtures consistent;
+`make verus-rewrite-edit-plan` reported 18 verified, 0 errors;
+`make spike-rewrite-check` passes; `make check-fmt`, `make markdownlint`, and
+`make spelling` pass; local `cs check` reports 10.00 for each changed Rust
+file. macOS runtime evidence remains a maintainer check.
+
+## Thirty-sixth repair round: absolute compiler resolution and explicit probe writes
+
+The round-35 assessments of `f82b0333a`
+(`14-1-1-execplan-f82b0333a-20270102T1345Z`, reply comment 8307192313;
+`14-1-1-proof-f82b0333a-20270102T1345Z`, reply comment 8307227366) confirmed
+the proof and the documentation tally (166 files, 24,658 code, 1,106 fixture
+data, 315 configuration, 2,408 documentation at that head), and raised two
+findings:
+
+1. **A relative or empty `PATH` component could still produce a bare name.**
+   `resolve_rustc` returned `directory.join("rustc")` without making it
+   absolute; on Unix an empty `PATH` component denotes the current directory,
+   and the resolver could return the bare `rustc` name (or fall back to it),
+   which a Cargo proxy's `CARGO_HOME/bin` prepend could then move. The resolver
+   now takes the process working directory from the composition root, resolves
+   empty and relative components against it, requires an absolute UTF-8
+   executable, and returns `Result<Utf8PathBuf, HarnessError>`: a missing
+   search path, an unreadable candidate's metadata failure (any error other than
+   `NotFound`, which is a normal search-path miss), no absolute executable, or
+   a non-UTF-8 path each becomes a `HarnessError::CompilerResolution`
+   (`spike.harness.compiler.resolve`) that the composition root reports, so no
+   bare program name is ever passed to the query and the builds. The
+   empty-component regression
+   `the_identity_and_build_use_the_same_compiler_with_an_empty_path_component`
+   in `profile/proxy_tests.rs` runs a child with an empty first `PATH`
+   component, a working-directory `rustc`, a different `CARGO_HOME/bin` fake
+   and a later `PATH` fake, and real Cargo behind a prepending proxy; it
+   asserts the identity reports the working-directory compiler, the build
+   compiles through it, and neither other compiler runs. Resolver unit tests
+   cover empty and relative components, the first-executable rule, the
+   fail-closed cases, and a metadata failure that must surface rather than skip
+   to a later compiler.
+2. **`probe_with_expected` hid a write behind a query-named API.** The probe
+   packages write step (`prepare_probe`) now runs in the profile runners
+   (`fixture_run::run` and `pipeline::run_pipeline`) before the read-only
+   identity query; `probe_with_expected` is a query path that propagates only
+   the commit query and compile errors. Tests and the BDD step call
+   `prepare_probe` explicitly, and the public docs name the write step and its
+   callers. `probe_with_expected_writes_nothing_and_needs_a_prepared_executor`
+   calls the probe without the write step and asserts it fails naming the
+   missing `prepare_probe`.
+3. **Budget revision label.** The ExecPlan addendum attributed the final
+   figures to `37e6c86bd`; it now names the round-35 compiler-resolution
+   changes and records the head-by-head documentation totals.
+
+Testing split: the proxy and PATH-resolution regressions moved to
+`profile/proxy_tests.rs` (292 lines), `profile/nested_build_tests.rs` keeps the
+configuration pin tests (169 lines), and `profile/rustc_program.rs` holds the
+resolver and its unit tests (257 lines); every file stays within 400 lines.
+
+Evidence on this Linux host: `make spike-rewrite-test` passed **419 tests, 0
 skipped**; `make spike-rewrite-fixtures` reported four fixtures consistent;
 `make verus-rewrite-edit-plan` reported 18 verified, 0 errors;
 `make spike-rewrite-check` passes; `make check-fmt`, `make markdownlint`, and
