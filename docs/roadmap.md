@@ -1703,7 +1703,7 @@ acceptance corpus.
   [RFC 0011](rfcs/rfc-0011-weak-representations-at-domain-boundaries.md)
   §Rule-code allocation and
   [RFC 0012 amendment](rfcs/rfc-0012-amendment-state-machine-adt-and-protocol-coverage.md)
-  §Revised rule-code allocation. Requires 3.6.1.
+  §Revised rule-code allocation. Requires 3.6.1 and 3.6.2.
 - [ ] 17.1.2. Add `common::domain_model` with compiler-independent boundary,
   witness-disposition, source-use, field-role, finite-dimension, constraint,
   relation, partition, projection, construction-surface, protocol, and
@@ -1749,7 +1749,8 @@ acceptance corpus.
   direct discarded-witness forms for `?` and explicit matches, including
   resolved source and witness types plus inward-use labels. See
   [RFC 0011](rfcs/rfc-0011-weak-representations-at-domain-boundaries.md)
-  §Proposed rule: `discarded_parsed_value`. Requires 2.1.1, 17.1.2, and 17.1.3.
+  §Proposed rule: `discarded_parsed_value`. Requires 2.1.1, 17.1.1, 17.1.2, and
+  17.1.3.
 - [ ] 17.2.2. Add mutation, alias, parser-probe, source-retention, raw-boundary,
   test, and generated-code controls to `discarded_parsed_value`. Emit
   machine-applicable suggestions only for proven local binding rewrites. See
@@ -1880,15 +1881,15 @@ redundant-dimension, and primitive-projection rules (17.3.5 to 17.3.7).
 ### 17.5. Integration, documentation, and promotion
 
 - [ ] 17.5.1. Add implemented `DOMAIN` rules to the experimental suite with
-  independent feature gates, stable rule metadata, and diagnostic precedence
+  independent per-lint opt-in, stable rule metadata, and diagnostic precedence
   that emits one primary finding per correlated field group or protocol pair.
   See [RFC 0011](rfcs/rfc-0011-weak-representations-at-domain-boundaries.md)
   §Category, not monolith and
   [RFC 0014](rfcs/rfc-0014-fragile-types-and-invalid-state-encodings.md)
   §Diagnostic precedence and deduplication, and
   [RFC 0012 amendment](rfcs/rfc-0012-amendment-state-machine-adt-and-protocol-coverage.md)
-  §Diagnostic precedence. Requires 17.2.3 and the corresponding completed rule
-  tasks.
+  §Diagnostic precedence. Requires 17.1.1, 17.2.3, and the corresponding
+  completed rule tasks.
 - [ ] 17.5.2. Add English, Welsh, and Gaelic Fluent entries and structured
   diagnostic arguments for every implemented rule. See
   [RFC 0011](rfcs/rfc-0011-weak-representations-at-domain-boundaries.md)

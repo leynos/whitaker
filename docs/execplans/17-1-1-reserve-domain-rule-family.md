@@ -5,16 +5,16 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT (revised after expert design review; awaiting approval of the
-plan and of decisions D-1 to D-4; blocked on roadmap items 3.6.1 and 3.6.2)
+Status: DRAFT. The user accepted D-1 through D-4 on 2027-01-02. The revised
+plan still needs explicit approval. Start EP-M0 only after approval and after
+both 3.6.1 and 3.6.2 have merged to main.
 
-Roadmap item: 17.1.1 in `docs/roadmap.md`, governed by the normative
-`docs/roadmap-phase-17-domain-amendment.md`.
+Roadmap item 17.1.1 appears in [Phase 17](../roadmap.md).
 
 ## Purpose / big picture
 
 Whitaker is growing a family of domain-modelling lints, described in RFC 0011
-("Validate not, only parse") and RFC 0012 with its amendment. Every rule in
+("Validate not, only parse") and RFC 0014 as amended by RFC 0012. Every rule in
 that family will carry a stable code beginning with `DOMAIN`. Users will opt in
 with `whitaker check --experimental --select DOMAIN` or the equivalent
 `whitaker.toml` settings. Before the first rule exists, the family itself must
@@ -27,11 +27,10 @@ be registered so that:
    nothing, while a code such as `DOMAIN100` (in a gap) or `DOMAIN104`
    (reserved but not yet shipped) is rejected with a message that says which of
    the two it is; and
-3. registering the family is invisible to every existing user. Any
-   configuration that was valid before this change resolves to the same rules
-   for all non-`DOMAIN` families afterwards. The only way to gain a `DOMAIN`
-   rule is to name the family or one of its codes, or to select `ALL` with
-   experimental mode on.
+3. registration preserves the non-`DOMAIN` result for every previously
+   valid configuration. In experimental mode, explicit selection by family,
+   shipped code, canonical name or `ALL` can include experimental rules. Bare
+   `--experimental` cannot add an unpromoted DOMAIN rule.
 
 Point 3 is the contract this item exists to establish. The plan proves it in
 Verus (obligation `O-CONS`, in `Verification plan`) and checks the same
@@ -47,10 +46,10 @@ experimental = true
 select = ["DEFAULT", "DOMAIN"]
 ```
 
-If the same file sets `experimental = false`, resolution instead reports that
-`DOMAIN` selects only experimental rules and experimental mode is off. Once a
-`DOMAIN` rule ships, that notice is what stops a CI job that forgot
-`--experimental` from passing while running nothing.
+An empty family gives the same notice with experimental mode off. Once
+experimental rules ship, selecting only those rules without enabling
+experimental mode produces `RequiresExperimental` instead. Neither notice
+should obscure a validation error.
 
 Terms used throughout:
 
@@ -96,8 +95,8 @@ Terms used throughout:
   language-neutral identifiers and are never translated
   (`docs/whitaker-cli-design.md`: "Command names, rule codes, manifest keys,
   and JSON fields are stable and are never translated").
-- The bands are exactly those of RFC 0011 §Rule-code allocation, Table 1, as
-  restated by the Phase 17 amendment: `001`–`099`, `101`–`149`, `150`–`179`,
+- Use RFC 0012 §Revised rule-code allocation, which amends RFC 0014 and
+  refines RFC 0011. The bands are `001`–`099`, `101`–`149`, `150`–`179`,
   `180`–`199`, and `900`–`999`. Changing a boundary requires an RFC change.
 - `DOMAIN` must not enter `DEFAULT`. `ALL` includes `DOMAIN` rules only when
   experimental mode is on (RFC 0011 §Display name and selector).
@@ -109,8 +108,9 @@ Terms used throughout:
   existing (RFC 0011 §Category, not monolith). The three hand-maintained
   lint-crate lists (`installer/src/resolution.rs`, `Makefile` `LINT_CRATES`, and
   `.github/workflows/rolling-release.yml`) do not change.
-- The installer's own `--experimental` flag, which gates which lint crates are
-  installed, is out of scope and does not change.
+- Preserve ADR 0014. Do not change the installer, suite registration,
+  shared stage lists, driver hand-off or configuration schema in this item.
+  Neither a reserved code nor a grouped report is a driver lint name.
 - Selector tokens stay case-sensitive. Invalid casing is a configuration error
   and is never normalized (`docs/whitaker-cli-design.md` §Rule identifiers and
   selection model).
@@ -155,16 +155,13 @@ The ExecPlan file itself is excluded from every size count below.
   theorem statement to make it pass.
 - Iterations: if a gate still fails after three fix attempts, stop and
   escalate.
-- Ambiguity: if the CLI design, RFC 0011, and the Phase 17 amendment disagree
+- Ambiguity: if the CLI design, RFCs or ADR 0014 disagree
   about behaviour that a test would observe, stop and present the options.
 
 ## Risks
 
-- Risk: neither 3.6.1 nor 3.6.2 is merged, and no branch implements either as
-  of 2026-11-12. Severity: high. Likelihood: certain. Mitigation: D-1 orders
-  this work after both, EP-M0 is a go/no-go gate, and
-  `Interfaces and dependencies` lists what this item needs from them, so their
-  authors can see it.
+- Risk: both selector items remain unchecked on main. Severity: high.
+  Mitigation: wait for both merges and check the actual contracts in EP-M0.
 - Risk: a reserved code is renumbered before its rule ships, as the RFC 0012
   amendment already did when it moved `DOMAIN104` and `DOMAIN105` to
   `DOMAIN107` and `DOMAIN108`. Severity: medium. Likelihood: medium.
@@ -176,7 +173,7 @@ The ExecPlan file itself is excluded from every size count below.
   Mitigation: origin is recorded per rule now, the resolved selection exposes a
   lint-pass partition, and obligation `O-ORIGIN` tests that aggregate rules
   never appear in it.
-- Risk: per-rule promotion (amendment 17.5.4 names `DOMAIN001`, `DOMAIN101`,
+- Risk: per-rule promotion (roadmap 17.5.4 names `DOMAIN001`, `DOMAIN101`,
   and `DOMAIN106` first) collides with a family-wide opt-in policy. Severity:
   medium. Likelihood: high if the policy lived on the family. Mitigation: D-2
   makes explicit opt-in a per-rule property, checked by a catalogue test
@@ -186,16 +183,9 @@ The ExecPlan file itself is excluded from every size count below.
   projection relation on production code exhaustively over a bounded scope, and
   `.github/workflows/proofs.yml` gains the catalogue crate's path, so a change
   to the resolver re-runs the proof.
-- Risk: ADR numbers are allocated on unmerged branches. ADR 0013 and ADR 0014
-  exist on other branches, the 9.1.1 plan claims ADR 0015, and `main` already
-  has two `adr-0011-*` files. Severity: low. Likelihood: medium. Mitigation:
-  EP-M0 re-fetches every remote branch and scans for ADR claims before ADR 0016
-  is written.
-- Risk: the first `DOMAIN` rule ships without its code being registered,
-  because no roadmap item depends on 17.1.1. Severity: medium. Likelihood:
-  medium. Mitigation: D-1 proposes making amendment items 17.2.1 and 17.5.1
-  require 17.1.1. `Catalogue::validate` also rejects a `DOMAIN` rule outside a
-  band.
+- Risk: enabling every driver pass could bypass curated selection. Severity:
+  high. Mitigation: require 3.6.2 to reconcile the ADR 0014 hand-off with the
+  effective selection before extending it. Escalate any mismatch at EP-M0.
 
 ## Progress
 
@@ -206,7 +196,13 @@ The ExecPlan file itself is excluded from every size count below.
 - [x] (2026-11-12) Expert design review (structure and contracts; pre-mortem
   and alternatives; verification rigour). The verdict was "Revise", and this
   revision applies the findings (see the revision note).
-- [ ] User approval of the plan and of decisions D-1 to D-4.
+- [x] (2027-01-02) Rebased
+      [draft PR #613](https://github.com/leynos/whitaker/pull/613)
+  onto `abc5ab0f89ea`. Both plan commits replayed unchanged.
+- [x] (2027-01-02) Recorded user acceptance of D-1 through D-4 and corrected
+  the dependencies for 17.1.1, 17.2.1 and 17.5.1. All remain unchecked.
+- [ ] Explicit approval of this revised ExecPlan.
+- [ ] Confirm both selector milestones have merged to main.
 - [ ] EP-M0: prerequisite reconciliation, baseline snapshot, and gates.
 - [ ] EP-M1: band model, rule origin, and `DOMAIN` family registration.
 - [ ] EP-M2: Verus proof of conservative extension.
@@ -215,14 +211,10 @@ The ExecPlan file itself is excluded from every size count below.
 
 ## Surprises & discoveries
 
-- Observation: no rule-code, family, or selector-resolution code exists. The
-  only selection surface is
-  `Lint { select: Vec<String>, ignore: Vec<String>, experimental: bool }` in
-  `cli/src/settings.rs`. Its `Default` sets `select = ["DEFAULT"]`, so an absent
-  `select` cannot be told apart from an explicit one, and there is no
-  `extend-select` field. Evidence: `cli/src/settings.rs`, the `Lint` struct and
-  its `Default` impl. Impact: D-1. 3.6.2 must make `select` presence observable
-  for the implicit `--experimental` rule to work at all.
+- Observation: main has completed 3.5.2 and 3.6.3. The root check command
+  and configuration loader exist. In `cli/src/settings.rs`, `Lint::default`
+  still supplies `["DEFAULT"]`, masking absence. The selector prerequisites
+  must preserve presence for implicit curated selection.
 - Observation: `Lint` uses `deny_unknown_fields`, so RFC 0011's example
   `extend-select = ["DOMAIN"]` fails to load today. The RFC uses a kebab-case
   key, while other `whitaker.toml` keys are snake_case
@@ -234,68 +226,51 @@ The ExecPlan file itself is excluded from every size count below.
   for deprecation notices. Evidence: `cli/src/loader.rs`. Impact: the
   selection-notice channel is 3.6.2's to define, and this item adds
   `DOMAIN`-relevant cases to it rather than inventing a second channel.
-- Observation: `--experimental` exists today only on `whitaker-installer`,
-  where it gates which crates are installed. Evidence:
-  `installer/src/resolution.rs`, `EXPERIMENTAL_LINT_CRATES`. Impact: the
-  "experimental selector semantics" in this item belong to the `whitaker check`
-  selection model. The installer is untouched.
+- Observation: [ADR 0014](../adrs/adr-0014-per-lint-experimental-opt-in.md)
+  and the CLI design describe the boolean as enabling all experimental lints.
+  The design also distinguishes implicit from explicit selection, and roadmap
+  3.6.2 specifies a curated extension. Driver eligibility alone cannot
+  establish the selected set. Require 3.6.2 to document the effective result
+  for the boolean, the proposed `[lint].experimental_lints` list, explicit
+  selectors and ignores. If the merged contract can implicitly run a new
+  experimental DOMAIN rule, stop and return the conflict to 3.6.2.
 - Observation: "report" means two things in the sources. RFC 0011 calls
-  `DOMAIN900` a workspace report, whereas RFC 0012 and its amendment call
+  `DOMAIN900` a workspace report, whereas RFC 0014 and its amendment call
   `DOMAIN108` and `DOMAIN151` "report-only" rules even though they are lint
   passes in ordinary bands. Evidence: RFC 0012 amendment catalogue table.
   Impact: rule origin (`LintPass` versus `WorkspaceAggregate`) is kept separate
   from level.
-- Observation: RFC 0012 §Rule catalogue says the bands let selectors "later
+- Observation: RFC 0014 §Rule catalogue says the bands let selectors "later
   distinguish `DOMAIN0` and `DOMAIN1` prefixes if Whitaker adopts numeric
   prefix selection". The CLI design defines no numeric-prefix selector, and it
   says only "uppercase ASCII followed by digits" for codes. Impact: D-4, and
   the three-digit requirement on 3.6.1.
-- Observation: the Phase 17 amendment renumbers the integration items. The
-  former 17.4.x are now 17.5.x, and guide updates belong to amendment 17.5.3.
-  Evidence: `docs/roadmap-phase-17-domain-amendment.md` §17.5. Impact: EP-M4
-  writes only what this item changes, and leaves the full family guide to
-  17.5.3.
-- Observation: the 3.5.2 plan on branch
-  `3-5-2-whitaker-check-as-the-default-linting-path` claims ADR 0014, which
-  branch
-  `issue-529-separate-clippy-snapshot-policy-from-infrastructure-adapters` also
-  uses. Impact: outside this item. It shows that the EP-M0 ADR scan matters.
+- Observation: Phase 17 now lives in `docs/roadmap.md`. Task 17.4.1 owns
+  protocol summaries. Suite integration is 17.5.1 and the family guide is
+  17.5.3. The Mapsplice preview also renumbered unrelated Phase 2 tasks, so
+  this refresh takes only the three reviewed Phase 17 replacements.
+- Observation: ADR 0016 already covers question-mark branches. Allocate an
+  unused number at implementation time for any new banding decision.
 
 ## Decision log
 
-### D-1: wait for 3.6.1 and 3.6.2, and wire 17.1.1 into the roadmap (awaiting approval)
+### D-1: wait for 3.6.1 and 3.6.2, and wire 17.1.1 into the roadmap (accepted)
 
-- Decision: implement 17.1.1 only after both 3.6.1 and 3.6.2 merge. Change
-  17.1.1's `Requires` clause in `docs/roadmap.md` and in the Phase 17 amendment
-  from "3.6.1" to "3.6.1 and 3.6.2". Add 17.1.1 to the `Requires` clauses of
-  amendment items 17.2.1 and 17.5.1 (and the matching `docs/roadmap.md` items
-  17.2.1 and 17.4.1).
-- Rationale: "experimental selector semantics", meaning precedence and the
-  curated `--experimental` extension, are 3.6.2's (`docs/roadmap.md` 3.6.2).
-  Waiting removes any proof about code that does not exist and any parked tests
-  handed to another item. Nothing depends on 17.1.1, so the delay costs little,
-  while the reverse edges ensure the first `DOMAIN` rule cannot ship
-  unregistered.
-- Alternatives: (a) Split 17.1.1, landing the band model now and selector
-  integration later. Rejected, because the band model must attach to 3.6.1's
-  family type, which does not exist. (b) The panel's strongest alternative:
-  fold the `DOMAIN` row into 3.6.1 as data, and write the
-  conservative-extension property once in 3.6.2. It would mean less text and no
-  hand-off, at the cost of a larger 3.6.1 and 3.6.2 review and no standalone
-  record of the `DOMAIN` decisions. Rejected, because 3.6.1 and 3.6.2 are
-  planned separately and should stay reviewable. ADR 0016 keeps the decisions
-  on record either way. If the user prefers (b), this plan becomes input to
-  3.6.1 and 3.6.2.
-- Affected upstream: `docs/roadmap.md` and
-  `docs/roadmap-phase-17-domain-amendment.md`, edited with `mapsplice` in EP-M4.
-- Approving authority: the user. Date/Author: 2026-11-12, planning agent.
+- Decision: 17.1.1 requires both 3.6.1 and 3.6.2. Tasks 17.2.1 and 17.5.1
+  now require 17.1.1 alongside their existing prerequisites.
+- Rationale: 3.6.1 owns codes, families, grammar, `DEFAULT` and `ALL`.
+  Item 3.6.2 owns precedence, experimental eligibility, curated selection and
+  the shared notice channel. This item supplies band data, validation and
+  DOMAIN cases through those interfaces. Splitting registration off early would
+  require a speculative catalogue or deferred resolver tests.
+- Authority: user, 2027-01-02.
 
-### D-2: explicit opt-in is a per-rule property, checked for the whole family (awaiting approval)
+### D-2: explicit opt-in is a per-rule property, checked for the whole family (accepted)
 
 - Decision: every `DOMAIN` rule is registered as experimental, not in
   `DEFAULT`, and not in the curated experimental set. This is held per rule,
   using whatever flags 3.6.1 and 3.6.2 define. A catalogue test (`O-OPT-IN`)
-  asserts it for every `DOMAIN` rule. Promoting a rule (amendment 17.5.4) means
+  asserts it for every `DOMAIN` rule. Promoting a rule (roadmap 17.5.4) means
   changing its flags and the `O-OPT-IN` allow-list together, in one reviewed
   commit. There is no family-level experimental status or policy enum.
 - Rationale: RFC 0011 always shows `DOMAIN` selected explicitly
@@ -303,7 +278,7 @@ The ExecPlan file itself is excluded from every size count below.
   `allow`-level and report-only rules whose evidence model is still being
   calibrated, so a user who turned on `--experimental` for the curated suite
   should not silently get every future `DOMAIN` rule. Promotion is per rule
-  (amendment 17.5.4), so the property must be per rule as well. The proof shows
+  (roadmap 17.5.4), so the property must be per rule as well. The proof shows
   this is exactly the premise that makes conservative extension hold for a bare
   `--experimental` (hypothesis H-NOTCURATED in `O-CONS`).
 - Alternatives: (a) A family-level `ExplicitOptIn` policy. Rejected, because
@@ -315,9 +290,9 @@ The ExecPlan file itself is excluded from every size count below.
   selection model gains one sentence: experimental rules are curated
   individually, and `DOMAIN` rules are not curated during their experimental
   phase.
-- Approving authority: the user. Date/Author: 2026-11-12, planning agent.
+- Authority: user, 2027-01-02.
 
-### D-3: the family selector is valid; exact codes must name shipped rules (awaiting approval)
+### D-3: the family selector is valid; exact codes must name shipped rules (accepted)
 
 - Decision: `DOMAIN` is a valid selector even while it has no rules, and
   resolution reports `FamilyHasNoRules` when it expands to nothing. An exact
@@ -338,19 +313,19 @@ The ExecPlan file itself is excluded from every size count below.
 - Alternatives: accept reserved codes as inert selectors. Rejected after
   review. Combined with bands, it would weaken typo detection, and a reserved
   code could later bind silently to a renumbered rule.
-- Approving authority: the user. Date/Author: 2026-11-12, planning agent.
+- Authority: user, 2027-01-02.
 
-### D-4: no numeric-prefix selectors (awaiting approval)
+### D-4: no numeric-prefix selectors (accepted)
 
 - Decision: `DOMAIN0`, `DOMAIN1`, `DOMAIN10`, and other partial numeric forms
   are invalid tokens. The message says that numeric-prefix selection is not
   supported, and suggests `DOMAIN` or an exact code. Codes are fixed at three
   digits, so `DOMAIN0001` is also invalid.
 - Rationale: the CLI design defines five selector forms and no numeric
-  prefixes, and RFC 0012 makes them conditional ("if Whitaker adopts").
+  prefixes, and RFC 0014 makes them conditional ("if Whitaker adopts").
   Accepting more tokens later is backward compatible, whereas withdrawing
   accepted tokens is not.
-- Approving authority: the user. Date/Author: 2026-11-12, planning agent.
+- Authority: user, 2027-01-02.
 
 ### D-5: banding is an explicit, opt-in property of a family
 
@@ -363,7 +338,7 @@ The ExecPlan file itself is excluded from every size count below.
   messages, catalogue validation, and documentation read it, and nothing else
   may hard-code band boundaries. The table lives in the same crate as 3.6.1's
   rule codes, which must be one that the suite and lint crates can depend on.
-  This matters because amendment 17.5.1 needs "stable rule metadata" there, and
+  This matters because roadmap 17.5.1 needs "stable rule metadata" there, and
   RFC 0011 wants codes rendered in diagnostics. If 3.6.1 chose otherwise, the
   crate-home tolerance escalates.
 - Rationale: an explicit variant keeps unbanded families exactly as they were
@@ -396,8 +371,7 @@ The ExecPlan file itself is excluded from every size count below.
   `FamilyHasNoRules` is reported for a family selector that expands to no rules
   even in experimental mode. `RequiresExperimental` is reported for a selector
   that matches only experimental rules while experimental mode is off. If 3.6.2
-  already reports the second for all experimental rules, reuse it. If it does
-  not, add it generically, because the failure mode is not specific to `DOMAIN`.
+  lacks the shared mechanism, stop at EP-M0 and return that gap to 3.6.2.
 - Rationale: pre-mortem scenario 1 (see `Artefacts and notes`): a CI job
   selects `DOMAIN` without `--experimental`, passes, and runs nothing for
   months. Ruff leaves a selected preview rule silently inactive in the same
@@ -405,7 +379,8 @@ The ExecPlan file itself is excluded from every size count below.
 
 ## Outcomes & retrospective
 
-Not started. To be completed at each milestone and at the end.
+The refresh records four decisions and corrects the roadmap. It ships no rule,
+selector, test or proof. All implementation evidence remains pending.
 
 ## Context and orientation
 
@@ -423,14 +398,17 @@ The repository is a Cargo workspace. The parts that matter here:
 
   Integration tests live in `cli/tests/configuration/`, and unit tests sit
   beside their modules as `*_tests.rs` files.
-- `src/` is the root `whitaker` binary from roadmap item 3.5.1. It does not
-  yet depend on `whitaker-cli`. `whitaker check` arrives with 3.5.2.
-- `suite/src/lints.rs` registers lint passes as
-  `LintDescriptor { name, crate_name, pass }`. This item does not change it.
+- The root command dispatches to `src/cli/check/`. Reuse the binary test
+  support in `tests/e2e_check_support/` and the stream and exit-code tests.
+- `common/src/experimental.rs` validates canonical names with
+  `whitaker_common::experimental::resolve`. The suite declares every lint and
+  registers experimental passes for opted-in names. The driver receives
+  `[whitaker] experimental` in `dylint.toml` or via `DYLINT_TOML`. Preserve
+  unknown-name errors and redundant promoted-name notes. The installer's
+  `--experimental` remains a local enable-all build shortcut.
 - `verus/` holds standalone Verus proof sidecars that model production code;
   for example, `verus/whitaker_cli_dispatch.rs` models `src/cli/dispatch.rs`.
-  `scripts/run-verus.sh <group>` runs one group (`cli`, `clone-detector`,
-  `decomposition`, or `string-literals`), and `make verus` runs them all.
+  Use `scripts/run-verus.sh cli` for CLI sidecars and `make verus` for all.
   `.github/workflows/proofs.yml` runs `make verus` when files under its
   `paths:` list change.
 - After 3.6.1 and 3.6.2 land, the rule catalogue, selector parser, and
@@ -443,16 +421,16 @@ Documentation to read before starting:
   §Configuration model.
 - `docs/rfcs/rfc-0011-weak-representations-at-domain-boundaries.md`, §Family
   contract and §Configuration.
-- `docs/rfcs/rfc-0012-fragile-types-and-invalid-state-encodings.md`, §Rule
+- `docs/rfcs/rfc-0014-fragile-types-and-invalid-state-encodings.md`, §Rule
   catalogue, and
   `docs/rfcs/rfc-0012-amendment-state-machine-adt-and-protocol-coverage.md`,
   for the revised `DOMAIN101`–`DOMAIN108` and `DOMAIN151` catalogue.
-- `docs/roadmap-phase-17-domain-amendment.md`, which governs Phase 17
-  wording.
+- `docs/roadmap.md` Phase 17 and
+  `docs/adrs/adr-0014-per-lint-experimental-opt-in.md`.
 - `docs/adrs/adr-0008-ortho-config-cli-boundary.md` and
   `docs/adrs/adr-0012-whitaker-cli-boundary.md`.
 - `docs/whitaker-dylint-suite-design.md`, for how experimental lints are
-  registered and feature-gated.
+  declared and registered.
 - `docs/whitaker-clone-detector-design.md`, for the existing Verus sidecar
   conventions.
 - `docs/rust-testing-with-rstest-fixtures.md`,
@@ -461,26 +439,18 @@ Documentation to read before starting:
 - `docs/documentation-style-guide.md`, for the ADR format.
 - The ExecPlans for 3.6.1 and 3.6.2, once they exist.
 
-Skills to load:
-
-- `rust-router` first, then `rust-types-and-apis` for the band and origin
-  types;
-- `rust-unit-testing` for rstest, googletest, pretty_assertions, and insta;
-- `proptest` and `verus`;
-- `arch-decision-records` for ADR 0016;
-- `mapsplice` for the roadmap edits;
-- the `codegraph-mcp` tools, to find the catalogue, parser, and resolver and
-  their callers in EP-M0.
+Use Leta to locate the merged selector interfaces and callers. Fall back to
+CodeGraph as needed. Follow the Rust and documentation guidance in `AGENTS.md`.
 
 ## Conformance basis
 
-Upstream artefacts, at their revisions on `main` at commit `d9eb8a09`:
+Upstream artefacts, at their revisions on `main` at commit `abc5ab0f89ea`:
 
 - `docs/rfcs/rfc-0011-weak-representations-at-domain-boundaries.md` (status
   Proposed, updated 2026-08-30).
-- `docs/rfcs/rfc-0012-fragile-types-and-invalid-state-encodings.md` and its
+- `docs/rfcs/rfc-0014-fragile-types-and-invalid-state-encodings.md` and its
   amendment (status Proposed, created 2026-08-30).
-- `docs/roadmap-phase-17-domain-amendment.md`, normative for Phase 17.
+- `docs/roadmap.md` Phase 17 and accepted ADR 0014 (2026-11-15).
 - `docs/whitaker-cli-design.md` §Rule identifiers and selection model.
 - Roadmap items 3.6.1 and 3.6.2. Their merged ExecPlans and code join this
   basis at EP-M0.
@@ -490,8 +460,11 @@ design play that role.
 
 Traced requirements:
 
-- `RFC11-ALLOC`: the five `DOMAIN` bands and their purposes (RFC 0011,
-  Table 1).
+- `RFC12-ALLOC`: RFC 0012 §Revised rule-code allocation takes precedence.
+  The bands cover boundary refinement and proof retention, type state spaces
+  including semantic partitions, projections and invariant surfaces, local
+  protocol and lifecycle surfaces, reserved local domain-modelling rules, and
+  grouped crate and workspace reports, respectively.
 - `RFC11-NODEFAULT`: "`DOMAIN` should not enter `DEFAULT` during the
   experimental phase."
 - `RFC11-ALLEXP`: "`ALL` should include it only when experimental rules are
@@ -501,7 +474,7 @@ Traced requirements:
 - `AMEND-CATALOGUE`: the codes that RFC 0011 and the RFC 0012 amendment plan
   to use fall in their intended bands. These are `DOMAIN001`, `DOMAIN002`,
   `DOMAIN900`, `DOMAIN101`–`DOMAIN108`, and `DOMAIN151`.
-- `AMEND-PROMOTE`: rules are promoted individually (amendment 17.5.4).
+- `AMEND-PROMOTE`: rules are promoted individually (roadmap 17.5.4).
 - `CLI-FORMS`: the five selector forms (`DEFAULT`, `ALL`, family, exact code,
   and lint name).
 - `CLI-CASE`: tokens are case-sensitive, and invalid casing is a
@@ -514,7 +487,7 @@ Traced requirements:
 Trace chains:
 
 ```plaintext
-RFC11-ALLOC -> D-5 -> EP-M1 -> O-BAND-WF, O-BAND-TOTAL, O-CODE-FMT, O-ORIGIN
+RFC12-ALLOC -> D-5 -> EP-M1 -> O-BAND-WF, O-BAND-TOTAL, O-CODE-FMT, O-ORIGIN
 AMEND-CATALOGUE -> EP-M1 -> O-AMEND (planned_rfc_codes_fall_in_their_bands)
 RFC11-NODEFAULT, RFC11-ALLEXP, AMEND-PROMOTE -> D-2 -> EP-M1 -> O-OPT-IN
 RFC11-NODEFAULT, RFC11-ALLEXP, CLI-PREC, CLI-EXP-IMPLICIT -> D-2 -> EP-M2 -> O-CONS -> EP-M3 -> O-CONS-PROD
@@ -577,10 +550,14 @@ The `DOMAIN` extension `D` is a set of rules that satisfies these hypotheses:
 - H-NOTCURATED: no rule in `D` is `curated`.
 - H-EXPERIMENTAL: every rule in `D` is experimental.
 
-A selector *references* `DOMAIN` if it is `Family(DOMAIN)` or
-`Code(DOMAIN, n)`. A configuration is *DOMAIN-free* if none of its selectors
-references `DOMAIN`. Every configuration that was valid before this item is
-DOMAIN-free, because `DOMAIN` tokens did not parse before.
+A selector references the extension if it is `Family(DOMAIN)`,
+`Code(DOMAIN, n)` or `Name(s)` with `s ∈ names(D)`. A DOMAIN-free configuration
+contains no such selector in any list. Existing valid names resolve in `C`, so
+H-NAMES excludes collisions. Model any explicit per-lint inputs at the point
+where 3.6.2 translates them to effective selectors. If that translation cannot
+preserve the merged semantics, stop at EP-M0 and revise the model before
+proceeding. The hypotheses cover experimental additions. Promotion is a
+separate, deliberate change to the baseline.
 
 ### Obligations
 
@@ -601,15 +578,15 @@ exposes the real verification conditions.
 - `O-CONS-UNION` (lemma): both of the above lift to `expandAll` over any
   finite sequence. Prove by induction on the sequence length.
 - `O-CONS-PROJ` (theorem): for every DOMAIN-free `cfg` and every `e`,
-  `resolve(C ∪ D, cfg, e) \ D == resolve(C, cfg, e)`. Uses H-FAMILY, H-NAMES,
-  H-NODEFAULT, and H-NOTCURATED (the `None` branch). This holds even for `ALL`
-  with experimental mode on: registration only ever *adds* `DOMAIN` rules and
-  never changes which non-`DOMAIN` rules are selected or ignored, including when
-  `ignore` contains `ALL`.
+  `resolve(C ∪ D, cfg, e) \ D == resolve(C, cfg, e)`. Projection removes new
+  rules even if they enter through defaults or curation. This holds even for
+  `ALL` with experimental mode on: registration only ever *adds* `DOMAIN` rules
+  and never changes which non-`DOMAIN` rules are selected or ignored, including
+  when `ignore` contains `ALL`.
 - `O-CONS-FOLD` (corollary): for every DOMAIN-free `cfg`, if `¬e`, or if
   `All` appears neither in `cfg.sel.unwrap_or([])` nor in `cfg.ext`, then
   `resolve(C ∪ D, cfg, e) == resolve(C, cfg, e)`. Uses `O-CONS-PROJ`,
-  `O-CONS-DISJ-EXPAND`, and H-EXPERIMENTAL.
+  `O-CONS-DISJ-EXPAND`, H-EXPERIMENTAL and H-NOTCURATED for implicit selection.
 - `O-REACH` (witnesses): three concrete instances.
   - Inhabited antecedent: a non-empty `C` with a curated experimental rule, a
     non-empty `D`, `cfg = { sel: None, ext: [], ign: [] }`, and `e` true.
@@ -645,9 +622,13 @@ exposes the real verification conditions.
   - Three negative controls, each a temporary edit that must make
     verification fail for the stated reason. Record each failure in
     `Artefacts and notes`.
-    1. Drop H-FAMILY: `O-CONS-PROJ` fails.
-    2. Drop H-NOTCURATED: the `None` branch of `O-CONS-PROJ` fails.
-    3. Drop H-NODEFAULT: `O-CONS-DISJ-EXPAND` fails for `Default`.
+    1. Drop H-FAMILY and H-NAMES and allow a rule in both sets. Selecting
+       `All` with mode on breaks projection because subtraction removes an
+       old rule.
+    2. Drop H-NOTCURATED and add a curated rule to `D`. The implicit
+       experimental case breaks `O-CONS-FOLD` while projection still holds.
+    3. Drop H-NODEFAULT and put an added rule in the default set.
+       `O-CONS-DISJ-EXPAND` fails for `Default`.
   - Run the trusted-base search below and expect no matches:
 
     ```bash
@@ -665,11 +646,16 @@ exposes the real verification conditions.
     stable and in `DEFAULT`, stable and not in `DEFAULT`, curated
     experimental, and experimental in a second family. `D` is either empty
     or one fixture rule per `DOMAIN` band.
-  - The test covers every DOMAIN-free configuration over a 12-token
-    vocabulary: `sel` is `None` or a list of up to two tokens, `ext` and
-    `ign` each hold up to one token, and `e` is either value. That is
-    roughly 10⁵ cases, each run through the real parser and resolver, and
-    each asserted against both properties.
+  - Use 12 old tokens (`DEFAULT`, `ALL`, two families, four codes and
+    four names). Enumerate absent `sel` and every list of length zero to
+    two, including repeats. Give `ext` and `ign` zero or one token each.
+    Cross both modes and both extensions for 106,808 cases. Parse against
+    both catalogues and compare production results before and after each
+    extension for projection and, when applicable, full equality.
+  - Separately exercise explicit family, shipped code and name selection
+    with both modes, including ignored rules. Assert the exact pass names
+    and aggregate partition. Check mixed promoted and experimental fixtures
+    without applying experimental-only premises to promoted rules.
   - A proptest with a weighted `prop_oneof!` token strategy covers lists of up
     to eight tokens.
 - Rationale: the model abstracts away string parsing and real types, and this
@@ -714,10 +700,10 @@ exposes the real verification conditions.
   containing `n` if one exists, and `None` otherwise. `None` holds exactly for
   `0`, `100`, `200..=899`, and `1000..=65535`.
 - Method: exhaustive enumeration of all 65,536 values, compared with an
-  independent oracle that spells out RFC 0011 Table 1 as literal range
-  patterns. An rstest table of named boundary cases (`0`, `1`, `99`, `100`,
-  `101`, `149`, `150`, `179`, `180`, `199`, `200`, `899`, `900`, `999`, `1000`)
-  gives readable failures.
+  independent oracle that spells out RFC 0012’s revised allocation as literal
+  range patterns. An rstest table of named boundary cases (`0`, `1`, `99`,
+  `100`, `101`, `149`, `150`, `179`, `180`, `199`, `200`, `899`, `900`, `999`,
+  `1000`) gives readable failures.
 - Rationale: the domain is finite and small, so enumeration is an exhaustive
   proof on the production function. Kani would add solver cost without adding
   coverage, and Verus would prove a model instead of the code.
@@ -773,7 +759,7 @@ exposes the real verification conditions.
 
 - Statement: every `DOMAIN` rule in the production catalogue is experimental,
   not in `DEFAULT`, and not curated, unless its code is on the promotion
-  allow-list. The allow-list is empty until amendment 17.5.4.
+  allow-list. The allow-list is empty until roadmap 17.5.4.
 - Method: a unit test over the production catalogue. A negative control runs
   the same check on a fixture catalogue with a `DOMAIN` rule in `DEFAULT`, and
   the check must reject it.
@@ -788,8 +774,13 @@ exposes the real verification conditions.
 
 - Statement: each planned code classifies into the intended band and origin:
   - `DOMAIN001` and `DOMAIN002`: boundary refinement, `LintPass`;
-  - `DOMAIN101` to `DOMAIN108`: state space, `LintPass`;
-  - `DOMAIN151`: local protocol, `LintPass`;
+  - `DOMAIN101` to `DOMAIN108`: type state spaces, `LintPass`. Pin the
+    revised names in order as `manual_tagged_union`,
+    `correlated_optional_fields`, `constrained_boolean_state_space`,
+    `sentinel_state_encoding`, `redundant_state_dimension`,
+    `primitive_reencoded_as_domain_type`, `bypassable_type_invariant`
+    and `invalid_default`. Planned names do not register shipped rules.
+  - `DOMAIN151` (`unguarded_terminal_transition`): local protocol, `LintPass`.
   - `DOMAIN900`: grouped report, `WorkspaceAggregate`.
 - Method: an rstest table named `planned_rfc_codes_fall_in_their_bands`.
 - Rationale: this is a conformance check against the upstream documents, not
@@ -835,11 +826,11 @@ exposes the real verification conditions.
 #### O-NOTICE: notices are emitted exactly when a selection does nothing
 
 - Statement:
-  - `FamilyHasNoRules` is emitted exactly for selectors `s` where
-    `expand(C, s, true)` is empty.
-  - `RequiresExperimental` is emitted exactly for selectors `s` where `e` is
-    false, `expand(C, s, true)` is non-empty, and every rule in it is
-    experimental.
+  - For a positive `DOMAIN` selection, report `FamilyHasNoRules` exactly
+    once in either mode when the family has no shipped members.
+  - For a non-empty selection matching only experimental members with mode
+    off, report `RequiresExperimental` instead. Test a mixed family and
+    ensure ignoring a rule never causes an empty-family notice.
 - Method: checked inside the exhaustive small-scope test of `O-CONS-PROD`,
   plus named rstest cases and the behaviour scenarios below.
 - Non-vacuity: the fixture catalogues make both notices occur and both fail
@@ -890,12 +881,11 @@ plan, and commits.
 - Outcome: a written mapping from the assumed interface to the merged 3.6.1
   and 3.6.2 code, the baseline parse snapshot, and green baseline gates.
 - Steps:
-  1. Confirm that 3.6.1 and 3.6.2 are ticked in `docs/roadmap.md` and merged
-     on `main`.
-  2. Rebase this branch onto `main`.
-  3. Read both ExecPlans and the catalogue, parser, and resolver modules. Use
-     `codegraph_symbol_search` and `codegraph_get_callers` to find every
-     caller.
+  1. Confirm explicit plan approval and verify both 3.6.1 and 3.6.2 are
+     complete on main. Check ADR 0014 against the 3.6.2 hand-off.
+  2. Rebase this branch onto main.
+  3. Read both ExecPlans and the catalogue, parser and resolver modules.
+     Trace callers with Leta or CodeGraph.
   4. Check each prerequisite-drift and crate-home trigger in `Tolerances`.
   5. Capture the `O-PARSE-PRESERVE` snapshot.
   6. Re-fetch all remote branches and scan for ADR number claims.
@@ -919,7 +909,7 @@ plan, and commits.
   - catalogue validation enforces band membership, origin, and uniqueness;
     and
   - the `O-OPT-IN` guard is in place.
-- Requirements: `RFC11-ALLOC`, `AMEND-CATALOGUE`, `AMEND-PROMOTE`, D-2, and
+- Requirements: `RFC12-ALLOC`, `AMEND-CATALOGUE`, `AMEND-PROMOTE`, D-2, and
   D-5.
 - Red: add tests for `O-BAND-WF`, `O-BAND-TOTAL`, `O-ORIGIN`, `O-OPT-IN`, and
   `O-AMEND`. They fail to compile because the types do not exist.
@@ -929,7 +919,7 @@ plan, and commits.
 - Acceptance: the new tests pass, and `O-PARSE-PRESERVE` is still unchanged.
   `make check-fmt`, `make lint`, and `make test` pass.
 - Conformance check:
-  - the bands match RFC 0011 Table 1 exactly;
+  - the bands match RFC 0012’s revised allocation exactly;
   - unbanded families are untouched;
   - no lint crate or lint group has been added.
 - Recovery: revert the milestone commit.
@@ -979,9 +969,11 @@ plan, and commits.
 - End-to-end: write real `whitaker.toml` files into a temporary directory with
   `cap_std`. Load them with `load_with_sources`, validate them, and resolve
   them against the production catalogue. Assert on the selection, the notices,
-  and the error text. This is the outermost boundary available until 3.5.2
-  connects configuration to the `whitaker` binary; binary-level checks belong
-  to 3.5.2.
+  and the error text. Exercise the same cases through the real `whitaker check`
+  binary with a fixture project. Assert the prerequisite contract for streams
+  and exit codes, including rejection before driver launch for reserved, gap
+  and partial tokens. Check that empty-family selection emits one notice in
+  either mode and adds no driver pass.
 - Acceptance: all new tests pass, the snapshots are reviewed, and
   `O-PARSE-PRESERVE` is unchanged. `make check-fmt`, `make lint`, and
   `make test` pass.
@@ -1061,10 +1053,10 @@ Feature: DOMAIN rule family selection
 - Outcome: the decisions are recorded, the family is discoverable, and the
   roadmap item is ticked.
 - Steps:
-  1. Write
-     `docs/adrs/adr-0016-banded-rule-code-allocation-and-explicit-opt-in-rules.md`
-     in the documentation style guide's ADR format, covering D-2, D-3, D-4,
-     D-5, and D-7. The number is re-confirmed in EP-M0.
+  1. Write a banding ADR under `docs/adrs/` using the free number checked at
+     EP-M0.
+     Cite ADR 0014 and record D-2 through D-5 and D-7 without redefining
+     the shared selector or pass-registration contract.
   2. Update `docs/whitaker-cli-design.md` §Rule identifiers and selection
      model. Add:
      - the `DOMAIN` row and banded allocation;
@@ -1072,21 +1064,20 @@ Feature: DOMAIN rule family selection
      - the reserved and unallocated code errors;
      - the notices;
      - explicit opt-in as a per-rule property; and
-     - the conservative-extension contract, citing ADR 0016 and the Verus
+     - the conservative-extension contract, citing the new ADR and the Verus
        sidecar.
   3. Add a short note to `docs/users-guide.md` under rule selection. It should
      say that the `DOMAIN` selector exists, that it has no rules yet, how to
      opt in, and what the two notices and two errors mean. The full family
-     guide belongs to amendment 17.5.3.
+     guide belongs to roadmap 17.5.3.
   4. Add a section to `docs/developers-guide.md` covering:
      - how to allocate a code within a band;
      - the band table's re-use policy (D-5);
      - how to promote a rule through `O-OPT-IN`; and
      - how to run the `cli` Verus group.
-  5. Cross-reference ADR 0016 from RFC 0011 §Rule-code allocation, and list it
-     in `docs/contents.md`.
-  6. Apply D-1's `Requires` edits with `mapsplice`. Mark 17.1.1 done in
-     `docs/roadmap.md` and in `docs/roadmap-phase-17-domain-amendment.md`.
+  5. Link the new ADR from the CLI design and `docs/contents.md`.
+  6. Verify the three D-1 dependencies. Mark only 17.1.1 complete in
+     `docs/roadmap.md` once all obligations pass.
 - Acceptance: `make fmt`, `make markdownlint`, `make nixie`, `make spelling`,
   `make check-fmt`, `make lint`, and `make test` all pass.
 - Conformance check: every trace chain resolves to a passing artefact, and
@@ -1100,7 +1091,8 @@ Feature: DOMAIN rule family selection
 Run everything from the worktree root, and capture gate output with `tee`:
 
 ```bash
-BR=$(git branch --show-current)
+set -o pipefail
+BR=$(git branch --show-current | tr / -)
 make check-fmt 2>&1 | tee /tmp/check-fmt-whitaker-$BR.out
 make lint 2>&1 | tee /tmp/lint-whitaker-$BR.out
 make test 2>&1 | tee /tmp/test-whitaker-$BR.out
@@ -1229,8 +1221,8 @@ pub fn band_of(allocation: &CodeAllocation, number: u16) -> Option<&Band>;
   `UnallocatedCode { family, number, bands }`. The numeric-prefix case reuses
   `InvalidToken`, with a dedicated message.
 - `CatalogueError` gains `CodeOutsideBands` and `OriginMismatch`.
-- The notice type gains `FamilyHasNoRules { selector }` and, unless 3.6.2
-  already provides it, `RequiresExperimental { selector }`.
+- Use 3.6.2's notice channel for `FamilyHasNoRules { selector }` and
+  `RequiresExperimental { selector }`.
 - The resolved selection gains a lint-pass partition accessor, which excludes
   `WorkspaceAggregate` rules.
 
@@ -1240,6 +1232,12 @@ dev-dependencies `googletest`, `pretty_assertions`, `insta`, `rstest-bdd`, and
 dependencies.
 
 ## Revision note
+
+2027-01-02. The user accepted D-1 through D-4 separately from plan approval.
+This revision follows the consolidated roadmap, ADR 0014 and RFC 0012, restores
+binary checks now that 3.5.2 has landed and corrects the named-selector premise
+and negative controls. The projection theorem and bounded production
+comparisons remain required. No milestone has begun.
 
 2026-11-12, after expert design review. Changes:
 
