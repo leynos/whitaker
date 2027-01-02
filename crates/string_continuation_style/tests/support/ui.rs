@@ -1,10 +1,14 @@
 //! Runs lint UI fixtures under each supported locale.
+//!
+//! One further test compiles an example as a test harness, to check literals
+//! under the real `rstest`, `tokio` and `proptest` macros.
 
 use std::io::{self, Write};
 
 use camino::Utf8PathBuf;
 use cap_std::{ambient_authority, fs::OpenOptions, fs_utf8::Dir};
 use serial_test::serial;
+use whitaker_common::test_support::run_in_child;
 use whitaker_lint_core::testing::ui::child_test_path;
 
 /// Run the canonical fixtures with no locale override.
@@ -19,6 +23,58 @@ fn ui() {
             .expect("generated-source UI input should be prepared in the target directory");
         run_ui_directory("ui");
     });
+}
+
+/// Check literals inside functions that real attribute macros rebuild.
+///
+/// The fixtures under `ui/` cannot name `rstest`, `tokio` or `proptest`, so an
+/// example target supplies them. `dylint_testing` copies an example into the
+/// temporary directory before compiling it, and the lint reports nothing
+/// outside the workspace, so the child's temporary directory is an ignored one
+/// inside the crate.
+#[test]
+#[serial]
+fn ui_attribute_macros() {
+    let test_path = child_test_path(module_path!(), "ui_attribute_macros");
+    let temporary = Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".ui-tmp");
+    Dir::create_ambient_dir_all(&temporary, ambient_authority())
+        .expect("the example's temporary directory should be created");
+    let outcome = run_in_child(
+        &test_path,
+        &[
+            // `TMPDIR` steers the temporary directory on Unix, `TMP` and
+            // `TEMP` on Windows.
+            ("TMPDIR", Some(temporary.as_str())),
+            ("TMP", Some(temporary.as_str())),
+            ("TEMP", Some(temporary.as_str())),
+            ("DYLINT_LOCALE", Some("en-GB")),
+        ],
+        run_attribute_macro_example,
+    );
+    if let Err(error) = outcome {
+        panic!("the attribute-macro child test should pass: {error}");
+    }
+}
+
+/// Compile the example as a test harness and compare its diagnostics.
+fn run_attribute_macro_example() {
+    let result = whitaker_lint_core::testing::ui::run_with_runner(
+        env!("CARGO_PKG_NAME"),
+        "examples",
+        |crate_name, _| {
+            let mut test =
+                dylint_testing::ui::Test::example(crate_name, "attribute_macro_literals");
+            // An explicit table keeps the repository's `dylint.toml`, which
+            // excludes this example from `make lint`, out of the run.
+            test.dylint_toml("[string_continuation_style]\napplicability = \"manual\"\n");
+            test.rustc_flags(["--test", "-Wstring-continuation-style"]);
+            test.run();
+            Ok(())
+        },
+    );
+    if let Err(error) = result {
+        panic!("the attribute-macro example should match its diagnostics: {error}");
+    }
 }
 
 /// Run the Welsh fixtures under `cy`.

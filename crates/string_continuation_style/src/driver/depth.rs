@@ -11,7 +11,10 @@ use rustc_ast::{
     ast::{self, ItemKind},
     visit::{self, Visitor},
 };
-use rustc_span::Span;
+use rustc_span::{
+    Span,
+    hygiene::{ExpnKind, MacroKind},
+};
 use whitaker_common::SimplePath;
 use whitaker_lint_core::path_exclusion::PathExclusions;
 
@@ -19,6 +22,40 @@ use super::{
     literal::{join_format_string, outermost_macro_name, plain_join_literal},
     shadow::is_format_macro_name,
 };
+
+/// Report whether `span` belongs to what an attribute macro wrote back.
+///
+/// `#[rstest]` re-emits the function it decorates, so the item and its body
+/// braces carry the macro's context while the statements inside keep the
+/// user's. Only those containers are forgiven: a statement or expression the
+/// macro generates still counts as expansion, as does anything an attribute
+/// macro emits when it was itself produced by another macro.
+fn is_attribute_reemission(span: Span) -> bool {
+    let expansion = span.ctxt().outer_expn_data();
+    matches!(expansion.kind, ExpnKind::Macro(MacroKind::Attr, _))
+        && !expansion.call_site.from_expansion()
+}
+
+/// Report whether `expression` is an `async` block, the shape in which
+/// `#[tokio::test]` moves a function body.
+const fn is_async_block(expression: &ast::Expr) -> bool {
+    matches!(expression.kind, ast::ExprKind::Gen(..))
+}
+
+/// Report whether `statement` only holds a function body that a macro moved:
+/// a nested item, or a `let` bound to an `async` block.
+fn holds_moved_body(statement: &ast::Stmt) -> bool {
+    match &statement.kind {
+        ast::StmtKind::Item(_) => true,
+        ast::StmtKind::Let(local) => local_holds_moved_body(local),
+        _ => false,
+    }
+}
+
+/// Report whether `local` is bound to an `async` block.
+fn local_holds_moved_body(local: &ast::Local) -> bool {
+    matches!(&local.kind, ast::LocalKind::Init(value) if is_async_block(value))
+}
 
 /// Positive safe-span set consumed by the expression checks.
 #[derive(Default)]
@@ -50,6 +87,16 @@ struct WrapperDepth<'a> {
     path_exclusions: &'a PathExclusions,
     safe_literal_spans: HashSet<Span>,
     safe_format_spans: HashSet<Span>,
+}
+
+// Containers an attribute macro may rebuild around the user's statements.
+macro_rules! visit_container {
+    ($method:ident, $node:ident : $ty:ident, $walk:ident) => {
+        /// Walk one container, forgiving an attribute macro's re-emission.
+        fn $method(&mut self, $node: &'ast ast::$ty) {
+            self.with_container($node.span, |visitor| visit::$walk(visitor, $node));
+        }
+    };
 }
 
 // Keep the repeated span/walk shape local to this visitor; the invocation list
@@ -91,6 +138,12 @@ impl<'a> WrapperDepth<'a> {
     /// Runs `visit` at a depth one greater when `span` came from expansion.
     fn with_span(&mut self, span: Span, visit: impl FnOnce(&mut Self)) {
         self.with_expansion(span.from_expansion(), visit);
+    }
+
+    /// Run `visit` for an item or block, which an attribute macro may rebuild.
+    fn with_container(&mut self, span: Span, visit: impl FnOnce(&mut Self)) {
+        let is_expansion = span.from_expansion() && !is_attribute_reemission(span);
+        self.with_expansion(is_expansion, visit);
     }
 
     /// Records a plain literal expression that no wrapper encloses.
@@ -156,7 +209,7 @@ impl<'ast> Visitor<'ast> for WrapperDepth<'_> {
     /// Walks an item, tracking the module path for `excluded_paths`.
     fn visit_item(&mut self, item: &'ast ast::Item) {
         let previous_path_len = self.module_path.len();
-        self.with_span(item.span, |visitor| {
+        self.with_container(item.span, |visitor| {
             if let ItemKind::Mod(_, ident, _) = &item.kind {
                 visitor.module_path.push(ident.name.as_str().to_owned());
             }
@@ -167,12 +220,34 @@ impl<'ast> Visitor<'ast> for WrapperDepth<'_> {
 
     /// Walks an associated item one depth deeper when its span is expanded.
     fn visit_assoc_item(&mut self, item: &'ast ast::AssocItem, context: visit::AssocCtxt) {
-        self.with_span(item.span, |visitor| {
+        self.with_container(item.span, |visitor| {
             visit::walk_assoc_item(visitor, item, context);
         });
     }
 
     visit_with_span!(visit_foreign_item, item: ForeignItem, item.span, walk_item);
+
+    /// Walks a statement. One that only holds a moved body is a container too:
+    /// `#[rstest]` without cases nests the function it decorates, and
+    /// `#[tokio::test]` binds the body to an `async` block.
+    fn visit_stmt(&mut self, statement: &'ast ast::Stmt) {
+        let walk = |visitor: &mut Self| visit::walk_stmt(visitor, statement);
+        if holds_moved_body(statement) {
+            self.with_container(statement.span, walk);
+        } else {
+            self.with_span(statement.span, walk);
+        }
+    }
+
+    /// Walks a `let`, which is a container when it binds a moved body.
+    fn visit_local(&mut self, local: &'ast ast::Local) {
+        let walk = |visitor: &mut Self| visit::walk_local(visitor, local);
+        if local_holds_moved_body(local) {
+            self.with_container(local.span, walk);
+        } else {
+            self.with_span(local.span, walk);
+        }
+    }
 
     /// Records candidates at this expression, then descends one level deeper.
     ///
@@ -185,14 +260,15 @@ impl<'ast> Visitor<'ast> for WrapperDepth<'_> {
         if let ast::ExprKind::FormatArgs(arguments) = &expression.kind {
             self.records_format_candidate(expression, arguments);
         }
-        self.with_span(expression.span, |visitor| {
-            visit::walk_expr(visitor, expression);
-        });
+        let walk = |visitor: &mut Self| visit::walk_expr(visitor, expression);
+        if is_async_block(expression) {
+            self.with_container(expression.span, walk);
+        } else {
+            self.with_span(expression.span, walk);
+        }
     }
 
-    visit_with_span!(visit_stmt, statement: Stmt, statement.span, walk_stmt);
-    visit_with_span!(visit_local, local: Local, local.span, walk_local);
-    visit_with_span!(visit_block, block: Block, block.span, walk_block);
+    visit_container!(visit_block, block: Block, walk_block);
     visit_with_span!(visit_arm, arm: Arm, arm.span, walk_arm);
     visit_with_span!(visit_expr_field, field: ExprField, field.span, walk_expr_field);
     visit_with_span!(visit_field_def, field: FieldDef, field.span, walk_field_def);
@@ -241,7 +317,7 @@ impl<'ast> Visitor<'ast> for WrapperDepth<'_> {
             visit::FnKind::Fn(_, _, function) => function.sig.span,
             visit::FnKind::Closure(..) => span,
         };
-        self.with_span(effective_span, |visitor| visit::walk_fn(visitor, kind));
+        self.with_container(effective_span, |visitor| visit::walk_fn(visitor, kind));
     }
 
     visit_with_span!(visit_where_predicate, predicate: WherePredicate, predicate.span, walk_where_predicate);
