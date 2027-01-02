@@ -115,7 +115,7 @@ fn item_statement() -> StmtKind {
     }))
 }
 
-/// Build a `let _` statement with the initialiser `kind` describes.
+/// Build a `let _` statement with the initializer `kind` describes.
 fn let_statement(kind: LocalKind) -> StmtKind {
     StmtKind::Let(Box::new(ast::Local {
         id: ast::DUMMY_NODE_ID,
