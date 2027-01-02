@@ -19,7 +19,7 @@
 /// # Examples
 ///
 /// ```
-/// use brain_type::policy::domain_of;
+/// use whitaker_lint_core::decomposition::domain_of;
 ///
 /// assert_eq!(
 ///     domain_of("std::fs::File").as_deref(),

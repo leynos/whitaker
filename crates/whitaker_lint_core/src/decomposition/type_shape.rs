@@ -3,14 +3,14 @@
 //! The adapter lowers a written `hir::Ty` (or a `let` binding's written type)
 //! into [`TypeShape`]; the pure [`flatten`] then records the last segment of
 //! every named node. Lowering the type once, in a compiler-free form, keeps the
-//! policy testable and keeps the adapter to a mechanical translation.
+//! lint policies testable and keeps the adapter to a mechanical translation.
 
 /// A written type annotation reduced to the shape decomposition advice needs.
 ///
 /// # Examples
 ///
 /// ```
-/// use brain_type::policy::TypeShape;
+/// use whitaker_lint_core::decomposition::TypeShape;
 ///
 /// let shape = TypeShape::Reference(Box::new(TypeShape::Named {
 ///     segment: String::from("PathBuf"),
@@ -61,7 +61,7 @@ pub enum TypeShape {
 /// # Examples
 ///
 /// ```
-/// use brain_type::policy::{TypeShape, flatten};
+/// use whitaker_lint_core::decomposition::{TypeShape, flatten};
 ///
 /// let shape = TypeShape::Tuple(vec![
 ///     TypeShape::Named {

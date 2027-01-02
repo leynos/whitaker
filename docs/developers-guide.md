@@ -5470,7 +5470,6 @@ feature and is only reached through the Dylint build.
 | `policy::render`      | the diagnostic text, Fluent first and shipped prose second   |
 | `driver::phase_one`   | subject registration and per-method scalars                  |
 | `driver::walker`      | the HIR `DeepCapture` adapter                                |
-| `driver::paths`       | written-type lowering and foreign-key rendering              |
 | `driver::emit`        | `emit_node_span_lint` at the subject's declaration           |
 
 **`whitaker_lint_core`** holds the two shared pieces the next consumers build
@@ -5495,6 +5494,25 @@ Four helpers were lifted into `whitaker_lint_core` so 6.2.4 would not copy them:
 `hir::cfg_test::is_cfg_test_attribute`, and `hir::async_body::async_fn_body`.
 Their former private copies are deleted; a new lint that needs any of them
 should call the shared one.
+
+The compiler-facing and compiler-free pieces the two brain-trust drivers share
+moved into `whitaker_lint_core` when `brain_trait` (roadmap 6.3.3) needed them;
+`brain_type` now consumes them instead of holding its own copies:
+
+- `decomposition::type_shape` and `decomposition::domain` hold the compiler-free
+  `TypeShape`, `flatten` and `domain_of`. `brain_type::policy` re-exports them
+  so its public API is unchanged. Permitted consumers are the brain-trust lints
+  and the Sonar model.
+- `hir::written_type` lowers a written `hir::Ty` into `TypeShape`, flattens a
+  signature's parameter and written return types, and renders a foreign key
+  through `crate_anchored_path`. Permitted call-sites are the brain-trust
+  drivers.
+- `hir::method_body` owns the shared body walk: one `MethodVisitor` feeding the
+  four `brain_trust::MethodSinks` builders through `capture_body`. The caller
+  keeps the decision whether to capture; the walk owns only how a node is
+  charged, including desugaring scaffolding, boolean-run attribution,
+  `let … else` nesting and `async fn` body unwrapping. Permitted call-sites are
+  the brain-trust drivers.
 
 Two verification obligations attach to this area, and neither is discharged by
 running `make test`:
@@ -5541,8 +5559,7 @@ behind `dylint-driver` and is reached only through the Dylint build.
 | `policy::render`      | the primary, notes and help, Fluent first and shipped prose second       |
 | `policy::order`       | the deterministic emission key                                           |
 | `driver::phase_one`   | trait registration and per-item scalars                                  |
-| `driver::walker`      | the HIR `DeepCapture` adapter                                            |
-| `driver::paths`       | written-type lowering and signature recording                            |
+| `driver::walker`      | the HIR `DeepCapture` adapter over trait items                           |
 | `driver::emit`        | `emit_node_span_lint` at the trait's declaration                         |
 
 The shared `whitaker_lint_core` helpers listed above are consumed rather than

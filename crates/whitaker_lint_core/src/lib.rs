@@ -17,6 +17,7 @@ extern crate thin_vec;
 pub mod async_trait_hygiene;
 pub mod brain_trust;
 pub mod config;
+pub mod decomposition;
 #[cfg(feature = "dylint-driver")]
 pub mod hir;
 pub mod lints;

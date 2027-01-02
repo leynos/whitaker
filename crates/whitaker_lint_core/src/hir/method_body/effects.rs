@@ -3,18 +3,22 @@
 //! Field accesses, whole-`self` uses, direct method calls and foreign
 //! references are recorded here, apart from the control-flow walk. The split
 //! keeps the visitor's core file within the module size limit and groups the
-//! cohesion observations that D-11 and D-5 define.
+//! cohesion observations that 6.2.4 D-11 and D-5 define. The walk is shared, so
+//! `brain_trait` records the same foreign references into its profile builder
+//! even though trait metrics do not consume foreign reach.
 
 use rustc_hir::{self as hir, Expr, ExprKind, PathSegment, QPath, def::Res, def_id::LOCAL_CRATE};
 use rustc_span::Ident;
-use whitaker_lint_core::brain_trust::ForeignReference;
 
 use super::{
     MethodVisitor,
-    paths,
     self_call::{is_self_path, self_assoc_call},
 };
-use crate::policy::domain_of;
+use crate::{
+    brain_trust::ForeignReference,
+    decomposition::domain_of,
+    hir::written_type::{anchored_key, flatten_written_type},
+};
 
 impl MethodVisitor<'_, '_> {
     /// Record the written type of a `let` binding, when it has one.
@@ -29,7 +33,7 @@ impl MethodVisitor<'_, '_> {
         let Some(written) = annotation else {
             return;
         };
-        for name in paths::flatten_written_type(written) {
+        for name in flatten_written_type(written) {
             self.sinks.on_local_type(&name, generated);
         }
     }
@@ -102,7 +106,7 @@ impl MethodVisitor<'_, '_> {
     ///
     /// `self` in `self.field` is already recorded as a field access; counting
     /// it again as a whole-value use would join every method into one LCOM4
-    /// component (D-11).
+    /// component (6.2.4 D-11).
     fn record_whole_self_use(&mut self, expr: &Expr<'_>, generated: bool) {
         if !self.consumed_self.contains(&expr.hir_id) {
             self.sinks.on_whole_self_use(generated);
@@ -123,8 +127,8 @@ impl MethodVisitor<'_, '_> {
             | hir::def::DefKind::Union
             | hir::def::DefKind::Trait
             | hir::def::DefKind::TyAlias
-            | hir::def::DefKind::AssocTy => paths::anchored_key(self.cx, def_id),
-            _ => paths::anchored_key(self.cx, self.cx.tcx.opt_parent(def_id).unwrap_or(def_id)),
+            | hir::def::DefKind::AssocTy => anchored_key(self.cx, def_id),
+            _ => anchored_key(self.cx, self.cx.tcx.opt_parent(def_id).unwrap_or(def_id)),
         };
         let domain = domain_of(&key).unwrap_or_else(|| key.clone());
         let reference = ForeignReference::foreign(&key, &domain, generated);
