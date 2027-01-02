@@ -1,16 +1,17 @@
 //! The production [`CommandExecutor`]: a nested, offline `cargo check`.
 //!
-//! Nested Cargo runs inherit the environment the enclosing gate set up, and
-//! that environment is full of things that change which compiler runs and
-//! where it writes: `RUSTUP_TOOLCHAIN` and `CARGO`, three kinds of
-//! `RUSTFLAGS`, `CARGO_TARGET_DIR`, profile overrides, and a coverage profile
-//! file. Any of them could falsify a fixture outcome, so the scrub list below
-//! is explicit rather than inherited-and-hoped-for.
+//! Nested Cargo runs inherit the environment the enclosing gate set up, which
+//! holds things that change which compiler runs and where it writes:
+//! `RUSTUP_TOOLCHAIN` and `CARGO`, three kinds of `RUSTFLAGS`,
+//! `CARGO_TARGET_DIR`, profile overrides, and a coverage profile file. Any of
+//! them could falsify a fixture outcome, so the scrub list below is explicit
+//! rather than inherited-and-hoped-for.
 //!
 //! Two things are deliberately kept. `RUSTC_WRAPPER` stays, because this
 //! repository admits every compiler through a shared build-limits wrapper and
 //! bypassing it is forbidden. `CARGO_NET_OFFLINE` stays set: a fixture has no
-//! dependencies and must never reach the network.
+//! dependencies and must never reach the network. `CARGO_BUILD_RUSTC` pins the
+//! compiler to the default `rustc` so configuration cannot select another one.
 //!
 //! Each compile gets a fresh target directory inside a per-invocation
 //! temporary directory under `target/rewrite-spike/`. Cargo's freshness check
@@ -37,10 +38,9 @@ use crate::{
 
 /// How long one nested compiler invocation may run.
 ///
-/// The value is deliberately far above a normal fixture compile, and below the
-/// 75-minute nextest allowance for the real-compiler test binary. A compile
-/// that stalls therefore becomes an `Inconclusive` deadline outcome that the
-/// harness can report, rather than a test killed by the outer timer.
+/// Well above a normal fixture compile and below the 75-minute nextest
+/// allowance for the real-compiler test binary, so a stalled compile becomes
+/// an `Inconclusive` deadline outcome rather than a killed test.
 pub const COMPILE_DEADLINE: Duration = Duration::from_hours(1);
 
 /// A [`CommandExecutor`] that runs `cargo check` in a fresh target directory.
@@ -59,10 +59,9 @@ impl CargoExecutor {
     ///
     /// `run_root` is a directory this invocation owns, conventionally an
     /// [`crate::profile::Invocation`] root under `target/rewrite-spike/runs/`.
-    /// `packages` is the directory holding the control and canary packages,
-    /// which the caller writes before the probe. The toolchain identity query
-    /// runs `rustc` resolved on `PATH`, the same program the scrubbed nested
-    /// builds run; tests override it with
+    /// `packages` holds the control and canary packages, which the caller
+    /// writes before the probe. The identity query runs `rustc` on `PATH`,
+    /// the program the scrubbed builds use; tests override it with
     /// [`CargoExecutor::with_rustc_program`].
     #[must_use]
     pub fn new(
@@ -83,10 +82,10 @@ impl CargoExecutor {
 
     /// Override the program the read-only toolchain identity query runs.
     ///
-    /// Production never calls this: nested builds scrub `RUSTC` and resolve
-    /// `rustc` on `PATH`, so the default name lets the query run the compiler
-    /// those builds select. Tests pass a fake compiler here. On Windows the
-    /// bare name resolves `rustc.exe` through `PATH` like any other program.
+    /// Production never calls this: nested builds scrub `RUSTC`, pin
+    /// `build.rustc` to the default `rustc`, and resolve it on `PATH`, so the
+    /// default name runs the compiler those builds select. Tests pass a fake
+    /// compiler here. On Windows the bare name resolves `rustc.exe` via `PATH`.
     #[must_use]
     pub fn with_rustc_program(mut self, rustc: impl Into<Utf8PathBuf>) -> Self {
         self.rustc_program = rustc.into();
@@ -254,12 +253,13 @@ impl CommandExecutor for CargoExecutor {
     fn prepare_probe(&mut self) -> Result<(), HarnessError> { self.write_probe_packages() }
 
     fn compiler_commit(&mut self) -> Result<Option<String>, HarnessError> {
-        // Run `rustc -vV` directly, in the same scrubbed environment the
-        // nested builds use. Cargo resolves `rustc` on `PATH` after `RUSTC`
-        // is scrubbed, so querying the same program under the same scrub
-        // cannot name a compiler other than the one that builds the
-        // fixtures. A `cargo rustc -- -vV` form would enter Cargo's compile
-        // path and write a `Cargo.lock` and build directories.
+        // Run `rustc -vV` directly in the same scrubbed environment the nested
+        // builds use. Cargo resolves `rustc` from `build.rustc` config (or
+        // `RUSTC`) and then `PATH`; the builds force `CARGO_BUILD_RUSTC` so
+        // configuration and inherited `RUSTC` cannot select another compiler,
+        // leaving the `PATH` resolution below as the compiler the builds use.
+        // A `cargo rustc -- -vV` form would enter Cargo's compile path and
+        // write a `Cargo.lock` and build directories.
         let rustc = &self.rustc_program;
         let mut command = std::process::Command::new(Path::new(rustc.as_str()));
         command.arg("-vV");
@@ -333,6 +333,7 @@ impl CargoExecutor {
         // profiles compile under NLL.
         scrub_environment(&mut command, &self.environment_names);
         command
+            .env("CARGO_BUILD_RUSTC", "rustc")
             .env("CARGO_TARGET_DIR", target.as_str())
             .env("CARGO_NET_OFFLINE", "true")
             .env("CARGO_ENCODED_RUSTFLAGS", flags.join("\u{1f}"));
@@ -392,9 +393,8 @@ fn write_file(path: &Utf8Path, contents: &str) -> Result<(), HarnessError> {
 }
 
 #[cfg(test)]
-#[path = "executor_tests.rs"]
-mod tests;
-
-#[cfg(test)]
 #[path = "identity_tests.rs"]
 mod identity_tests;
+#[cfg(test)]
+#[path = "executor_tests.rs"]
+mod tests;

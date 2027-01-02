@@ -342,8 +342,8 @@ documentation net lines**, and asked for a record of how the budget was spent
 and what was done to reduce duplication, NIH, and unnecessary code. Fixture
 data (1,200) and configuration (450) are unchanged. The raised ceilings are
 recorded in the ExecPlan's `Tolerances` section and in its dated addendum
-(D15). The final repaired head measures **164 files, 24,185 code, 1,106 fixture
-data, 315 configuration, and 2,329 documentation net** against the raised
+(D15). The final repaired head measures **164 files, 24,372 code, 1,106 fixture
+data, 315 configuration, and 2,367 documentation net** against the raised
 ceilings: files within 200, code within 30,000, documentation within 3,000.
 (The figure was 2,232 at `f96b3f3c5` before the round-32/round-33 code and
 record changes; its earlier 2,179 was measured before the round-31 record text.
@@ -1604,8 +1604,8 @@ raised these follow-up items:
    above said `cap-fs-ext` was already in the lockfile; in fact
    `cap-primitives` was the transitive dependency and `cap-fs-ext` was added by
    this repair. Both texts are corrected. The ExecPlan budget addendum carries
-   the final figures (164 files, 24,185 code, 1,106 fixture data, 315
-   configuration, 2,329 documentation at the final repaired head).
+   the final figures (164 files, 24,372 code, 1,106 fixture data, 315
+   configuration, 2,367 documentation at the final repaired head).
 4. **Non-blocking suggestion from the pre-merge summary:** an end-to-end test
    for `rewrite-spike backends` was added
    (`the_backends_subcommand_lists_every_registered_backend` in
@@ -1649,7 +1649,7 @@ the outcome-reader fix and the proof, and raised two findings:
 2. **Documentation budget figure.** The plan addendum and this record reported
    2,179 documentation lines while the round-31 assessment tallied 2,232 at
    `f96b3f3c5` (its figure includes the final record changes). The record now
-   states the final figure, 2,329, at the final repaired head (the round-33
+   states the final figure, 2,367, at the final repaired head (the round-34
    code and record), and notes the revisions at which 2,179, 2,232 and 2,280
    were measured.
 
@@ -1701,6 +1701,44 @@ The identity tests moved to `profile/identity_tests.rs` to keep
 `executor_tests.rs` and `executor.rs` within the 400-line file limit.
 
 Evidence on this Linux host: `make spike-rewrite-test` passed **407 tests, 0
+skipped**; `make spike-rewrite-fixtures` reported four fixtures consistent;
+`make verus-rewrite-edit-plan` reported 18 verified, 0 errors;
+`make spike-rewrite-check` passes; `make check-fmt`, `make markdownlint`, and
+`make spelling` pass; local `cs check` reports 10.00 for each changed Rust
+file. macOS runtime evidence remains a maintainer check.
+
+## Thirty-third repair round: nested build compiler pin for configuration
+
+The round-33 assessments of `3ab58f2d3`
+(`14-1-1-execplan-3ab58f2d3-20270102T0620Z`, reply comment 8301817106;
+`14-1-1-proof-3ab58f2d3-20270102T0620Z`, reply comment 8301842449) confirmed
+the proof and the documentation tally (164 files, 24,185 code, 1,106 fixture
+data, 315 configuration, 2,329 documentation at that head), and raised one
+compiler-identity concern: Cargo selects `build.rustc` from configuration files
+before falling back to `PATH`, and the scrub removed environment variables
+only, not configuration. A `build.rustc` in a user `$CARGO_HOME/config.toml` or
+a working-directory `.cargo/config.toml` could therefore select a different
+compiler than the identity query on `PATH`.
+
+The nested `cargo check` now forces `CARGO_BUILD_RUSTC=rustc` after the scrub,
+so Cargo selects the default `rustc` on `PATH` regardless of configuration
+files, inherited `CARGO_BUILD_RUSTC`, or `RUSTC`; that is the same program the
+identity query runs. The regression
+`the_nested_build_ignores_a_build_rustc_config` re-runs the test binary as a
+child in a directory whose `.cargo/config.toml` names a fake `build.rustc`,
+with a different fake `rustc` on `PATH`, and asserts real Cargo ran only the
+`PATH` compiler; the fake compilers exit non-zero so the pinned compiler is
+proved to run by its invocation log rather than by a successful compile.
+`the_nested_build_pins_cargo_build_rustc_to_path_rustc` records the
+`CARGO_BUILD_RUSTC=rustc` value and the scrubbed `RUSTC=unset` seen by a fake
+Cargo.
+
+Testing split: the identity tests remain in `profile/identity_tests.rs` (359
+lines); `the_toolchain_commit_query_writes_nothing` and
+`the_real_rustc_identity_query_writes_nothing` moved to
+`profile/executor_tests.rs` (398 lines) so every file stays within 400 lines.
+
+Evidence on this Linux host: `make spike-rewrite-test` passed **409 tests, 0
 skipped**; `make spike-rewrite-fixtures` reported four fixtures consistent;
 `make verus-rewrite-edit-plan` reported 18 verified, 0 errors;
 `make spike-rewrite-check` passes; `make check-fmt`, `make markdownlint`, and

@@ -282,3 +282,117 @@ fn identical_sources_under_two_package_names_compile_separately() {
         "the second package must not reuse the first package's cached report"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn the_real_rustc_identity_query_writes_nothing() {
+    // Run the real `rustc` binary the way the production executor does and
+    // confirm the packages root and a fresh target directory are untouched.
+    let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
+    let root = Utf8PathBuf::from_path_buf(directory.path().to_path_buf())
+        .expect("the temporary path must be UTF-8");
+    let packages = root.join("packages");
+    let run_root = root.join("run");
+    std::fs::create_dir_all(&run_root).expect("the run root must be creatable");
+    let mut executor = CargoExecutor::new(root.join("fake-cargo"), &run_root, &packages)
+        .with_compile_deadline(Duration::from_mins(1));
+    let commit = executor
+        .compiler_commit()
+        .expect("the real compiler identity check must run");
+    assert!(
+        commit.as_deref().is_some_and(|hash| hash.len() == 40),
+        "the real rustc must report a 40-character commit hash, got {commit:?}"
+    );
+    assert!(
+        !packages.exists() && !run_root.join("targets").exists(),
+        "the identity query must not create package or target directories"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_identity_query_is_rejected() {
+    // A compiler that prints a matching commit and then exits unsuccessfully
+    // must not supply the accepted identity.
+    let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
+    let root = Utf8PathBuf::from_path_buf(directory.path().to_path_buf())
+        .expect("the temporary path must be UTF-8");
+    let rustc = root.join("failing-rustc");
+    executable_script(
+        &rustc,
+        concat!(
+            "#!/bin/sh\n",
+            "printf 'commit-hash: abcdef0123456789abcdef0123456789abcdef01\\n'\n",
+            "exit 3\n",
+        ),
+    );
+    let mut executor = CargoExecutor::new(
+        root.join("fake-cargo"),
+        root.join("run"),
+        root.join("packages"),
+    )
+    .with_rustc_program(&rustc);
+    let failure = executor
+        .compiler_commit()
+        .expect_err("a non-zero identity query must not supply a commit");
+    assert!(
+        failure.to_string().contains("exited with"),
+        "the failure must name the unsuccessful exit, got: {failure}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn the_toolchain_commit_query_writes_nothing() {
+    // The commit query runs `rustc -vV` directly and must write nothing: no
+    // file is created in the packages or run root, and the fake rustc records
+    // that only the `-vV` query was asked for.
+    let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
+    let root = Utf8PathBuf::from_path_buf(directory.path().to_path_buf())
+        .expect("the temporary path must be UTF-8");
+    let rustc = root.join("fake-rustc");
+    let args_path = root.join("args.txt");
+    executable_script(
+        &rustc,
+        &format!(
+            concat!(
+                "#!/bin/sh\n",
+                "printf '%s\\n' \"$@\" > '{}'\n",
+                "printf 'commit-hash: abcdef0123456789abcdef0123456789abcdef01\\n'\n",
+            ),
+            args_path
+        ),
+    );
+    let packages = root.join("packages");
+    let run_root = root.join("run");
+    std::fs::create_dir_all(&run_root).expect("the run root must be creatable");
+    let mut executor = CargoExecutor::new(root.join("fake-cargo"), &run_root, &packages)
+        .with_rustc_program(&rustc);
+    // Exclude the fake compiler's own argument log from the tree comparison.
+    let before: Vec<String> = tree_paths(&root)
+        .into_iter()
+        .filter(|path| path != "args.txt")
+        .collect();
+    let commit = executor
+        .compiler_commit()
+        .expect("the compiler identity check must run");
+    assert_eq!(
+        commit,
+        Some(String::from("abcdef0123456789abcdef0123456789abcdef01")),
+        "the commit hash must come from the compiler binary"
+    );
+    let after: Vec<String> = tree_paths(&root)
+        .into_iter()
+        .filter(|path| path != "args.txt")
+        .collect();
+    assert_eq!(
+        after, before,
+        "the commit query must write no file in the packages or run root"
+    );
+    let args = std::fs::read_to_string(&args_path).expect("the fake rustc must record its args");
+    assert_eq!(
+        args.trim(),
+        "-vV",
+        "the identity query must ask the compiler only for -vV, got: {args}"
+    );
+}
