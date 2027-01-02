@@ -70,6 +70,159 @@ pub fn hollow(_attr: TokenStream, item: TokenStream) -> TokenStream {
     or_compile_error(with_generated_braces(item, false))
 }
 
+/// Box the body of an `async fn` into a plain function, spanning everything
+/// the macro writes at the `async` keyword, as `#[async_trait]` does.
+///
+/// ```ignore
+/// #[boxed]
+/// async fn its_block_adds_no_depth() {}
+/// ```
+#[proc_macro_attribute]
+pub fn boxed(_attr: TokenStream, item: TokenStream) -> TokenStream {
+    or_compile_error(wrapped_body(item, Wrapper::Boxed))
+}
+
+/// Keep the `async fn` and await its body inside a block spanned at the body's
+/// braces, as `#[tracing::instrument]` does.
+///
+/// ```ignore
+/// #[instrumented]
+/// async fn its_block_adds_no_depth() {}
+/// ```
+#[proc_macro_attribute]
+pub fn instrumented(_attr: TokenStream, item: TokenStream) -> TokenStream {
+    or_compile_error(wrapped_body(item, Wrapper::Instrumented))
+}
+
+/// Bind the body of an `async fn` to a block the macro writes inside a plain
+/// function, as `#[tokio::test]` does.
+///
+/// ```ignore
+/// #[blocked]
+/// async fn its_block_adds_no_depth() {}
+/// ```
+#[proc_macro_attribute]
+pub fn blocked(_attr: TokenStream, item: TokenStream) -> TokenStream {
+    or_compile_error(wrapped_body(item, Wrapper::Blocked))
+}
+
+/// Call the body of a function through a closure spanned at its braces, as
+/// `#[tracing::instrument(err)]` does on a plain function.
+///
+/// ```ignore
+/// #[enclosed]
+/// fn its_closure_adds_no_depth() {}
+/// ```
+#[proc_macro_attribute]
+pub fn enclosed(_attr: TokenStream, item: TokenStream) -> TokenStream {
+    or_compile_error(wrapped_body(item, Wrapper::Enclosed))
+}
+
+/// The shape a wrapper gives a function's body.
+#[derive(Clone, Copy)]
+enum Wrapper {
+    Boxed,
+    Instrumented,
+    Blocked,
+    Enclosed,
+}
+
+/// Rewrite `item`, a function taking only `bool`s and returning `()`, in the
+/// shape `wrapper` names.
+///
+/// ```ignore
+/// let output = wrapped_body(item, Wrapper::Boxed)?;
+/// ```
+fn wrapped_body(item: TokenStream, wrapper: Wrapper) -> Result<TokenStream, String> {
+    let mut tokens: Vec<TokenTree> = item.into_iter().collect();
+    let Some(TokenTree::Group(body)) = tokens.pop() else {
+        return Err("expected a function body".to_owned());
+    };
+    let keyword = tokens
+        .iter()
+        .position(|token| is_keyword(token, "async"))
+        .map(|index| tokens.remove(index).span());
+    let missing = || "expected an `async fn`".to_owned();
+    // `head` and `tail` go either side of the body. A `path` then takes the
+    // whole of it in parentheses, and `call` follows.
+    let (path, head, tail, span) = match wrapper {
+        Wrapper::Boxed => (
+            Some("::std::boxed::Box::pin"),
+            "async move",
+            "",
+            keyword.ok_or_else(|| "expected an `async fn`".to_owned())?,
+        ),
+        Wrapper::Instrumented => (None, "let traced = async move", "; traced.await", body.span()),
+        Wrapper::Blocked => (None, "let body = async", "; let _ = body;", Span::call_site()),
+        Wrapper::Enclosed => (Some(""), "move ||", "", body.span()),
+    };
+    let mut written = respanned(parse(head)?, span);
+    // `#[async_trait]` writes braces of its own round the authored body.
+    let body = match wrapper {
+        Wrapper::Boxed => {
+            let mut braced = Group::new(Delimiter::Brace, TokenStream::from(TokenTree::Group(body)));
+            braced.set_span(span);
+            braced
+        }
+        _ => body,
+    };
+    written.extend([TokenTree::Group(body)]);
+    written.extend(respanned(parse(tail)?, span));
+    if let Some(path) = path {
+        let mut argument = Group::new(Delimiter::Parenthesis, written);
+        argument.set_span(span);
+        written = respanned(parse(path)?, span);
+        written.extend([TokenTree::Group(argument)]);
+        if matches!(wrapper, Wrapper::Enclosed) {
+            written.extend(respanned(parse("()")?, span));
+        }
+    }
+    let mut output: TokenStream = tokens.into_iter().collect();
+    if matches!(wrapper, Wrapper::Boxed) {
+        output.extend(parse(
+            "-> ::std::pin::Pin<::std::boxed::Box<dyn ::std::future::Future<Output = ()>>>",
+        )?);
+    }
+    if matches!(wrapper, Wrapper::Instrumented) {
+        output = with_async_before_fn(output)?;
+    }
+    output.extend([TokenTree::Group(Group::new(Delimiter::Brace, written))]);
+    Ok(output)
+}
+
+/// Put `async` back before the `fn` keyword, after any attributes.
+///
+/// ```ignore
+/// let signature = with_async_before_fn(parse("fn name()")?)?;
+/// ```
+fn with_async_before_fn(stream: TokenStream) -> Result<TokenStream, String> {
+    let mut tokens: Vec<TokenTree> = stream.into_iter().collect();
+    let index = tokens
+        .iter()
+        .position(|token| is_keyword(token, "fn"))
+        .ok_or_else(|| "expected a `fn`".to_owned())?;
+    tokens.insert(index, TokenTree::Ident(Ident::new("async", Span::call_site())));
+    Ok(tokens.into_iter().collect())
+}
+
+/// Give every token of `stream` the span `span`.
+///
+/// ```ignore
+/// let moved = respanned(parse("async move")?, body.span());
+/// ```
+fn respanned(stream: TokenStream, span: Span) -> TokenStream {
+    stream
+        .into_iter()
+        .map(|mut token| {
+            if let TokenTree::Group(group) = &token {
+                token = TokenTree::Group(Group::new(group.delimiter(), respanned(group.stream(), span)));
+            }
+            token.set_span(span);
+            token
+        })
+        .collect()
+}
+
 /// Derive two functions the author did not write: one named at the macro's
 /// call site and one borrowing the first field's name. Both branch.
 ///

@@ -3,8 +3,9 @@
 //!
 //! RFC 0010 section 7.5: the author wrote no closure, so the authored
 //! contents of a macro-generated closure or `async` block are charged to the
-//! enclosing function. The configured limit is zero, so every scored function
-//! warns, and each comment records the hand-derived score.
+//! enclosing function at its own depth. The configured limit is zero, so every
+//! function that scores at all warns, and each comment records the
+//! hand-derived score.
 
 pub mod fixture {
     //! Macro shapes that wrap an authored body in a generated closure.
@@ -18,7 +19,7 @@ pub mod fixture {
         };
     }
 
-    // 3 = baseline + the two authored `if`s inside the generated closure.
+    // 2: the two authored `if`s inside the generated closure.
     pub fn closure_two_branches(flag: bool, other: bool) {
         wrapped!({
             if flag {}
@@ -26,8 +27,7 @@ pub mod fixture {
         });
     }
 
-    // 3 = baseline + the authored `for` + the authored `if` nested in it.
-    // The score has no nesting weight, so nesting only has to survive entry.
+    // 3: the authored `for`, then the authored `if` one level deep.
     pub fn closure_nested(values: &[bool]) {
         wrapped!({
             for value in values {
@@ -36,25 +36,24 @@ pub mod fixture {
         });
     }
 
-    // 2 = baseline + the authored `if` that follows the closure; the closure
-    // itself adds nothing.
+    // 1: the authored `if` that follows the closure; the closure itself adds
+    // nothing.
     pub fn closure_then_branch(flag: bool) {
         wrapped!({});
         if flag {}
     }
 
-    // 1: the generated closure holds no authored branch.
+    // 0: the generated closure holds no authored branch.
     pub fn closure_empty() { wrapped!({}); }
 
-    // 1 for this function; the authored closure is its own unit and scores 2
-    // below, so its `if` is not charged here.
-    pub fn authored_closure_stays_a_unit(flag: bool) {
+    // 2: the authored closure is part of this function, and its `if` is one
+    // level deep.
+    pub fn authored_closure_nests(flag: bool) {
         let check = |value: bool| if value {};
         check(flag);
     }
 
-    // 1 for this function; the authored closure inside the generated closure
-    // is still its own unit and scores 2 below.
+    // 2: the generated closure adds no depth; the authored one inside it does.
     pub fn authored_closure_in_generated_closure(flag: bool) {
         wrapped!({
             let check = |value: bool| if value {};
@@ -62,8 +61,7 @@ pub mod fixture {
         });
     }
 
-    // 2 = baseline + the authored `if` inside an `async` block written in
-    // source; no unit scores the block, so the function carries it.
+    // 2: the `async` block written in source nests its `if`.
     pub fn authored_async_block(flag: bool) -> impl Future<Output = ()> {
         async move { if flag {} }
     }
@@ -74,8 +72,8 @@ pub mod fixture {
         };
     }
 
-    // 3 = baseline + the two authored `if`s inside the generated `async move`
-    // block, the shape `#[async_trait]` gives a method body.
+    // 2: the two authored `if`s inside the generated `async move` block, which
+    // adds no depth.
     pub fn trait_method_shape(flag: bool, other: bool) -> Pin<Box<dyn Future<Output = ()>>> {
         boxed!({
             if flag {}
@@ -83,54 +81,10 @@ pub mod fixture {
         })
     }
 
-    // 3: the same body written as a plain `async fn` scores the same.
+    // 2: the same body written as a plain `async fn` scores the same.
     pub async fn plain_async_control(flag: bool, other: bool) {
         if flag {}
         if other {}
-    }
-
-    // 1 = 3 branches - 2 authored returns: the generated block yields a
-    // `Result`, so the returns are credited in full, as in the plain control.
-    pub fn trait_method_result(
-        flag: bool,
-        other: bool,
-    ) -> Pin<Box<dyn Future<Output = Result<u8, ()>>>> {
-        boxed!({
-            if flag { return Err(()); }
-            if other { return Err(()); }
-            Ok(1)
-        })
-    }
-
-    // 1: the same body written as a plain `async fn` scores the same.
-    pub async fn plain_async_result_control(flag: bool, other: bool) -> Result<u8, ()> {
-        if flag { return Err(()); }
-        if other { return Err(()); }
-        Ok(1)
-    }
-
-    // 1 = 3 branches - 2 authored returns: the returns belong to the inner
-    // `async` block, which yields a `Result`, though the outer generated
-    // closure yields a boxed future.
-    pub fn nested_wrappers_result(
-        flag: bool,
-        other: bool,
-    ) -> Pin<Box<dyn Future<Output = Result<u8, ()>>>> {
-        wrapped!({
-            boxed!({
-                if flag { return Err(()); }
-                if other { return Err(()); }
-                Ok(1)
-            })
-        })
-    }
-
-    // 2 = baseline + the authored `if`: the lone `return` belongs to the body,
-    // and a `Result` block elsewhere in the function does not change its
-    // credit.
-    pub fn unrelated_result_block(flag: bool) {
-        if flag { return; }
-        let _block = async { Ok::<(), ()>(()) };
     }
 
     macro_rules! instrumented {
@@ -139,9 +93,8 @@ pub mod fixture {
         };
     }
 
-    // 3 = baseline + the two authored `if`s inside the generated block; the
-    // `.await` the macro adds is not charged. This is the shape
-    // `#[tracing::instrument]` gives an `async fn`.
+    // 2: the two authored `if`s inside the generated block; the `.await` the
+    // macro adds is free.
     pub async fn instrument_shape(flag: bool, other: bool) {
         instrumented!({
             if flag {}
@@ -161,8 +114,8 @@ pub mod fixture {
         };
     }
 
-    // 3 = baseline + the two authored `if`s in the deferred closure, the shape
-    // of `scopeguard::defer!`.
+    // 2: the two authored `if`s in the deferred closure, the shape of
+    // `scopeguard::defer!`.
     pub fn defer_shape(flag: bool, other: bool) {
         defer!({
             if flag {}

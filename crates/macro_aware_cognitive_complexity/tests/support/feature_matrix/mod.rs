@@ -47,12 +47,12 @@ pub(super) const PROJECT_SOURCE: &str = concat!(
     "    tracing::info!(value, \"second\");\n",
     "    tracing::info!(value, \"third\");\n",
     "    tracing::info!(value, \"fourth\");\n",
-    "    value\n",
+    "    if value > 0 {} value\n",
     "}\n",
     "\n",
     "#[tracing::instrument]\n",
     "pub async fn instrumented(value: u8) -> u8 {\n",
-    "    value\n",
+    "    if value > 0 {} value\n",
     "}\n",
 );
 

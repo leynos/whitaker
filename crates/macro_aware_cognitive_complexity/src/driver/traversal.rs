@@ -1,30 +1,39 @@
-//! Body selection and event collection for the complexity policy.
+//! Body selection and the walk that charges it.
 //!
-//! Selection mirrors pinned Clippy: an `async fn` is unwrapped out of its
-//! coroutine closure before scoring, and every other function scores its own
-//! body value. Collection records one event per visited expression in source
-//! order, with match-arm guards charged independently of their match, and
-//! deliberately descends into generated nodes so that return adjacency is
-//! unchanged. A closure that a macro generated, and every `async` block, is
-//! transparent (RFC 0010 section 7.5): the walker enters its body and charges
-//! the authored contents to the enclosing function, because the author wrote no
-//! closure and no unit scores the block. A closure written in source stays its
-//! own unit and is not entered.
+//! An `async fn` is unwrapped out of its coroutine closure before scoring, and
+//! every other function scores its own body value. The walk itself is the
+//! shared Sonar walk; this module adds what is particular to this lint. A `?`
+//! is free, a node a macro copied is charged once, and an `async` block or
+//! closure the author did not write adds no level of nesting. Authored closures
+//! are walked as part of the enclosing function, and nested `fn` items are not.
+
+use std::collections::HashSet;
 
 use rustc_hir::{
-    Arm,
     Body,
-    Closure,
     ClosureKind,
+    CoroutineDesugaring,
+    CoroutineKind,
+    CoroutineSource,
     Expr,
     ExprKind,
-    intravisit::{self, Visitor},
+    HirId,
+    Stmt,
+    intravisit::Visitor,
 };
-use rustc_lint::LateContext;
-use rustc_span::{Span, sym};
-use whitaker_lint_core::hir::{async_fn_body, node_origin::node_origin};
+use rustc_lint::{LateContext, LintContext};
+use rustc_middle::{hir::nested_filter::OnlyBodies, ty::TyCtxt};
+use rustc_span::Span;
+use whitaker_lint_core::{
+    brain_trust::{HasSinks, MethodDeclaration, MethodSinks},
+    hir::{
+        async_fn_body,
+        node_origin::node_origin,
+        sonar_walk::{self, Charging, SonarWalker},
+    },
+};
 
-use crate::policy::{ChargeLedger, Claim, Event, Observed};
+use crate::policy::{ChargeLedger, Claim, Construct, Site, reads_as_async_block, reads_as_closure};
 
 /// Select the expression that roots scoring for `body`.
 ///
@@ -43,184 +52,101 @@ pub(super) fn body_root<'tcx>(
     }
 }
 
-/// Report whether `expr` has type `core::result::Result`.
-///
-/// The diagnostic item is checked instead of a textual type name so aliases
-/// and re-exports still classify correctly.
-fn is_result_typed(cx: &LateContext<'_>, expr: &Expr<'_>) -> bool {
-    let Some(expr_type) = cx.typeck_results().node_type_opt(expr.hir_id) else {
-        return false;
-    };
-
-    expr_type
-        .ty_adt_def()
-        .is_some_and(|adt| cx.tcx.is_diagnostic_item(sym::Result, adt.did()))
-}
-
-/// Report whether the selected body's expression type is `core::result::Result`.
-pub(super) fn body_returns_result(cx: &LateContext<'_>, root: &Expr<'_>) -> bool {
-    is_result_typed(cx, root)
-}
-
-/// Reduce one body root to the ordered event stream the policy scores.
-pub(super) fn collect_events<'tcx>(cx: &LateContext<'tcx>, root: &'tcx Expr<'tcx>) -> Vec<Event> {
-    let mut visitor = ComplexityVisitor {
+/// Score one selected body.
+pub(super) fn score<'tcx>(cx: &LateContext<'tcx>, root: &'tcx Expr<'tcx>) -> u64 {
+    let declaration = MethodDeclaration::new(String::new(), true, Vec::new());
+    let mut walker = ComplexityWalker {
         cx,
-        events: Vec::new(),
+        sinks: MethodSinks::declare(&declaration),
         ledger: ChargeLedger::default(),
-        owners: Vec::new(),
+        charged_boolean: HashSet::new(),
     };
-    visitor.visit_expr(root);
-    visitor.events
+    walker.visit_expr(root);
+    u64::try_from(walker.sinks.cognitive_complexity_so_far()).unwrap_or(u64::MAX)
 }
 
-/// What the walker does after recording an expression.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Visit {
-    /// Walk the expression's descendants.
-    Descend,
-    /// The expression repeats an authored node already charged; skip its copy.
-    SkipRepeat,
-}
-
-/// Collect one charge event per visited expression.
-struct ComplexityVisitor<'a, 'tcx> {
-    /// Resolves the bodies of generated closures, which the walker enters.
+/// The visitor that charges one function body.
+struct ComplexityWalker<'a, 'tcx> {
     cx: &'a LateContext<'tcx>,
-    events: Vec<Event>,
-    /// The authored charges already recorded, so a node is charged once.
+    sinks: MethodSinks,
+    /// The authored nodes already charged, so a node is charged once.
     ledger: ChargeLedger,
-    /// For each transparent closure that encloses the expression being
-    /// visited, outermost first, whether it yields a `Result`. A `return`
-    /// belongs to the innermost one, or to the selected body when empty.
-    owners: Vec<bool>,
+    charged_boolean: HashSet<HirId>,
 }
 
-impl<'tcx> ComplexityVisitor<'_, 'tcx> {
-    /// Record one visited expression with its provenance.
-    ///
+impl HasSinks for ComplexityWalker<'_, '_> {
+    fn sinks(&mut self) -> &mut MethodSinks { &mut self.sinks }
+}
+
+impl<'v> Visitor<'v> for ComplexityWalker<'_, 'v> {
+    // Closure and `async` block bodies are part of the function that holds
+    // them; nested items are functions of their own.
+    type NestedFilter = OnlyBodies;
+
+    fn maybe_tcx(&mut self) -> TyCtxt<'v> { self.cx.tcx }
+
+    fn visit_expr(&mut self, expr: &'v Expr<'v>) { sonar_walk::visit_expr(self, expr); }
+
+    fn visit_stmt(&mut self, stmt: &'v Stmt<'v>) { sonar_walk::visit_stmt(self, stmt); }
+}
+
+impl<'v> SonarWalker<'v> for ComplexityWalker<'_, 'v> {
+    fn charged_boolean(&mut self) -> &mut HashSet<HirId> { &mut self.charged_boolean }
+
+    fn question_mark_charge(&self) -> usize { 0 }
+
     /// A macro that duplicates its argument puts the same authored node in the
-    /// expansion more than once, as `tracing` does with its `log` feature. The
-    /// author wrote it once, so only its first visit is charged; see
-    /// [`ChargeLedger`]. A repeat records nothing and tells the caller to skip
-    /// the copy's descendants, so the second copy leaves the event stream, and
-    /// with it return adjacency, as if it had never been expanded.
-    fn record_or_skip(&mut self, observed: Observed, span: Span) -> Visit {
-        let event = Event::new(observed, node_origin(span));
-        if self.ledger.claim_charge(event, span.lo().0, span.hi().0) == Claim::Repeat {
-            return Visit::SkipRepeat;
-        }
-
-        self.events.push(event);
-        Visit::Descend
-    }
-
-    /// Record an arm's guard and say whether its expression is still to walk.
-    ///
-    /// A macro can copy one authored guard into several generated matches,
-    /// which are not charged and so are never skipped themselves. The repeat
-    /// copy of the guard leaves the event stream whole, expression and
-    /// descendants alike, so no neutral wrapper stays behind to separate
-    /// adjacent returns.
-    fn record_guard(&mut self, span: Span) -> Visit { self.record_or_skip(Observed::Guard, span) }
-
-    /// Record a match as one branch when it has more than one arm.
-    ///
-    /// Guards are not recorded here. They arrive through [`Visitor::visit_arm`]
-    /// so that each guard keeps its source position between the preceding arms
-    /// and its own arm body; recording them up front would move authored
-    /// events out of order and could separate returns that are adjacent in the
-    /// source.
-    fn record_match(&mut self, expr: &Expr<'_>, arms: &[Arm<'_>]) -> Visit {
-        let observed = if arms.len() > 1 {
-            Observed::Branch
-        } else {
-            Observed::Neutral
+    /// expansion more than once, as `tracing` does with its `log` feature.
+    fn admit(&mut self, node: Charging<'v>) -> bool {
+        let (span, construct) = match node {
+            Charging::LetElse(stmt) => (stmt.span, Construct::LetElse),
+            Charging::Expr(expr) => (expr.span, construct_of(expr)),
         };
-        self.record_or_skip(observed, expr.span)
+        let site = Site {
+            construct,
+            lo: span.lo().0,
+            hi: span.hi().0,
+        };
+        self.ledger.claim(site, node_origin(span)) == Claim::First
     }
 
-    /// Enter the body of an `async` block, or of a closure a macro generated.
-    ///
-    /// The default walk stops at every closure body, which is right for a
-    /// closure the author wrote: `check_fn` scores that closure as its own
-    /// unit. An `async` block is never scored as a unit, because `check_fn`
-    /// skips every coroutine wrapper, and a generated closure is skipped for
-    /// the same reason. Without this step an attribute macro that wraps a body
-    /// in `async move { .. }` would hide the author's branching entirely.
-    ///
-    /// An authored `async` block is entered too, not only a generated one.
-    /// `#[async_trait]` builds its block from the method body's own span, so
-    /// provenance cannot tell that block from one the author wrote, and a
-    /// block that no unit scores would otherwise be a blind spot.
-    fn enter_transparent_closure(&mut self, expr: &'tcx Expr<'tcx>) {
+    fn is_depthless(&mut self, expr: &'v Expr<'v>) -> bool {
         let ExprKind::Closure(closure) = expr.kind else {
-            return;
+            return false;
         };
-        if !is_transparent(closure, expr.span) {
-            return;
-        }
-
-        let closure_body = self.cx.tcx.hir_body(closure.body).value;
-        self.owners.push(is_result_typed(self.cx, closure_body));
-        self.visit_expr(closure_body);
-        self.owners.pop();
-    }
-
-    /// Classify a `return` by the body that owns it.
-    ///
-    /// A `return` inside a transparent block returns what the block yields.
-    /// The block's own type says so unless the block ends in a diverging
-    /// expression, whose type is `!`, so the `return`'s operand is read as
-    /// well: an operand of type `Result` proves the block yields one.
-    fn return_category(&self, operand: Option<&Expr<'_>>) -> Observed {
-        match self.owners.last() {
-            Some(&block_is_result) => Observed::BlockReturn {
-                returns_result: block_is_result
-                    || operand.is_some_and(|value| is_result_typed(self.cx, value)),
-            },
-            None => Observed::Return,
+        match closure.kind {
+            ClosureKind::Coroutine(CoroutineKind::Desugared(
+                CoroutineDesugaring::Async,
+                CoroutineSource::Block,
+            )) => !self.reads(expr.span, reads_as_async_block),
+            // The body of an `async` closure, which the closure has nested.
+            ClosureKind::Coroutine(_) => true,
+            ClosureKind::Closure | ClosureKind::CoroutineClosure(_) => {
+                !self.reads(expr.span, reads_as_closure)
+            }
         }
     }
 }
 
-/// Report whether a closure is part of the enclosing function's reading.
-///
-/// An `async` block is never a unit, and neither is a closure a macro wrote.
-fn is_transparent(closure: &Closure<'_>, span: Span) -> bool {
-    matches!(closure.kind, ClosureKind::Coroutine(_)) || node_origin(span).is_generated()
+impl ComplexityWalker<'_, '_> {
+    /// Apply `predicate` to the source at `span`, taking unreadable source to
+    /// be what the author wrote.
+    fn reads(&self, span: Span, predicate: fn(&str) -> bool) -> bool {
+        self.cx
+            .sess()
+            .source_map()
+            .span_to_snippet(span)
+            .map_or(true, |source| predicate(&source))
+    }
 }
 
-impl<'tcx> Visitor<'tcx> for ComplexityVisitor<'_, 'tcx> {
-    fn visit_expr(&mut self, expr: &'tcx Expr<'tcx>) {
-        let visit = match expr.kind {
-            ExprKind::If(..) => self.record_or_skip(Observed::Branch, expr.span),
-            ExprKind::Match(_, arms, _) => self.record_match(expr, arms),
-            ExprKind::Ret(value) => self.record_or_skip(self.return_category(value), expr.span),
-            _ => self.record_or_skip(Observed::Neutral, expr.span),
-        };
-        if visit == Visit::SkipRepeat {
-            return;
-        }
-
-        intravisit::walk_expr(self, expr);
-        self.enter_transparent_closure(expr);
-    }
-
-    /// Record the arm's guard before walking into the arm.
-    ///
-    /// A guard is always charged separately because its span is independently
-    /// authored, and it must land in the event stream where it appears in the
-    /// source: after the arms that precede it and before its own arm body.
-    fn visit_arm(&mut self, arm: &'tcx Arm<'tcx>) {
-        let walk_guard = arm
-            .guard
-            .is_none_or(|guard| self.record_guard(guard.span) == Visit::Descend);
-
-        self.visit_pat(arm.pat);
-        if let Some(guard) = arm.guard.filter(|_| walk_guard) {
-            self.visit_expr(guard);
-        }
-        self.visit_expr(arm.body);
+/// Name the construct a charging expression was written as.
+const fn construct_of(expr: &Expr<'_>) -> Construct {
+    match expr.kind {
+        ExprKind::If(..) => Construct::If,
+        ExprKind::Match(..) => Construct::Match,
+        ExprKind::Loop(..) => Construct::Loop,
+        ExprKind::Break(..) | ExprKind::Continue(..) => Construct::Jump,
+        _ => Construct::Boolean,
     }
 }

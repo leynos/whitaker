@@ -10,7 +10,7 @@ extern crate rewrite;
 
 use rewrite::reemit;
 
-/// Branch above the limit behind a generated item span: reported.
+/// Score a branch behind a generated item span: reported.
 #[reemit]
 fn attributed_above_limit() {
     if std::env::args().count() > 0 {}
@@ -22,11 +22,11 @@ async fn attributed_async_above_limit() {
     if std::env::args().count() > 0 {}
 }
 
-/// Stay within the limit: silent.
+/// Score nothing: silent.
 #[reemit]
-fn attributed_at_limit() {}
+fn attributed_without_a_branch() {}
 
-/// Score the closure as its own unit, not as part of this function.
+/// Score the closure as part of this function, its `if` one level deep.
 #[reemit]
 fn closure_inside_an_attributed_function() {
     let above_limit = |value: usize| if value > 0 { 1 } else { 0 };
@@ -43,6 +43,6 @@ fn removed_without_a_test_build() {
 fn main() {
     attributed_above_limit();
     let _ = attributed_async_above_limit();
-    attributed_at_limit();
+    attributed_without_a_branch();
     closure_inside_an_attributed_function();
 }

@@ -24,11 +24,11 @@
 
 #[path = "support/feature_matrix/mod.rs"]
 mod feature_matrix_support;
-// The shared module also serves the parity target, so every helper it owns is
+// The shared module also serves more than one target, so every helper it owns is
 // live there even when this target uses only the nested-build subset.
 #[expect(
     dead_code,
-    reason = "the shared support module is also compiled by the parity target"
+    reason = "the shared support module is also compiled by more than one target"
 )]
 mod support;
 

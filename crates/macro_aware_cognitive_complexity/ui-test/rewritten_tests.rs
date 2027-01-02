@@ -34,7 +34,7 @@ fn reemitted_test() {
     if std::env::args().count() > 0 {}
 }
 
-/// Score an authored body even when it holds nothing to charge.
+/// Stay silent: the body holds nothing to charge.
 #[reemit]
 fn reemitted_without_a_branch() {}
 

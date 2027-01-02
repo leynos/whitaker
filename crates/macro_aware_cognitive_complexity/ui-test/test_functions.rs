@@ -6,6 +6,9 @@
 
 /// Branch above the configured limit without being a test.
 fn ordinary_above_limit(value: Option<u8>) -> u8 {
+    if value.is_some_and(|inner| inner > 9) {
+        return 9;
+    }
     match value {
         Some(inner) if inner > 0 => inner,
         Some(_) => 0,

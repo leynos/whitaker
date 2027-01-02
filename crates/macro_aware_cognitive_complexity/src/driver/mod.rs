@@ -15,14 +15,13 @@ mod traversal;
 mod tests;
 
 use rustc_hir as hir;
-use rustc_hir::{def_id::LocalDefId, intravisit::FnKind};
+use rustc_hir::{def::DefKind, def_id::LocalDefId, intravisit::FnKind};
 use rustc_lint::{LateContext, LateLintPass};
 use rustc_span::Span;
 use whitaker_common::{Localizer, get_localizer_for_lint, i18n::MessageKey};
 use whitaker_lint_core::SharedConfig;
 
 use self::config::{DEFAULT_MAX_COMPLEXITY, load_configuration};
-use crate::policy;
 
 const LINT_NAME: &str = "macro_aware_cognitive_complexity";
 const MESSAGE_KEY: MessageKey<'static> = MessageKey::new(LINT_NAME);
@@ -86,6 +85,19 @@ fn is_macro_made(kind: FnKind<'_>, span: Span, anchor: Span) -> bool {
     generated_closure || whitaker_lint_core::hir::node_origin::is_generated(anchor)
 }
 
+/// Report whether a closure's function is scored, and so counts the closure.
+///
+/// A closure in a `const` or a `static`, or in a function a macro wrote, has no
+/// scored function around it and stays a unit of its own.
+fn is_charged_to_a_function(cx: &LateContext<'_>, def_id: LocalDefId) -> bool {
+    let owner = cx.tcx.typeck_root_def_id(def_id.to_def_id());
+    matches!(cx.tcx.def_kind(owner), DefKind::Fn | DefKind::AssocFn)
+        && cx
+            .tcx
+            .def_ident_span(owner)
+            .is_some_and(|span| !whitaker_lint_core::hir::node_origin::is_generated(span))
+}
+
 impl<'tcx> LateLintPass<'tcx> for MacroAwareCognitiveComplexity {
     fn check_crate(&mut self, _cx: &LateContext<'tcx>) {
         self.max_complexity = load_configuration().max_complexity;
@@ -118,32 +130,24 @@ impl<'tcx> LateLintPass<'tcx> for MacroAwareCognitiveComplexity {
             return;
         }
 
+        // An authored closure is part of the function that holds it.
+        if matches!(kind, FnKind::Closure) && is_charged_to_a_function(cx, def_id) {
+            return;
+        }
+
         let Some(root) = traversal::body_root(cx, body, anchor::is_async(kind)) else {
             return;
         };
 
-        let events = traversal::collect_events(cx, root);
-
-        // A macro that writes a whole function writes its braces too: the
-        // wrapper `#[rstest]` puts round each case, or a derived method named
-        // after a field. Such a function can carry an authored name, so it
-        // reports only when the author wrote something in it that charges.
-        if whitaker_lint_core::hir::node_origin::is_generated(root.span)
-            && !policy::has_authored_charge(&events)
-        {
-            return;
-        }
-        let returns_result = traversal::body_returns_result(cx, root);
-        let score = policy::score(&events, returns_result);
-
-        if !score.exceeds(self.max_complexity) {
+        let score = traversal::score(cx, root);
+        if score <= self.max_complexity {
             return;
         }
 
         let report = diagnostic::Report {
             span: anchor.span,
             subject: &anchor.subject,
-            score: score.total,
+            score,
             limit: self.max_complexity,
         };
         diagnostic::emit(cx, &report, &self.localizer);

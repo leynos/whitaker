@@ -21,6 +21,8 @@ mod rstest_companion;
 
 pub mod sonar;
 
+pub mod sonar_walk;
+
 pub use async_body::async_fn_body;
 pub use cfg_test::is_cfg_test_attribute;
 pub use item_path::crate_anchored_path;
