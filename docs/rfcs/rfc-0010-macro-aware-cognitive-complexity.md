@@ -847,7 +847,8 @@ the other.
   even though rustc lowers it. A desugared construct inside a macro definition
   body is still generated, because the macro mark lies beyond the desugaring.
 - **`.await` charges nothing.** Clippy charges the `match` it lowers to; see
-  open question 2.
+  open question 2. This usually lowers a score, but can raise one: the return
+  credit is forfeited once it exceeds the branch count.
 - **No scoring-model setting.** The lint implements Clippy's arithmetic only.
   The Sonar-faithful model remains roadmap item 15.6 and is not selectable.
 - **No excluded-unit note.** The diagnostic reports the body, its total and the

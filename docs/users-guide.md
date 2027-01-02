@@ -1409,6 +1409,11 @@ The score is the branch count minus the return adjustment:
   threshold of zero reports any body whose total stays positive, including a
   branch-free body whose baseline of one survives the adjustment.
 
+Because the whole credit is forfeited once it exceeds the branch count,
+removing a branch can raise a score. This applies to `.await` too: it charges
+nothing, so an `async` function with many returns can score higher than it did
+when each `.await` counted.
+
 A body is reported when its total is strictly greater than `max_complexity`,
 whose default is 25, Clippy's default.
 
