@@ -265,7 +265,7 @@ repeat it, but it may use only the variables its message receives.
 | `public_fn_must_have_docs`               | `$function`      | string           | Function name; code                                              |
 | `test_must_not_have_example`             | `$test`          | string           | Test function name; code                                         |
 |                                          | `$reason`        | string           | English phrase: "an examples heading", "a fenced code block"     |
-| `test_support_dead_code`                 | `$lint`          | string           | Suppressing lint name as written; code                           |
+| `test_support_dead_code`                 | `$lint`          | string           | Suppressing attribute cited, e.g. `allow(dead_code)`; code       |
 |                                          | `$file`          | string           | Support module file, relative to working directory; code         |
 | `common-lint-count`                      | `$lint`          | string or number | A lint name, or a count in the Welsh catalogue                   |
 
