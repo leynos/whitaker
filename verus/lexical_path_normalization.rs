@@ -329,6 +329,73 @@ pub proof fn lemma_normalize_normal_form_id(s: Seq<Step>)
     lemma_normalize_from_prefix(s, 0);
 }
 
+/// Normalization is idempotent.
+pub proof fn lemma_normalize_idempotent(steps: Seq<Step>)
+    ensures
+        normalize(normalize(steps)) == normalize(steps),
+{
+    lemma_normalize_normal_form(steps);
+    lemma_normalize_normal_form_id(normalize(steps));
+}
+
+/// Folding a sequence from `index` equals folding its suffix from zero.
+pub proof fn lemma_normalize_from_suffix(steps: Seq<Step>, index: int, stack: Seq<Step>)
+    requires
+        0 <= index <= steps.len(),
+    ensures
+        normalize_from(steps, index, stack)
+            == normalize_from(
+                steps.subrange(index, steps.len() as int),
+                0,
+                stack,
+            ),
+    decreases steps.len() - index,
+{
+    let suffix = steps.subrange(index, steps.len() as int);
+    let next_stack = if index < steps.len() {
+        step_stack(stack, steps[index])
+    } else {
+        stack
+    };
+    if index == steps.len() {
+    } else {
+        assert(suffix.len() > 0);
+        assert(suffix[0] == steps[index]);
+        assert(suffix.subrange(1, suffix.len() as int) =~= steps.subrange(index + 1, steps.len() as int));
+        lemma_normalize_from_step(steps, index, stack);
+        assert(normalize_from(steps, index, stack)
+            == normalize_from(steps, index + 1, next_stack));
+        lemma_normalize_from_suffix(steps, index + 1, next_stack);
+        assert(normalize_from(steps, index + 1, next_stack)
+            == normalize_from(steps.subrange(index + 1, steps.len() as int), 0, next_stack));
+        lemma_normalize_from_step(suffix, 0, stack);
+        assert(normalize_from(suffix, 0, stack)
+            == normalize_from(suffix, 1, next_stack));
+        lemma_normalize_from_suffix(suffix, 1, next_stack);
+        assert(normalize_from(suffix, 1, next_stack)
+            == normalize_from(suffix.subrange(1, suffix.len() as int), 0, next_stack));
+    }
+}
+
+/// Folding `a + b` from `stack` is folding `b` from the result of folding `a`.
+pub proof fn lemma_fold_append(a: Seq<Step>, b: Seq<Step>, stack: Seq<Step>)
+    ensures
+        normalize_from(a + b, 0, stack)
+            == normalize_from(b, 0, normalize_from(a, 0, stack)),
+    decreases a.len(),
+{
+    if a.len() == 0 {
+        assert(a + b == b);
+    } else {
+        let tail = a.subrange(1, a.len() as int);
+        assert((a + b).subrange(1, (a + b).len() as int) == tail + b);
+        lemma_normalize_from_suffix(a + b, 1, step_stack(stack, a[0]));
+        lemma_normalize_from_suffix(a, 1, step_stack(stack, a[0]));
+        lemma_normalize_from_suffix(a, 0, stack);
+        lemma_fold_append(tail, b, step_stack(stack, a[0]));
+    }
+}
+
 /// `LP-R`: a rooted path normalizes to `Root` followed only by names.
 pub proof fn lemma_normalize_rooted(steps: Seq<Step>)
     requires
@@ -400,6 +467,99 @@ pub proof fn lemma_step_stack_rooted(stack: Seq<Step>, step: Step)
         assert(step_stack(stack, step) == extended);
         assert(extended.len() == stack.len() + 1);
     }
+}
+
+/// `LP-C`: normalization is compositional.
+pub proof fn lemma_normalize_composition(p: Seq<Step>, q: Seq<Step>)
+    ensures
+        normalize(normalize(p) + q) == normalize(p + q),
+{
+    lemma_fold_append(normalize(p), q, Seq::<Step>::empty());
+    lemma_fold_append(p, q, Seq::<Step>::empty());
+    lemma_normalize_idempotent(p);
+}
+
+/// Folding a single `Current` segment leaves the stack alone.
+pub proof fn lemma_fold_current_identity(stack: Seq<Step>)
+    ensures
+        normalize_from(seq![Step::Current], 0, stack) == stack,
+{
+    let single = seq![Step::Current];
+    assert(normalize_from(single, 0, stack) == normalize_from(single, 1, stack));
+}
+
+/// Inserting a `Current` segment anywhere does not change the normal form.
+pub proof fn lemma_normalize_ignores_current(
+    p: Seq<Step>,
+    q: Seq<Step>,
+)
+    ensures
+        normalize(p + seq![Step::Current] + q) == normalize(p + q),
+{
+    assert((p + seq![Step::Current]) + q =~= p + (seq![Step::Current] + q));
+    lemma_fold_append(p, seq![Step::Current] + q, Seq::<Step>::empty());
+    lemma_normalize_composition(p, seq![Step::Current] + q);
+    lemma_fold_append(p, q, Seq::<Step>::empty());
+    lemma_fold_append(seq![Step::Current], q, normalize(p));
+    lemma_fold_current_identity(normalize(p));
+}
+
+/// Folding a `Name` followed by `Parent` leaves the stack alone.
+pub proof fn lemma_fold_name_parent_identity(stack: Seq<Step>, name: nat)
+    ensures
+        normalize_from(seq![Step::Name(name), Step::Parent], 0, stack) == stack,
+{
+    let pair = seq![Step::Name(name), Step::Parent];
+    assert(normalize_from(pair, 0, stack)
+        == normalize_from(pair, 1, stack.push(Step::Name(name))));
+    assert(normalize_from(pair, 1, stack.push(Step::Name(name)))
+        == normalize_from(
+            pair,
+            2,
+            stack.push(Step::Name(name)).subrange(0, stack.len() as int),
+        ));
+    assert(stack.push(Step::Name(name)).subrange(0, stack.len() as int) == stack);
+}
+
+/// Inserting `Name(x)` followed by `Parent` anywhere does not change the
+/// normal form.
+pub proof fn lemma_normalize_ignores_name_parent(
+    p: Seq<Step>,
+    q: Seq<Step>,
+    name: nat,
+)
+    ensures
+        normalize(p + seq![Step::Name(name), Step::Parent] + q) == normalize(p + q),
+{
+    let pair = seq![Step::Name(name), Step::Parent];
+    assert((p + pair) + q =~= p + (pair + q));
+    lemma_fold_append(p, pair + q, Seq::<Step>::empty());
+    lemma_normalize_composition(p, pair + q);
+    lemma_fold_append(p, q, Seq::<Step>::empty());
+    lemma_fold_append(pair, q, normalize(p));
+    lemma_fold_name_parent_identity(normalize(p), name);
+}
+
+/// Witness: the `LP-C` instance from the plan.
+pub proof fn lemma_witness_composition()
+    ensures
+        normalize(
+            normalize(seq![Step::Parent, Step::Parent, Step::Name(0), Step::Parent])
+                + seq![Step::Name(1)],
+        ) == normalize(
+            seq![Step::Parent, Step::Parent, Step::Name(0), Step::Parent, Step::Name(1)],
+        ),
+{
+    let prefix = seq![Step::Parent, Step::Parent, Step::Name(0), Step::Parent];
+    let tail = seq![Step::Name(1)];
+    assert(prefix + tail =~= seq![
+        Step::Parent,
+        Step::Parent,
+        Step::Name(0),
+        Step::Parent,
+        Step::Name(1),
+    ]);
+    lemma_normalize_composition(prefix, tail);
 }
 
 /// Witness: a name, a pop, a current segment, and a name.
