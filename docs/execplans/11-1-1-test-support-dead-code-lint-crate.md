@@ -202,7 +202,11 @@ Observable success:
   verification strategy, architecture and delivery) and plan revised.
 - [x] (2027-01-02) Plan approved by the user, including `DEC-004`, `DEC-006`,
   and `DEC-009`.
-- [ ] Stage A: prototype and confirm compiler facts.
+- [x] (2027-01-02) Stage A: prototype and confirm compiler facts. Both
+  go/no-go items pass. Recorded under `Surprises & discoveries` and
+  `Artefacts and notes`. The throwaway probe branch `11-1-1-probe` and its
+  `crates/zz_attribute_probe` crate were deleted; nothing from them reached
+  this branch.
 - [ ] `EP-M1`: shared kernels, promoted normalizer, Verus model and witnesses.
 - [ ] `EP-M2`: locale catalogues, lint crate, UI tests, and diagnostics.
 - [ ] `EP-M3`: experimental registration.
@@ -289,6 +293,71 @@ Observable success:
   that is not wired into the suite. Impact: do not use it as a registration
   template. Use `string_continuation_style` (early pass) and
   `missing_docs_in_test_functions` (newest experimental lint).
+
+- Observation (Stage A probe, 2027-01-02): the throwaway `zz_attribute_probe`
+  early pass ran over a staged tree under `dylint_testing::ui::Test::src_base`
+  with `--test`, and over a two-file scratch package through the real
+  `dylint-driver` invoked as `RUSTC_WORKSPACE_WRAPPER` (the same path
+  `cargo dylint` uses). Findings for the seven Stage A items:
+  1. Inner attributes of `support/mod.rs` reach `check_attribute` (their
+     `AttrId`s appeared inside the `mod support` item's attribute list), and
+     `#[allow(attribute_probe)] mod allowed_support;` silenced every
+     diagnostic inside that module. Go/no-go item passes.
+  2. `local_crate_source_file().local_path()` gave an absolute path under
+     compiletest (`/tmp/.tmp…/tests/probe.rs`, with
+     `source_map().working_dir()` equal to `CARGO_MANIFEST_DIR`) and a relative
+     path `src/main.rs` under the real driver, whose working directory was the
+     package root. `sess.opts.test` was `true` for `--test` and `false` for
+     `cargo check`.
+  3. `ModKind::Loaded(_, Inline::No { .. }, _)` identified the out-of-line
+     module, and the `mod` item's `attrs` held the outer declaration
+     attributes followed by the file's inner attributes
+     (`[outer, inner, inner]`). On the struct side, `ast::ItemKind::Mod` has
+     three fields `(Safety, Ident, ModKind)` in this nightly. Go/no-go item
+     passes.
+  4. Provenance through `whitaker_lint_core::is_generated(attr.span)`:
+     `macro_rules!`-emitted `#[allow(dead_code)]` → `generated=true`,
+     `from_expansion=true`; `#[cfg_attr(test, allow(dead_code))]` produced a
+     fresh `AttrId`, `generated=false`, `from_expansion=false`, span at the
+     expanded attribute tokens, plus an inert `<cfg_attr_trace>` attribute
+     whose `meta_item_list()` is `None`; an `#[allow(dead_code)]` passed
+     through a proc-macro attribute (`whitaker_test_macros::
+     allow_fixture_expansion_lints`, which re-emits its item) was
+     `generated=false` both before and after the attribute; a derive-cloned
+     attribute kept the same `AttrId` and span on the generated impls,
+     `generated=false`. `DEC-007` uses the shared classifier.
+  5. `#![allow(warnings)]` silenced the probe lint's own warnings in
+     `warnings_scope.rs` (zero warnings emitted there), confirming `DEC-006`'s
+     assumption.
+  6. Under compiletest's flags (`-A unused --test --emit=metadata -Zui-testing`)
+     rustc emitted neither `dead_code` nor `unfulfilled_lint_expectations` for
+     `#[expect(dead_code)] fn dead_helper() {}`. A fixture's `.stderr` pins
+     only the Dylint warnings.
+  7. The per-locale child-process runner (`run_in_locale_child` with
+     `child_test_path`) worked with a staged `src_base`; the child executed
+     compiletest against the temporary tree.
+  - Also observed: `dylint_testing::dylint_testing::ui::Test::src_base` needs
+    the toolchain-qualified lint library that
+    `whitaker_lint_core::testing::ui::run_with_runner` prepares; calling
+    `Test::src_base` alone failed with "could not read
+    target/debug/lib…@toolchain.so". Using `run_with_runner` with the staged
+    absolute path as the test's own `src_base` inside the closure works,
+    because `run_with_runner` rejects a rooted directory argument but accepts
+    the closure's own `Test::src_base`.
+  - Also observed: rustc deduplicates identical diagnostics, so the
+    derive-clone probe saw one warning for one `AttrId` even though the
+    attribute appeared on the struct and two derived impls. `AD-1` still
+    deduplicates by `AttrId` so the lint does not depend on that behaviour.
+  - Also observed: compiletest's stderr normalisation replaces the test file's
+    parent directory with `$DIR` and `CARGO_MANIFEST_DIR` with `$SRC_DIR`, and
+    renders source lines with an `LL` prefix.
+  - Also observed: a probe test target in `tests/` cannot link a
+    `rustc_private` lint (`cannot satisfy dependencies so std only shows up
+    once`); the probe UI test had to live under the crate's lib test module
+    (`#[cfg(all(test, feature = "dylint-driver"))] #[path = "…"] mod tests;`)
+    with `RUSTFLAGS="-C prefer-dynamic -Z force-unstable-if-unmarked -D
+    warnings"`. `EP-M2` puts `tests/ui.rs` in the same position as
+    `string_continuation_style` and `missing_docs_in_test_functions`.
 
 ## Decision log
 
@@ -1231,6 +1300,33 @@ Record here, during implementation: the Stage A probe findings; the Verus run
 line; the negative-control results for `LP-NF`, `LP-R`, and `LP-B`; the
 enumeration class counts for `SC-*`; and the UI `.stderr` for
 `fail_inner_allow_in_support_module`.
+
+Stage A probe (2027-01-02, branch `11-1-1-probe`, deleted):
+
+- `cargo nextest run -p zz_attribute_probe --features dylint-driver --lib` with
+  `RUSTFLAGS="-C prefer-dynamic -Z force-unstable-if-unmarked -D warnings"` and
+  a raised nextest slow-timeout ran 7 compiletest fixtures (`probe.rs`,
+  `allowed_mod.rs`, `warnings_scope.rs`, `expect_probe.rs`, `derive_dup.rs`,
+  `extra.rs`, `included.rs`, `declared_with_outer_attr.rs`). The probe emitted
+  notes/warnings rather than matching `.stderr`, so the fixtures failed on
+  comparison output while the notes were recorded; the findings above come from
+  the normalised stderr of those runs.
+- Representative probe lines (excerpted):
+
+  ```plaintext
+  PROBE-CRATE root=Some("$DIR/probe.rs") working_dir=Some("$SRC_DIR") test_opt=true
+  PROBE-ITEM line=19 kind=mod inline=out-of-line name=declared_with_outer_attr attrs=[AttrId(5):outer,AttrId(18):inner]
+  PROBE-ATTR line=50 id=AttrId(25) style=outer name=allow path=["allow"] meta=["dead_code"]:Word generated=true from_expansion=true
+  ```
+
+  The last line is the `macro_rules!` case.
+- Real-driver run: `cargo check --offline` with
+  `RUSTC_WORKSPACE_WRAPPER=<dylint-driver>` and
+  `DYLINT_LIBS='["<abs toolchain-qualified .so>"]'` gave
+  `PROBE-CRATE root=Some("src/main.rs") working_dir=Some("<package root>")
+  test_opt=false`.
+- No production file was changed on the probe branch; no probe artefact reached
+  `11-1-1-test-support-dead-code-impl`.
 
 ## Interfaces and dependencies
 
