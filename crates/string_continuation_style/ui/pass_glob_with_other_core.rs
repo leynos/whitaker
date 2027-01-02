@@ -6,10 +6,10 @@
 //!
 //! The dependency's `concat!` refuses to expand. With a glob in the crate no
 //! rewrite is sure to resolve, and the lint reports nothing.
-
-extern crate glob_concat as core;
 //!
 //! Control: fail_glob_import.rs
+
+extern crate glob_concat as core;
 
 #[path = "support.rs.inc"]
 mod support;
