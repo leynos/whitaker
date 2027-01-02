@@ -33,6 +33,10 @@ pub struct Runtime {
     pub cargo: Utf8PathBuf,
     /// The target directory nested builds and outcome files live under.
     pub target_dir: Utf8PathBuf,
+    /// The `rustc` binary of the same toolchain as `cargo`, for the read-only
+    /// toolchain identity query; `None` when the composition root has no
+    /// `RUSTC` to report.
+    pub rustc: Option<Utf8PathBuf>,
     /// The names of environment variables inherited by this process, scrubbed
     /// from nested compiler runs when they carry a Cargo prefix.
     pub environment_names: Vec<String>,
@@ -56,6 +60,7 @@ impl Runtime {
     /// Read the runtime settings from the process environment.
     fn from_environment() -> Result<Self, String> {
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| String::from("cargo"));
+        let rustc = std::env::var("RUSTC").ok().map(Utf8PathBuf::from);
         let target_dir = target_directory(std::env::var("CARGO_TARGET_DIR").ok());
         let environment_names = std::env::vars_os()
             .map(|(name, _)| name.to_string_lossy().into_owned())
@@ -66,6 +71,7 @@ impl Runtime {
             .map_err(|raw| format!("the binary path `{}` is not UTF-8", raw.display()))?;
         Ok(Self {
             cargo: Utf8PathBuf::from(cargo),
+            rustc,
             target_dir,
             environment_names,
             executable,
@@ -88,12 +94,16 @@ impl Runtime {
         &self,
         invocation: &spike_harness::profile::Invocation,
     ) -> spike_harness::profile::CargoExecutor {
-        spike_harness::profile::CargoExecutor::new(
+        let executor = spike_harness::profile::CargoExecutor::new(
             self.cargo.clone(),
             invocation.root().to_owned(),
             invocation.packages(),
         )
-        .with_environment_names(self.environment_names.clone())
+        .with_environment_names(self.environment_names.clone());
+        match &self.rustc {
+            Some(rustc) => executor.with_rustc(rustc.clone()),
+            None => executor,
+        }
     }
 }
 

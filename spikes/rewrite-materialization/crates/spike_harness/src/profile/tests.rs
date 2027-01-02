@@ -5,7 +5,8 @@ use super::*;
 /// A canned executor that answers from a table keyed by `(package, flags)`.
 struct FakeExecutor {
     answers: Vec<((String, Vec<String>), CompileReport)>,
-    /// Whether `prepare_probe` has run; the commit query requires it.
+    /// Whether `prepare_probe` has run; compiles require it, but the
+    /// read-only commit query does not.
     prepared: bool,
 }
 
@@ -65,11 +66,6 @@ impl CommandExecutor for FakeExecutor {
     }
 
     fn compiler_commit(&mut self) -> Result<Option<String>, HarnessError> {
-        if !self.prepared {
-            return Err(HarnessError::Compiler {
-                message: String::from("the commit query must run after `prepare_probe`"),
-            });
-        }
         Ok(Some(String::from(
             "57d06900fd7d9ee06d3a7f323bb77f17ab3cfaf8",
         )))
@@ -360,10 +356,10 @@ fn a_matching_toolchain_still_probes_both_profiles() {
 }
 
 #[test]
-fn the_toolchain_probe_prepares_packages_before_the_commit_query() {
-    // `FakeExecutor::compiler_commit` refuses to answer until
-    // `prepare_probe` has run, so a successful toolchain probe proves the
-    // write step runs first and the commit query stays a read-only query.
+fn the_toolchain_probe_prepares_packages_before_any_compile() {
+    // `FakeExecutor::compile` refuses to run until `prepare_probe` has run,
+    // so a successful toolchain probe proves the probe's write step runs
+    // before the first compile, and the commit query does not depend on it.
     let mut executor = FakeExecutor::new(pinned_answers());
     let probe = probe_with_expected(
         &mut executor,

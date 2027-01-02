@@ -28,7 +28,6 @@ use crate::{
     fixture::loader::{LoadedFixtureTree, Side},
     process::{STREAM_CAP, run_command},
     profile::{
-        CONTROL_PACKAGE,
         CommandExecutor,
         CompileReport,
         FormatReport,
@@ -48,6 +47,7 @@ pub const COMPILE_DEADLINE: Duration = Duration::from_hours(1);
 /// A [`CommandExecutor`] that runs `cargo check` in a fresh target directory.
 pub struct CargoExecutor {
     cargo: Utf8PathBuf,
+    rustc: Option<Utf8PathBuf>,
     run_root: Utf8PathBuf,
     packages: Utf8PathBuf,
     environment_names: Vec<String>,
@@ -61,21 +61,39 @@ impl CargoExecutor {
     /// `run_root` is a directory this invocation owns, conventionally an
     /// [`crate::profile::Invocation`] root under `target/rewrite-spike/runs/`. `packages` is
     /// the directory holding the control and canary packages, which the
-    /// caller writes before the probe.
+    /// caller writes before the probe. The compiler binary used for the
+    /// read-only toolchain identity query is the `rustc` sibling of `cargo`
+    /// when that sibling exists; otherwise the composition root supplies it
+    /// through [`CargoExecutor::with_rustc`], and a build without one reports
+    /// no commit.
     #[must_use]
     pub fn new(
         cargo: impl Into<Utf8PathBuf>,
         run_root: impl Into<Utf8PathBuf>,
         packages: impl Into<Utf8PathBuf>,
     ) -> Self {
+        let cargo_path = cargo.into();
+        let rustc = default_rustc(&cargo_path);
         Self {
-            cargo: cargo.into(),
+            cargo: cargo_path,
+            rustc,
             run_root: run_root.into(),
             packages: packages.into(),
             environment_names: Vec::new(),
             compile_deadline: COMPILE_DEADLINE,
             cache: BTreeMap::new(),
         }
+    }
+
+    /// Set the `rustc` binary the read-only toolchain identity query runs.
+    ///
+    /// The query runs this binary with `-vV` directly, so it writes no files.
+    /// The composition root supplies the binary of the toolchain that the
+    /// `cargo` in this executor belongs to.
+    #[must_use]
+    pub fn with_rustc(mut self, rustc: impl Into<Utf8PathBuf>) -> Self {
+        self.rustc = Some(rustc.into());
+        self
     }
 
     /// Set the deadline that bounds each nested compiler invocation.
@@ -98,15 +116,14 @@ impl CargoExecutor {
     #[must_use]
     pub fn packages(&self) -> &Utf8Path { &self.packages }
 
-    /// Write the control and canary packages under `packages` and create the
-    /// target directory the commit query uses.
+    /// Write the control and canary packages under `packages`.
     ///
     /// The control is a trivial library; the canary is a minimal conditional
     /// reborrow, which NLL rejects with `E0499` and Polonius accepts. Both are
     /// written at run time rather than checked in, because they are harness
     /// infrastructure rather than fixture data. This is the probe's only write
-    /// step: [`CommandExecutor::compiler_commit`] then runs read-only against
-    /// the prepared control package.
+    /// step; [`CommandExecutor::compiler_commit`] runs the `rustc` binary
+    /// directly and writes nothing.
     ///
     /// # Errors
     ///
@@ -117,9 +134,6 @@ impl CargoExecutor {
             write_file(&root.join("Cargo.toml"), &manifest)?;
             write_file(&root.join("src/lib.rs"), source)?;
         }
-        let target = self.probe_target_dir();
-        Dir::create_ambient_dir_all(&target, ambient_authority())
-            .map_err(|error| HarnessError::write(&target, error))?;
         Ok(())
     }
 
@@ -243,36 +257,24 @@ impl CommandExecutor for CargoExecutor {
     fn prepare_probe(&mut self) -> Result<(), HarnessError> { self.write_probe_packages() }
 
     fn compiler_commit(&mut self) -> Result<Option<String>, HarnessError> {
-        // Ask the same Cargo invocation path that compiles fixtures which
-        // compiler it selects. Reading an inherited `RUSTC` would name a
-        // compiler the scrubbed fixture environment never uses. The packages
-        // and target directory were prepared by `prepare_probe`; this query
-        // writes nothing.
-        let target = self.probe_target_dir();
-        let mut command = std::process::Command::new(Path::new(self.cargo.as_str()));
-        command
-            .arg("rustc")
-            .arg("--offline")
-            .arg("--quiet")
-            .arg("--manifest-path")
-            .arg(
-                self.packages
-                    .join(CONTROL_PACKAGE)
-                    .join("Cargo.toml")
-                    .as_str(),
-            )
-            .arg("--")
-            .arg("-vV");
+        // Run the `rustc` sibling of the Cargo binary directly with `-vV`.
+        // This is a pure query that writes no files: a `cargo rustc ... -- -vV`
+        // invocation enters Cargo's compile path, which writes the package's
+        // `Cargo.lock` and prepares build directories. The sibling binary is
+        // chosen by the same toolchain directory as `cargo`, so it is the
+        // compiler that Cargo invocation would select, and it does not read
+        // an inherited `RUSTC` or `RUSTUP_TOOLCHAIN`.
+        let Some(rustc) = self.rustc.as_ref() else {
+            return Ok(None);
+        };
+        let mut command = std::process::Command::new(Path::new(rustc.as_str()));
+        command.arg("-vV");
         scrub_environment(&mut command, &self.environment_names);
-        command
-            .env("CARGO_TARGET_DIR", target.as_str())
-            .env("CARGO_NET_OFFLINE", "true");
         let outcome =
             run_command(command, self.compile_deadline, STREAM_CAP).map_err(|failure| {
                 HarnessError::Compiler {
                     message: format!(
-                        "cannot run `{}` for the toolchain identity: {}",
-                        self.cargo,
+                        "cannot run `{rustc}` for the toolchain identity: {}",
                         failure.cause()
                     ),
                 }
@@ -285,19 +287,25 @@ impl CommandExecutor for CargoExecutor {
     }
 }
 
-impl CargoExecutor {
-    /// Return the prepared target directory the commit query uses.
-    ///
-    /// [`prepare_probe`](CommandExecutor::prepare_probe) creates this
-    /// directory as part of the probe's write step, so the read-only commit
-    /// query only names it.
-    fn probe_target_dir(&self) -> Utf8PathBuf {
-        let key = Sha256Digest::of_bytes(b"compiler-identity|[]");
-        self.run_root
-            .join("targets")
-            .join(format!("compiler-identity-{}", short_digest(&key)))
-    }
+/// Return the `rustc` sibling of `cargo` when it can be resolved.
+///
+/// The toolchain that provides `cargo` also provides `rustc` next to it; using
+/// the sibling keeps the identity query on the compiler that the same Cargo
+/// would select, without letting Cargo run a compile path. A bare `cargo` name
+/// (which `Utf8Path::parent` reports as the empty path) resolves both programs
+/// on `PATH`, so its `rustc` sibling is returned directly. Where the sibling
+/// does not exist (a test fake, or a wrapper that is not a toolchain directory)
+/// `None` is returned and the composition root supplies the compiler through
+/// [`CargoExecutor::with_rustc`].
+fn default_rustc(cargo: &Utf8Path) -> Option<Utf8PathBuf> {
+    let sibling = cargo.with_file_name("rustc");
+    let is_bare_name = cargo
+        .parent()
+        .is_none_or(|parent| parent.as_str().is_empty());
+    (sibling.exists() || is_bare_name).then_some(sibling)
+}
 
+impl CargoExecutor {
     /// Create a fresh, empty target directory for one compile.
     fn fresh_target_dir(
         &self,

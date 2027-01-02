@@ -226,9 +226,9 @@ pub trait CommandExecutor {
 
     /// Return the compiler's commit hash from `rustc -vV`, when readable.
     ///
-    /// This is a read-only query: it writes no package files and creates no
-    /// directories, and it runs only against packages that
-    /// [`CommandExecutor::prepare_probe`] already prepared.
+    /// This is a read-only query: it runs the compiler binary directly with
+    /// `-vV` and writes no files, creates no directories, and reads no
+    /// package. It does not depend on [`CommandExecutor::prepare_probe`].
     ///
     /// # Errors
     ///
@@ -236,13 +236,11 @@ pub trait CommandExecutor {
     /// started.
     fn compiler_commit(&mut self) -> Result<Option<String>, HarnessError>;
 
-    /// Write the packages the capability probe compiles and create its target
-    /// directory.
+    /// Write the packages the capability probe compiles.
     ///
     /// This is the probe's explicit write step. Production writes the control
-    /// and canary packages and their target directory; a fake executor has
-    /// nothing to write. [`probe_with_expected`] calls it before
-    /// [`CommandExecutor::compiler_commit`] and before any compile.
+    /// and canary packages; a fake executor has nothing to write.
+    /// [`probe_with_expected`] calls it before the first compile.
     ///
     /// # Errors
     ///

@@ -259,14 +259,18 @@ repairs made in this round are:
    `profile/tests.rs` accepts the canary under Polonius while rejecting the
    control, proving the canary's acceptance alone is not enough.
 2. **Compiler identity through Cargo.** `CargoExecutor::compiler_commit` no
-   longer reads an inherited `RUSTC` executable. The composition root no longer
-   carries a `rustc` field; the executor writes the probe packages and runs
-   `cargo rustc --offline --quiet --manifest-path <control>/Cargo.toml -- -vV`
-   in the same scrubbed environment and fresh target directory as fixture
-   builds, then parses `commit-hash:`.
-   `the_toolchain_commit_comes_from_cargo_compiler_selection` in
-   `profile/executor_tests.rs` uses a fake `cargo` script and asserts the Cargo
-   arguments and parsed commit.
+   longer reads an inherited `RUSTC` executable. The composition root carries a
+   `rustc` field (`RUSTC` from the environment, falling back to the `rustc`
+   sibling of `cargo` when present), the executor writes the probe packages,
+   and the identity query runs `rustc -vV` directly in the same scrubbed
+   environment, then parses `commit-hash:`. The round-27 revision ran
+   `cargo rustc --offline --quiet --manifest-path <control>/Cargo.toml -- -vV`;
+   the round-30 assessment showed that form enters Cargo's compile path and
+   writes the control package's `Cargo.lock` and build directories, so the
+   direct `rustc -vV` query replaced it (round 31). The read-only query is
+   verified by `the_toolchain_commit_query_writes_nothing` and
+   `the_real_rustc_identity_query_writes_nothing` in
+   `profile/executor_tests.rs`.
 3. **Per-invocation isolation.** A new `profile::Invocation` owns a
    `tempfile::TempDir` under `<target>/runs/invocation-*`; packages, compile
    targets, and backend outcome files are all written under it, and the CLI's
@@ -337,13 +341,15 @@ documentation net lines**, and asked for a record of how the budget was spent
 and what was done to reduce duplication, NIH, and unnecessary code. Fixture
 data (1,200) and configuration (450) are unchanged. The raised ceilings are
 recorded in the ExecPlan's `Tolerances` section and in its dated addendum
-(D15). The final working tree (after the thirtieth repair round) measures **163
-files, 23,946 code, 1,106 fixture data, 315 configuration, and 2,179
-documentation net** against the raised ceilings: files within 200, code within
-30,000, documentation within 3,000. The table above preserves the
-twenty-seventh-round measurement under the original ceilings for history; the
-twenty-ninth-round figures and the reduction record are under "Twenty-ninth
-repair round" below.
+(D15). The final repaired head measures **163 files, 24,035 code, 1,106 fixture
+data, 315 configuration, and 2,280 documentation net** against the raised
+ceilings: files within 200, code within 30,000, documentation within 3,000.
+(The figure was 2,232 at `f96b3f3c5` before the round-32 code and record
+changes; its earlier 2,179 was measured before the round-31 record text. The
+round-32 figure is measured with the same script that counts each round.) The
+table above preserves the twenty-seventh-round measurement under the original
+ceilings for history; the twenty-ninth-round figures and the reduction record
+are under "Twenty-ninth repair round" below.
 
 The `Measured in this round` column is the twenty-seventh-round working-tree
 measurement against `bfda74f9f`: 164 files, code 23,993, fixture data 1,106,
@@ -1586,21 +1592,18 @@ raised these follow-up items:
 2. **Unit Architecture pre-merge check (CodeRabbit):**
    `CargoExecutor::compiler_commit` was documented as a query but called
    `write_probe_packages` and `fresh_target_dir`. `prepare_probe` now runs
-   first in `probe_with_expected` and is the probe's single write step
-   (packages plus the probe target directory); `compiler_commit` only runs the
-   read-only `cargo rustc -vV` against the prepared directory, and its trait
-   documentation says so. `probe()` no longer calls `prepare_probe`; callers go
-   through `probe_with_expected` (the BDD step and tests were updated). New
-   tests: `the_toolchain_probe_prepares_packages_before_the_commit_query` in
-   `profile/tests.rs` (the fake executor refuses `compiler_commit` until
-   prepared) and `the_toolchain_commit_query_is_read_only` in
-   `profile/executor_tests.rs` (the target directory is unchanged by the query).
+   first in `probe_with_expected` and is the probe's single write step;
+   `probe()` no longer calls `prepare_probe`; callers go through
+   `probe_with_expected` (the BDD step and tests were updated). In this round
+   `compiler_commit` was still `cargo rustc -vV`; the round-31 repair below
+   replaced it with a direct `rustc -vV` query after the assessment showed the
+   Cargo form still wrote files.
 3. **Documentation corrections:** D14 in the ExecPlan and the round-29 section
    above said `cap-fs-ext` was already in the lockfile; in fact
    `cap-primitives` was the transitive dependency and `cap-fs-ext` was added by
    this repair. Both texts are corrected. The ExecPlan budget addendum carries
-   the final figures (163 files, 23,946 code, 1,106 fixture data, 315
-   configuration, 2,179 documentation).
+   the final figures (163 files, 24,035 code, 1,106 fixture data, 315
+   configuration, 2,280 documentation at the final repaired head).
 4. **Non-blocking suggestion from the pre-merge summary:** an end-to-end test
    for `rewrite-spike backends` was added
    (`the_backends_subcommand_lists_every_registered_backend` in
@@ -1611,6 +1614,48 @@ Evidence on this Linux host: `make spike-rewrite-test` passed **402 tests, 0
 skipped** (399 plus the three new tests); `make spike-rewrite-fixtures`
 reported four fixtures consistent; `make verus-rewrite-edit-plan` reported 18
 verified, 0 errors; `make spike-rewrite-check` passes; `make check-fmt`,
+`make markdownlint`, and `make spelling` pass; local `cs check` reports 10.00
+for each changed Rust file. macOS runtime evidence remains a maintainer check.
+
+## Thirty-first repair round: direct read-only compiler identity query and final budget figure
+
+The round-31 assessments of `f96b3f3c5`
+(`14-1-1-execplan-f96b3f3c5-20270102T0144Z`, reply comment 8296078517;
+`14-1-1-proof-f96b3f3c5-20270102T0144Z`, reply comment 8296139179) confirmed
+the outcome-reader fix and the proof, and raised two findings:
+
+1. **The compiler identity query still wrote files.** `cargo rustc -- -vV`
+   enters Cargo's compile path: with the pinned Cargo it writes the control
+   package's `Cargo.lock` and prepares build directories under the target
+   directory, so the "read-only query" contract was false. The query now runs
+   `rustc -vV` directly on the `rustc` binary of the same toolchain. The
+   composition root reads `RUSTC` and passes it through `with_rustc`; when no
+   `RUSTC` is supplied the executor falls back to the `rustc` sibling of
+   `cargo` when that sibling exists or when `cargo` is a bare name resolved on
+   `PATH`, and reports no commit otherwise. The direct `rustc -vV` query spawns
+   no Cargo and writes nothing; the old `cargo rustc` identity test was
+   replaced by `the_toolchain_commit_query_writes_nothing` (fake rustc; the
+   packages and run root trees are compared before and after, and the fake
+   records only `-vV`), `the_real_rustc_identity_query_writes_nothing` (the real
+   `rustc` binary; the packages and target directories remain absent), and
+   `an_executor_without_a_rustc_reports_no_commit`. `prepare_probe` no longer
+   writes a target directory and no longer gates the commit query; it remains
+   the probe's explicit write step (the fake executor requires it before the
+   first compile). The proof finding that the probe query violated the
+   read-only contract is closed by the direct `rustc -vV` query and the
+   write-free test on the real compiler.
+2. **Documentation budget figure.** The plan addendum and this record reported
+   2,179 documentation lines while the round-31 assessment tallied 2,232 at
+   `f96b3f3c5` (its figure includes the final record changes). The record now
+   states the final figure, 2,280, at the final repaired head (the round-32
+   code plus this section), and notes the revisions at which 2,179 and 2,232
+   were measured.
+
+Evidence on this Linux host: `make spike-rewrite-test` passed **404 tests, 0
+skipped** (402 plus three new commit-query tests, less the replaced
+`cargo rustc` identity test); `make spike-rewrite-fixtures` reported four
+fixtures consistent; `make verus-rewrite-edit-plan` reported 18 verified, 0
+errors; `make spike-rewrite-check` passes; `make check-fmt`,
 `make markdownlint`, and `make spelling` pass; local `cs check` reports 10.00
 for each changed Rust file. macOS runtime evidence remains a maintainer check.
 

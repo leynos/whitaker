@@ -971,24 +971,25 @@ unchanged. Measured at this addendum against `git merge-base origin/main HEAD`
 | Category      | Raised ceiling | Original | Measured | Status                  |
 | ------------- | -------------- | -------- | -------- | ----------------------- |
 | Files         | 200            | 120      | 163      | within raised ceiling   |
-| Code          | 30,000         | 6,000    | 23,946   | within raised ceiling   |
+| Code          | 30,000         | 6,000    | 24,035   | within raised ceiling   |
 | Fixture data  | 1,200          | 1,200    | 1,106    | within original ceiling |
 | Configuration | 450            | 450      | 315      | within original ceiling |
-| Documentation | 3,000          | 600      | 2,179    | within raised ceiling   |
+| Documentation | 3,000          | 600      | 2,280    | within raised ceiling   |
 
-The figure is the working-tree measurement at the final repair commit
-(`21a5450e8` plus this round's documentation and outcome-reader changes); the
-verification record carries the round-by-round breakdown. The raised ceiling
-was spent as follows. Code, by area: `spike_harness/src` 12,453,
-`spike_contract/src` 3,327, `spike_cli/tests` 2,486, `spike_plan/src` 1,418,
-`spike_plan/tests` 1,061, Verus 964, `spike_cli/src` 939,
-`spike_contract/tests` 683, `spike_test_backends/src` 386, root wiring 136,
-`spike_harness/tests` 93. Fixture data: four fixtures 682, insta snapshots 350,
-test data 58, proptest regressions 16. Most of the code growth after completion
-came from the capability and identity tests (retained-root, parent-replacement,
-transient symlink, FIFO, and recreated-entry cases) and from the denied-lint
-policy's documentation and attribute cost recorded in the 2026-12-26 budget
-report.
+The figure is the final measurement at the repaired head (`f96b3f3c5` plus the
+round-32 code and record changes; the earlier addendum text measured 2,179, and
+`f96b3f3c5` measured 2,232, as confirmed by the round-31 assessment's
+independent tally); the verification record carries the round-by-round
+breakdown. The raised ceiling was spent as follows. Code, by area:
+`spike_harness/src` 12,542, `spike_contract/src` 3,327, `spike_cli/tests` 2,494,
+`spike_plan/src` 1,418, `spike_plan/tests` 1,061, Verus 964, `spike_cli/src`
+949, `spike_contract/tests` 683, `spike_test_backends/src` 386, root wiring 136,
+`spike_harness/tests` 93. Fixture data: four fixtures 682, insta snapshots
+350, test data 58, proptest regressions 16. Most of the code growth after
+completion came from the capability and identity tests (retained-root,
+parent-replacement, transient symlink, FIFO, and recreated-entry cases) and
+from the denied-lint policy's documentation and attribute cost recorded in the
+2026-12-26 budget report.
 
 What was done to reduce duplication, NIH, and unnecessary code:
 
