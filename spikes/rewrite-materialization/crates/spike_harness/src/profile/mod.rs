@@ -233,7 +233,7 @@ pub trait CommandExecutor {
     /// # Errors
     ///
     /// Returns [`HarnessError::Compiler`] when the compiler probe cannot be
-    /// started.
+    /// started or exits unsuccessfully.
     fn compiler_commit(&mut self) -> Result<Option<String>, HarnessError>;
 
     /// Write the packages the capability probe compiles.

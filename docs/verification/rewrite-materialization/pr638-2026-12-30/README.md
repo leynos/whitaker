@@ -259,18 +259,19 @@ repairs made in this round are:
    `profile/tests.rs` accepts the canary under Polonius while rejecting the
    control, proving the canary's acceptance alone is not enough.
 2. **Compiler identity through Cargo.** `CargoExecutor::compiler_commit` no
-   longer reads an inherited `RUSTC` executable. The composition root carries a
-   `rustc` field (`RUSTC` from the environment, falling back to the `rustc`
-   sibling of `cargo` when present), the executor writes the probe packages,
-   and the identity query runs `rustc -vV` directly in the same scrubbed
-   environment, then parses `commit-hash:`. The round-27 revision ran
+   longer reads an inherited `RUSTC` executable. The executor writes the probe
+   packages, and the identity query runs `rustc -vV` directly in the same
+   scrubbed environment, then parses `commit-hash:`. The round-27 revision ran
    `cargo rustc --offline --quiet --manifest-path <control>/Cargo.toml -- -vV`;
    the round-30 assessment showed that form enters Cargo's compile path and
    writes the control package's `Cargo.lock` and build directories, so the
-   direct `rustc -vV` query replaced it (round 31). The read-only query is
-   verified by `the_toolchain_commit_query_writes_nothing` and
+   direct `rustc -vV` query replaced it (round 31). The round-32 revision
+   resolved the compiler from the composition root's `RUSTC`/sibling rules; the
+   round-33 repair below binds it to the compiler the scrubbed nested builds
+   resolve (`rustc` on `PATH`). The read-only query is verified by
+   `the_toolchain_commit_query_writes_nothing` and
    `the_real_rustc_identity_query_writes_nothing` in
-   `profile/executor_tests.rs`.
+   `profile/identity_tests.rs`.
 3. **Per-invocation isolation.** A new `profile::Invocation` owns a
    `tempfile::TempDir` under `<target>/runs/invocation-*`; packages, compile
    targets, and backend outcome files are all written under it, and the CLI's
@@ -341,13 +342,14 @@ documentation net lines**, and asked for a record of how the budget was spent
 and what was done to reduce duplication, NIH, and unnecessary code. Fixture
 data (1,200) and configuration (450) are unchanged. The raised ceilings are
 recorded in the ExecPlan's `Tolerances` section and in its dated addendum
-(D15). The final repaired head measures **163 files, 24,035 code, 1,106 fixture
-data, 315 configuration, and 2,280 documentation net** against the raised
+(D15). The final repaired head measures **164 files, 24,185 code, 1,106 fixture
+data, 315 configuration, and 2,329 documentation net** against the raised
 ceilings: files within 200, code within 30,000, documentation within 3,000.
-(The figure was 2,232 at `f96b3f3c5` before the round-32 code and record
-changes; its earlier 2,179 was measured before the round-31 record text. The
-round-32 figure is measured with the same script that counts each round.) The
-table above preserves the twenty-seventh-round measurement under the original
+(The figure was 2,232 at `f96b3f3c5` before the round-32/round-33 code and
+record changes; its earlier 2,179 was measured before the round-31 record text.
+The 2,280 figure was the round-32 head before the round-33 identity tests. Each
+figure is measured with the same script that counts each round.) The table
+above preserves the twenty-seventh-round measurement under the original
 ceilings for history; the twenty-ninth-round figures and the reduction record
 are under "Twenty-ninth repair round" below.
 
@@ -1602,8 +1604,8 @@ raised these follow-up items:
    above said `cap-fs-ext` was already in the lockfile; in fact
    `cap-primitives` was the transitive dependency and `cap-fs-ext` was added by
    this repair. Both texts are corrected. The ExecPlan budget addendum carries
-   the final figures (163 files, 24,035 code, 1,106 fixture data, 315
-   configuration, 2,280 documentation at the final repaired head).
+   the final figures (164 files, 24,185 code, 1,106 fixture data, 315
+   configuration, 2,329 documentation at the final repaired head).
 4. **Non-blocking suggestion from the pre-merge summary:** an end-to-end test
    for `rewrite-spike backends` was added
    (`the_backends_subcommand_lists_every_registered_backend` in
@@ -1647,8 +1649,8 @@ the outcome-reader fix and the proof, and raised two findings:
 2. **Documentation budget figure.** The plan addendum and this record reported
    2,179 documentation lines while the round-31 assessment tallied 2,232 at
    `f96b3f3c5` (its figure includes the final record changes). The record now
-   states the final figure, 2,280, at the final repaired head (the round-32
-   code plus this section), and notes the revisions at which 2,179 and 2,232
+   states the final figure, 2,329, at the final repaired head (the round-33
+   code and record), and notes the revisions at which 2,179, 2,232 and 2,280
    were measured.
 
 Evidence on this Linux host: `make spike-rewrite-test` passed **404 tests, 0
@@ -1658,6 +1660,52 @@ fixtures consistent; `make verus-rewrite-edit-plan` reported 18 verified, 0
 errors; `make spike-rewrite-check` passes; `make check-fmt`,
 `make markdownlint`, and `make spelling` pass; local `cs check` reports 10.00
 for each changed Rust file. macOS runtime evidence remains a maintainer check.
+
+## Thirty-second repair round: identity query bound to the scrubbed build compiler
+
+The round-32 assessments of `c7ab54dcc`
+(`14-1-1-execplan-c7ab54dcc-20270102T0418Z`, reply comment 8298701097;
+`14-1-1-proof-c7ab54dcc-20270102T0418Z`, reply comment 8298729217) confirmed
+the documentation tally (163 files, 24,035 code, 1,106 fixture data, 315
+configuration, 2,280 documentation at that head) and the proof, and raised
+three compiler-identity concerns:
+
+1. **The query could name a different compiler from the builds.** The round-32
+   composition root captured inherited `RUSTC` for the identity query, while
+   `scrub_environment` removes `RUSTC` from every nested Cargo run, so the
+   query and the fixture builds could resolve different compilers. The executor
+   now runs the identity query as `rustc` resolved on `PATH` under the same
+   scrubbed environment as the nested builds: `RUSTC` is removed from the query
+   too, and Cargo resolves `rustc` on `PATH` for the builds. The composition
+   root's `RUSTC` wiring and `CargoExecutor::with_rustc` are removed; the
+   default `rustc_program` is the bare `rustc` name (so Windows resolves
+   `rustc.exe` through `PATH`), and `with_rustc_program` is a test seam. The
+   per-toolchain sibling autodetection is gone because Cargo does not prefer a
+   sibling of its own executable: a copied `cargo` with a fake sibling `rustc`
+   ran the `rustc` on `PATH` (strace).
+   `the_identity_query_ignores_an_inherited_rustc` re-runs the test binary as a
+   child with a fake `rustc` on `PATH` and an inherited `RUSTC` pointing at a
+   different fake, asserting the `PATH` commit wins;
+   `the_toolchain_commit_query_does_not_need_a_sibling_rustc` asserts an
+   absolute `cargo` path with no sibling still queries the `PATH` `rustc`.
+2. **Windows executable name.** The default identity program is the bare
+   `rustc` name, which Windows resolves as `rustc.exe` on `PATH`; the old
+   sibling-existence check would have missed the `.exe` suffix. The default is
+   asserted by `the_identity_query_program_is_the_bare_rustc_name`.
+3. **A failed identity query was accepted.** `compiler_commit` parsed stdout
+   without checking the exit status; it now rejects a non-zero exit with
+   `HarnessError::Compiler` naming the status, covered by
+   `a_failed_identity_query_is_rejected`.
+
+The identity tests moved to `profile/identity_tests.rs` to keep
+`executor_tests.rs` and `executor.rs` within the 400-line file limit.
+
+Evidence on this Linux host: `make spike-rewrite-test` passed **407 tests, 0
+skipped**; `make spike-rewrite-fixtures` reported four fixtures consistent;
+`make verus-rewrite-edit-plan` reported 18 verified, 0 errors;
+`make spike-rewrite-check` passes; `make check-fmt`, `make markdownlint`, and
+`make spelling` pass; local `cs check` reports 10.00 for each changed Rust
+file. macOS runtime evidence remains a maintainer check.
 
 ## Quiet-host `make test` overhead
 

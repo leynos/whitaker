@@ -119,13 +119,13 @@ impl CorpusWorld {
             .join("bdds")
             .join(fixture);
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| String::from("cargo"));
-        let mut executor = with_environment_rustc(CargoExecutor::new(
+        let mut executor = CargoExecutor::new(
             cargo,
             camino::Utf8PathBuf::from_path_buf(run_root.clone())
                 .expect("the run root must be UTF-8"),
             camino::Utf8PathBuf::from_path_buf(run_root.join("packages"))
                 .expect("the package root must be UTF-8"),
-        ));
+        );
         executor
             .write_fixture_package(&loaded, Side::After)
             .expect("the rewritten fixture must be writable");
@@ -192,14 +192,6 @@ fn when_corpus_check_on_copy(world: &CorpusWorld) {
     }
 }
 
-/// Supply the test environment's `RUSTC` to a real-cargo executor, if set.
-fn with_environment_rustc(executor: CargoExecutor) -> CargoExecutor {
-    match std::env::var("RUSTC") {
-        Ok(rustc) => executor.with_rustc(rustc),
-        Err(_) => executor,
-    }
-}
-
 #[when("the capability probe runs")]
 fn when_capability_probe(world: &CorpusWorld) {
     let run_root = std::env::var("CARGO_TARGET_DIR")
@@ -207,11 +199,11 @@ fn when_capability_probe(world: &CorpusWorld) {
         .join("bdds")
         .join("probe");
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| String::from("cargo"));
-    let mut executor = with_environment_rustc(CargoExecutor::new(
+    let mut executor = CargoExecutor::new(
         cargo,
         camino::Utf8PathBuf::from_path_buf(run_root.clone()).expect("UTF-8"),
         camino::Utf8PathBuf::from_path_buf(run_root.join("packages")).expect("UTF-8"),
-    ));
+    );
     let result = probe_with_expected(&mut executor, &[])
         .expect("the probe must run")
         .result;

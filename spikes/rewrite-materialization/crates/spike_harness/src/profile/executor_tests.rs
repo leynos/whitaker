@@ -154,7 +154,7 @@ fn the_probe_packages_declare_their_own_workspace() {
 }
 
 #[cfg(unix)]
-fn executable_script(path: &Utf8Path, body: &str) {
+pub(super) fn executable_script(path: &Utf8Path, body: &str) {
     use std::os::unix::fs::PermissionsExt;
     std::fs::write(path, body).expect("the fake cargo script must be writable");
     let mut permissions = std::fs::metadata(path)
@@ -194,7 +194,7 @@ fn a_stalled_compile_becomes_an_inconclusive_deadline_outcome() {
 
 /// Return every path under `root`, relative and sorted, for a write check.
 #[cfg(unix)]
-fn tree_paths(root: &Utf8Path) -> Vec<String> {
+pub(super) fn tree_paths(root: &Utf8Path) -> Vec<String> {
     fn walk(base: &Utf8Path, dir: &Utf8Path, out: &mut Vec<String>) {
         let mut entries: Vec<String> = std::fs::read_dir(dir)
             .expect("the tree must be listable")
@@ -222,112 +222,6 @@ fn tree_paths(root: &Utf8Path) -> Vec<String> {
     let mut out = Vec::new();
     walk(root, root, &mut out);
     out
-}
-
-#[cfg(unix)]
-#[test]
-fn the_toolchain_commit_query_writes_nothing() {
-    // The commit query runs `rustc -vV` directly and must write nothing: no
-    // file is created in the packages or run root, and the fake rustc records
-    // that only the `-vV` query was asked for.
-    let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
-    let root = Utf8PathBuf::from_path_buf(directory.path().to_path_buf())
-        .expect("the temporary path must be UTF-8");
-    let rustc = root.join("fake-rustc");
-    let args_path = root.join("args.txt");
-    executable_script(
-        &rustc,
-        &format!(
-            concat!(
-                "#!/bin/sh\n",
-                "printf '%s\\n' \"$@\" > '{}'\n",
-                "printf 'commit-hash: abcdef0123456789abcdef0123456789abcdef01\\n'\n",
-            ),
-            args_path
-        ),
-    );
-    let packages = root.join("packages");
-    let run_root = root.join("run");
-    std::fs::create_dir_all(&run_root).expect("the run root must be creatable");
-    let mut executor =
-        CargoExecutor::new(root.join("fake-cargo"), &run_root, &packages).with_rustc(&rustc);
-    // Exclude the fake compiler's own argument log from the tree comparison.
-    let before: Vec<String> = tree_paths(&root)
-        .into_iter()
-        .filter(|path| path != "args.txt")
-        .collect();
-    let commit = executor
-        .compiler_commit()
-        .expect("the compiler identity check must run");
-    assert_eq!(
-        commit,
-        Some(String::from("abcdef0123456789abcdef0123456789abcdef01")),
-        "the commit hash must come from the compiler binary"
-    );
-    let after: Vec<String> = tree_paths(&root)
-        .into_iter()
-        .filter(|path| path != "args.txt")
-        .collect();
-    assert_eq!(
-        after, before,
-        "the commit query must write no file in the packages or run root"
-    );
-    let args = std::fs::read_to_string(&args_path).expect("the fake rustc must record its args");
-    assert_eq!(
-        args.trim(),
-        "-vV",
-        "the identity query must ask the compiler only for -vV, got: {args}"
-    );
-}
-
-#[cfg(unix)]
-#[test]
-fn the_real_rustc_identity_query_writes_nothing() {
-    // Run the real `rustc` binary the way the production executor does and
-    // confirm the packages root and a fresh target directory are untouched.
-    let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
-    let root = Utf8PathBuf::from_path_buf(directory.path().to_path_buf())
-        .expect("the temporary path must be UTF-8");
-    let rustc = Utf8PathBuf::from("rustc");
-    let packages = root.join("packages");
-    let run_root = root.join("run");
-    std::fs::create_dir_all(&run_root).expect("the run root must be creatable");
-    let mut executor = CargoExecutor::new(root.join("fake-cargo"), &run_root, &packages)
-        .with_rustc(&rustc)
-        .with_compile_deadline(Duration::from_mins(1));
-    let commit = executor
-        .compiler_commit()
-        .expect("the real compiler identity check must run");
-    assert!(
-        commit.as_deref().is_some_and(|hash| hash.len() == 40),
-        "the real rustc must report a 40-character commit hash, got {commit:?}"
-    );
-    assert!(
-        !packages.exists() && !run_root.join("targets").exists(),
-        "the identity query must not create package or target directories"
-    );
-}
-
-#[cfg(unix)]
-#[test]
-fn an_executor_without_a_rustc_reports_no_commit() {
-    // A wrapper that has no `rustc` sibling and no composition-root override
-    // reports no commit rather than guessing from an inherited binary.
-    let directory = tempfile::tempdir().expect("a temporary directory must be creatable");
-    let root = Utf8PathBuf::from_path_buf(directory.path().to_path_buf())
-        .expect("the temporary path must be UTF-8");
-    let mut executor = CargoExecutor::new(
-        root.join("fake-cargo"),
-        root.join("run"),
-        root.join("packages"),
-    );
-    let commit = executor
-        .compiler_commit()
-        .expect("a missing compiler is not an error");
-    assert_eq!(
-        commit, None,
-        "an executor without a rustc must report no commit"
-    );
 }
 
 #[test]

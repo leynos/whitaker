@@ -15,8 +15,7 @@
 //! Each compile gets a fresh target directory inside a per-invocation
 //! temporary directory under `target/rewrite-spike/`. Cargo's freshness check
 //! is timestamp-based, so a shared target directory could serve an earlier
-//! result; the fixtures have no dependencies, so a fresh one costs almost
-//! nothing.
+//! result; the fixtures have no dependencies, so a fresh one is cheap.
 
 use std::{collections::BTreeMap, path::Path, time::Duration};
 
@@ -47,7 +46,7 @@ pub const COMPILE_DEADLINE: Duration = Duration::from_hours(1);
 /// A [`CommandExecutor`] that runs `cargo check` in a fresh target directory.
 pub struct CargoExecutor {
     cargo: Utf8PathBuf,
-    rustc: Option<Utf8PathBuf>,
+    rustc_program: Utf8PathBuf,
     run_root: Utf8PathBuf,
     packages: Utf8PathBuf,
     environment_names: Vec<String>,
@@ -59,24 +58,21 @@ impl CargoExecutor {
     /// Construct an executor.
     ///
     /// `run_root` is a directory this invocation owns, conventionally an
-    /// [`crate::profile::Invocation`] root under `target/rewrite-spike/runs/`. `packages` is
-    /// the directory holding the control and canary packages, which the
-    /// caller writes before the probe. The compiler binary used for the
-    /// read-only toolchain identity query is the `rustc` sibling of `cargo`
-    /// when that sibling exists; otherwise the composition root supplies it
-    /// through [`CargoExecutor::with_rustc`], and a build without one reports
-    /// no commit.
+    /// [`crate::profile::Invocation`] root under `target/rewrite-spike/runs/`.
+    /// `packages` is the directory holding the control and canary packages,
+    /// which the caller writes before the probe. The toolchain identity query
+    /// runs `rustc` resolved on `PATH`, the same program the scrubbed nested
+    /// builds run; tests override it with
+    /// [`CargoExecutor::with_rustc_program`].
     #[must_use]
     pub fn new(
         cargo: impl Into<Utf8PathBuf>,
         run_root: impl Into<Utf8PathBuf>,
         packages: impl Into<Utf8PathBuf>,
     ) -> Self {
-        let cargo_path = cargo.into();
-        let rustc = default_rustc(&cargo_path);
         Self {
-            cargo: cargo_path,
-            rustc,
+            cargo: cargo.into(),
+            rustc_program: Utf8PathBuf::from("rustc"),
             run_root: run_root.into(),
             packages: packages.into(),
             environment_names: Vec::new(),
@@ -85,14 +81,15 @@ impl CargoExecutor {
         }
     }
 
-    /// Set the `rustc` binary the read-only toolchain identity query runs.
+    /// Override the program the read-only toolchain identity query runs.
     ///
-    /// The query runs this binary with `-vV` directly, so it writes no files.
-    /// The composition root supplies the binary of the toolchain that the
-    /// `cargo` in this executor belongs to.
+    /// Production never calls this: nested builds scrub `RUSTC` and resolve
+    /// `rustc` on `PATH`, so the default name lets the query run the compiler
+    /// those builds select. Tests pass a fake compiler here. On Windows the
+    /// bare name resolves `rustc.exe` through `PATH` like any other program.
     #[must_use]
-    pub fn with_rustc(mut self, rustc: impl Into<Utf8PathBuf>) -> Self {
-        self.rustc = Some(rustc.into());
+    pub fn with_rustc_program(mut self, rustc: impl Into<Utf8PathBuf>) -> Self {
+        self.rustc_program = rustc.into();
         self
     }
 
@@ -257,16 +254,13 @@ impl CommandExecutor for CargoExecutor {
     fn prepare_probe(&mut self) -> Result<(), HarnessError> { self.write_probe_packages() }
 
     fn compiler_commit(&mut self) -> Result<Option<String>, HarnessError> {
-        // Run the `rustc` sibling of the Cargo binary directly with `-vV`.
-        // This is a pure query that writes no files: a `cargo rustc ... -- -vV`
-        // invocation enters Cargo's compile path, which writes the package's
-        // `Cargo.lock` and prepares build directories. The sibling binary is
-        // chosen by the same toolchain directory as `cargo`, so it is the
-        // compiler that Cargo invocation would select, and it does not read
-        // an inherited `RUSTC` or `RUSTUP_TOOLCHAIN`.
-        let Some(rustc) = self.rustc.as_ref() else {
-            return Ok(None);
-        };
+        // Run `rustc -vV` directly, in the same scrubbed environment the
+        // nested builds use. Cargo resolves `rustc` on `PATH` after `RUSTC`
+        // is scrubbed, so querying the same program under the same scrub
+        // cannot name a compiler other than the one that builds the
+        // fixtures. A `cargo rustc -- -vV` form would enter Cargo's compile
+        // path and write a `Cargo.lock` and build directories.
+        let rustc = &self.rustc_program;
         let mut command = std::process::Command::new(Path::new(rustc.as_str()));
         command.arg("-vV");
         scrub_environment(&mut command, &self.environment_names);
@@ -279,30 +273,20 @@ impl CommandExecutor for CargoExecutor {
                     ),
                 }
             })?;
+        if !outcome.exit_status.success() {
+            return Err(HarnessError::Compiler {
+                message: format!(
+                    "`{rustc} -vV` exited with {} while reporting the toolchain identity",
+                    outcome.exit_status
+                ),
+            });
+        }
         let text = String::from_utf8_lossy(&outcome.stdout);
         Ok(text
             .lines()
             .find_map(|line| line.strip_prefix("commit-hash: "))
             .map(|hash| String::from(hash.trim())))
     }
-}
-
-/// Return the `rustc` sibling of `cargo` when it can be resolved.
-///
-/// The toolchain that provides `cargo` also provides `rustc` next to it; using
-/// the sibling keeps the identity query on the compiler that the same Cargo
-/// would select, without letting Cargo run a compile path. A bare `cargo` name
-/// (which `Utf8Path::parent` reports as the empty path) resolves both programs
-/// on `PATH`, so its `rustc` sibling is returned directly. Where the sibling
-/// does not exist (a test fake, or a wrapper that is not a toolchain directory)
-/// `None` is returned and the composition root supplies the compiler through
-/// [`CargoExecutor::with_rustc`].
-fn default_rustc(cargo: &Utf8Path) -> Option<Utf8PathBuf> {
-    let sibling = cargo.with_file_name("rustc");
-    let is_bare_name = cargo
-        .parent()
-        .is_none_or(|parent| parent.as_str().is_empty());
-    (sibling.exists() || is_bare_name).then_some(sibling)
 }
 
 impl CargoExecutor {
@@ -410,3 +394,7 @@ fn write_file(path: &Utf8Path, contents: &str) -> Result<(), HarnessError> {
 #[cfg(test)]
 #[path = "executor_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "identity_tests.rs"]
+mod identity_tests;
