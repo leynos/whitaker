@@ -134,7 +134,7 @@ common/locales/
     └── …
 ```
 
-Every locale directory holds the same 13 file names as `en-GB`. The registry
+Every locale directory holds the same 14 file names as `en-GB`. The registry
 merges all the files of a directory into one bundle, so a message identifier
 must be unique across the whole locale, not just within its file. No catalogue
 content is generated: translators edit the `.ftl` files directly.
@@ -207,6 +207,7 @@ hyphens.
 | `public_fn_must_have_docs`               | `.note`, `.help`                          | no lint at present                        |
 | `string_continuation_style`              | `.note`, `.help`, `.label`, `.suggestion` | `crates/string_continuation_style`        |
 | `test_must_not_have_example`             | `.note`, `.help`                          | `crates/test_must_not_have_example`       |
+| `test_support_dead_code`                 | `.note`, `.note-dominating`, `.help`      | `crates/test_support_dead_code`           |
 | `common-lint-count`                      | `.note`, `.help`, `.fallback-note`        | tests only                                |
 | `common-attribute-fallback`              | none                                      | `crates/function_attrs_follow_docs`       |
 
@@ -264,6 +265,8 @@ repeat it, but it may use only the variables its message receives.
 | `public_fn_must_have_docs`               | `$function`      | string           | Function name; code                                              |
 | `test_must_not_have_example`             | `$test`          | string           | Test function name; code                                         |
 |                                          | `$reason`        | string           | English phrase: "an examples heading", "a fenced code block"     |
+| `test_support_dead_code`                 | `$lint`          | string           | Suppressing attribute cited, e.g. `allow(dead_code)`; code       |
+|                                          | `$file`          | string           | Support module file, relative to working directory; code         |
 | `common-lint-count`                      | `$lint`          | string or number | A lint name, or a count in the Welsh catalogue                   |
 
 _Table 4: Variables each message receives._
@@ -549,7 +552,7 @@ the golden files, and is proposed follow-up work.
 
 Technical checks, which the parity tests verify:
 
-- [ ] The locale directory holds the same 13 files as `en-GB`.
+- [ ] The locale directory holds the same 14 files as `en-GB`.
 - [ ] Every message, attribute, and term in `en-GB` is present, and none is
       added.
 - [ ] Every file parses without a syntax error.

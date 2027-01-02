@@ -154,3 +154,31 @@ def test_kani_runner_refuses_a_front_end_of_another_version(tmp_path: Path) -> N
     assert result.returncode == 1, result.stderr
     assert "is not Kani 0.0.0" in result.stderr, result.stderr
     assert not (tmp_path / "runner-arguments.log").exists(), "no proof ran"
+
+
+def test_kani_runner_selects_lexical_path_harnesses(tmp_path: Path) -> None:
+    """Run each declared lexical-path harness through the limited runner."""
+    result = _run_kani_selection(tmp_path, ("lexical-path",))
+    capture = tmp_path / "runner-arguments.log"
+    arguments = capture.read_text(encoding="utf-8").splitlines()
+
+    assert result.returncode == 0, result.stderr
+    assert len(arguments) == 3, f"runner invocations: {arguments!r}"
+    for harness, invocation in zip(
+        (
+            "verify_normalize_steps_returns_normal_form",
+            "verify_normalize_steps_rooted",
+            "verify_normalize_steps_idempotent",
+        ),
+        arguments,
+        strict=True,
+    ):
+        assert invocation.startswith(f"{harness} "), invocation
+
+
+def test_kani_runner_rejects_an_unknown_lexical_path_harness(tmp_path: Path) -> None:
+    """Reject a harness name outside the lexical-path group."""
+    result = _run_kani_selection(tmp_path, ("lexical-path", "verify_not_a_harness"))
+
+    assert result.returncode == 2, result.stderr
+    assert "unknown lexical-path Kani harness" in result.stderr, result.stderr

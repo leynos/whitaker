@@ -43,6 +43,9 @@ proof_files_for_group() {
                 "${REPO_ROOT}/verus/async_trait_family_closure_witness.rs" \
                 "${REPO_ROOT}/verus/async_trait_family_restrict.rs"
             ;;
+        lexical-path)
+            printf '%s\n' "${REPO_ROOT}/verus/lexical_path_normalization.rs"
+            ;;
         all)
             printf '%s\n' \
                 "${REPO_ROOT}/verus/decomposition_cosine_threshold.rs" \
@@ -60,6 +63,7 @@ proof_files_for_group() {
                 "${REPO_ROOT}/verus/async_trait_family_closure.rs" \
                 "${REPO_ROOT}/verus/async_trait_family_closure_witness.rs" \
                 "${REPO_ROOT}/verus/async_trait_family_restrict.rs" \
+                "${REPO_ROOT}/verus/lexical_path_normalization.rs" \
                 "${REPO_ROOT}/verus/brain_type_gate/mod.rs"
             ;;
         *)
@@ -86,7 +90,7 @@ set_proof_files_for_group all
 
 if [ $# -gt 0 ] && [ "${1:0:1}" != "-" ]; then
     case "$1" in
-        all|decomposition|clone-detector|cli|string-literals|paragraph|async-trait|brain-type)
+        all|decomposition|clone-detector|cli|string-literals|paragraph|async-trait|brain-type|lexical-path)
             set_proof_files_for_group "$1"
             shift
             ;;

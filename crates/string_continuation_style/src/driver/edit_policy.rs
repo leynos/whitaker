@@ -11,8 +11,9 @@
 
 use std::env;
 
-use camino::{Utf8Component, Utf8Path, Utf8PathBuf};
+use camino::{Utf8Path, Utf8PathBuf};
 use log::debug;
+use whitaker_common::lexical_path::anchor_and_normalize;
 
 use crate::config::LINT_NAME;
 
@@ -62,7 +63,9 @@ impl SourceEditPolicy {
         let default_directory = workspace_root.join("target");
         let configured =
             target_directory.map_or_else(|| default_directory.clone(), Utf8PathBuf::from);
-        let mut target_directories = vec![absolute_path(&workspace_root, configured)];
+        let normalized_target = anchor_and_normalize(&workspace_root, &configured)
+            .unwrap_or_else(|| configured.clone());
+        let mut target_directories = vec![normalized_target];
         if !target_directories.contains(&default_directory) {
             target_directories.push(default_directory);
         }
@@ -77,38 +80,19 @@ impl SourceEditPolicy {
     /// A relative path is anchored at the workspace root, because the source
     /// map reports the path the compiler was invoked with rather than an
     /// absolute one. Containment is then tested against the resolved path, so
-    /// `../` segments cannot walk out of the tree unnoticed.
+    /// `../` segments cannot walk out of the tree unnoticed. A working
+    /// directory that is not absolute makes the shared normalizer return
+    /// `None`, which refuses the edit rather than guessing.
     pub(crate) fn is_editable(&self, source_path: &Utf8Path) -> bool {
-        let resolved = absolute_path(&self.workspace_root, source_path.to_path_buf());
+        let Some(resolved) = anchor_and_normalize(&self.workspace_root, source_path) else {
+            return false;
+        };
         resolved.starts_with(&self.workspace_root)
             && !self
                 .target_directories
                 .iter()
                 .any(|directory| resolved.starts_with(directory))
     }
-}
-
-/// Resolves a possibly-relative path against `root` and normalizes it.
-fn absolute_path(root: &Utf8Path, path: Utf8PathBuf) -> Utf8PathBuf {
-    let anchored = if path.is_absolute() {
-        path
-    } else {
-        root.join(path)
-    };
-    let mut normalized = Utf8PathBuf::new();
-    for component in anchored.components() {
-        match component {
-            Utf8Component::Prefix(_) | Utf8Component::RootDir => {
-                normalized.push(component.as_str());
-            }
-            Utf8Component::CurDir => {}
-            Utf8Component::ParentDir => {
-                normalized.pop();
-            }
-            Utf8Component::Normal(segment) => normalized.push(segment),
-        }
-    }
-    normalized
 }
 
 #[cfg(test)]

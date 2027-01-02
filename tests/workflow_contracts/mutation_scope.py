@@ -300,6 +300,8 @@ EXPECTED_EXCLUDES = (
     "crates/string_continuation_style/src/diagnostics.rs",
     "crates/string_continuation_style/src/driver/**",
     "crates/string_continuation_style/src/exclusion.rs",
+    "crates/test_support_dead_code/src/diagnostics.rs",
+    "crates/test_support_dead_code/src/driver/**",
     "crates/test_must_not_have_example/src/behaviour.rs",
     "crates/test_must_not_have_example/src/driver.rs",
     "crates/test_must_not_have_example/src/heuristics.rs",

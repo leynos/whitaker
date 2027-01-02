@@ -89,12 +89,13 @@ pub struct Lookup<'a> {
 }
 
 /// String arguments shared by every sample, as (variable, value) pairs.
-const SAMPLE_STRINGS: [(&str, &str); 15] = [
+const SAMPLE_STRINGS: [(&str, &str); 16] = [
     ("name", "demo"),
     ("module", "demo"),
     ("function", "demo"),
     ("test", "demo"),
     ("lint", "module_max_lines"),
+    ("file", "tests/support/mod.rs"),
     ("operation", "std::fs::read"),
     ("attribute", "#[inline]"),
     ("subject", "functions"),
