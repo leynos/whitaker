@@ -13,27 +13,14 @@ fn policy(root: &str, target_directory: Option<&str>) -> SourceEditPolicy {
 }
 
 #[test]
-fn relative_target_paths_are_anchored_at_the_workspace_root() {
-    let root = Utf8Path::new("/workspace");
-    assert_eq!(
-        super::absolute_path(root, Utf8PathBuf::from("target")),
-        root.join("target")
-    );
-    assert_eq!(
-        super::absolute_path(root, Utf8PathBuf::from("/shared/target")),
-        Utf8PathBuf::from("/shared/target")
-    );
+fn parent_components_are_resolved_before_workspace_containment_checks() {
+    assert!(!policy("/workspace", None).is_editable(Utf8Path::new("/workspace/../outside.rs")));
+    assert!(!policy("/workspace", None).is_editable(Utf8Path::new("../outside.rs")));
 }
 
 #[test]
-fn parent_components_are_resolved_before_workspace_containment_checks() {
-    let root = Utf8Path::new("/workspace");
-
-    assert_eq!(
-        super::absolute_path(root, Utf8PathBuf::from("/workspace/../outside.rs")),
-        Utf8PathBuf::from("/outside.rs")
-    );
-    assert!(!policy("/workspace", None).is_editable(Utf8Path::new("/workspace/../outside.rs")));
+fn a_relative_working_directory_refuses_edits() {
+    assert!(!policy("relative", None).is_editable(Utf8Path::new("/workspace/src/main.rs")));
 }
 
 #[test]

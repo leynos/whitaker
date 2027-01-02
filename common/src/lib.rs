@@ -15,6 +15,7 @@ pub mod experimental;
 pub mod expr;
 pub mod i18n;
 pub mod lcom4;
+pub mod lexical_path;
 pub mod node_origin;
 pub mod paragraph;
 pub mod path;
