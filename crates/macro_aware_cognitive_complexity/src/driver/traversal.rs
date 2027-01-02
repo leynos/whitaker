@@ -9,43 +9,20 @@
 
 use std::collections::HashSet;
 
-use rustc_hir::{
-    Body,
-    ClosureKind,
-    CoroutineDesugaring,
-    CoroutineKind,
-    CoroutineSource,
-    Expr,
-    ExprKind,
-    HirId,
-    LoopSource,
-    MatchSource,
-    Stmt,
-    intravisit::Visitor,
-};
-use rustc_lint::{LateContext, LintContext};
+use rustc_hir::{Body, Expr, ExprKind, HirId, Stmt, intravisit::Visitor};
+use rustc_lint::LateContext;
 use rustc_middle::{hir::nested_filter::OnlyBodies, ty::TyCtxt};
-use rustc_span::Span;
 use whitaker_lint_core::{
     brain_trust::{HasSinks, MethodDeclaration, MethodSinks},
     hir::{
         async_fn_body,
         node_origin::node_origin,
         sonar_walk::{self, Charging, SonarWalker},
+        written::{is_unwritten_construct, is_unwritten_wrapper},
     },
 };
 
-use crate::policy::{
-    ChargeLedger,
-    Claim,
-    Construct,
-    Site,
-    reads_as_async_block,
-    reads_as_closure,
-    reads_as_if,
-    reads_as_loop,
-    reads_as_match,
-};
+use crate::policy::{ChargeLedger, Claim, Construct, Site};
 
 /// Select the expression that roots scoring for `body`.
 ///
@@ -107,22 +84,9 @@ impl<'v> SonarWalker<'v> for ComplexityWalker<'_, 'v> {
 
     fn question_mark_charge(&self) -> usize { 0 }
 
-    /// Some macros write branches at the author's spans:
-    /// `#[tracing::instrument]` puts an `if false { loop {} }` at the
-    /// function's name. Source that does not read as the construct shows that
-    /// nobody wrote one there.
+    /// Some macros write branches at the author's spans.
     fn is_macro_written(&mut self, expr: &'v Expr<'v>) -> bool {
-        if node_origin(expr.span).is_generated() {
-            return true;
-        }
-        let written = match expr.kind {
-            ExprKind::If(..) => self.reads(expr.span, reads_as_if),
-            ExprKind::Match(_, _, MatchSource::Normal) => self.reads(expr.span, reads_as_match),
-            ExprKind::Loop(_, _, source, _) if source != LoopSource::Loop => true,
-            ExprKind::Loop(..) => self.reads(expr.span, reads_as_loop),
-            _ => true,
-        };
-        !written
+        node_origin(expr.span).is_generated() || is_unwritten_construct(self.cx, expr)
     }
 
     /// A macro that duplicates its argument puts the same authored node in the
@@ -140,34 +104,7 @@ impl<'v> SonarWalker<'v> for ComplexityWalker<'_, 'v> {
         self.ledger.claim(site, node_origin(span)) == Claim::First
     }
 
-    fn is_depthless(&mut self, expr: &'v Expr<'v>) -> bool {
-        let ExprKind::Closure(closure) = expr.kind else {
-            return false;
-        };
-        match closure.kind {
-            ClosureKind::Coroutine(CoroutineKind::Desugared(
-                CoroutineDesugaring::Async,
-                CoroutineSource::Block,
-            )) => !self.reads(expr.span, reads_as_async_block),
-            // The body of an `async` closure, which the closure has nested.
-            ClosureKind::Coroutine(_) => true,
-            ClosureKind::Closure | ClosureKind::CoroutineClosure(_) => {
-                !self.reads(expr.span, reads_as_closure)
-            }
-        }
-    }
-}
-
-impl ComplexityWalker<'_, '_> {
-    /// Apply `predicate` to the source at `span`, taking unreadable source to
-    /// be what the author wrote.
-    fn reads(&self, span: Span, predicate: fn(&str) -> bool) -> bool {
-        self.cx
-            .sess()
-            .source_map()
-            .span_to_snippet(span)
-            .map_or(true, |source| predicate(&source))
-    }
+    fn is_depthless(&mut self, expr: &'v Expr<'v>) -> bool { is_unwritten_wrapper(self.cx, expr) }
 }
 
 /// Name the construct a charging expression was written as.

@@ -1,31 +1,9 @@
-//! Tests for the ledger and the source-text predicates.
+//! Tests for the ledger.
 
 use proptest::prelude::*;
-use rstest::rstest;
 use whitaker_common::node_origin::NodeOrigin;
 
-use super::{ChargeLedger, Claim, Construct, Site, reads_as_async_block, reads_as_closure};
-
-#[rstest]
-#[case::block("async {}", true)]
-#[case::moved("async move { x }", true)]
-#[case::keyword_alone("async", false)]
-#[case::braces("{ x }", false)]
-#[case::longer_word("asynchronous { x }", false)]
-fn async_blocks_are_recognized(#[case] source: &str, #[case] expected: bool) {
-    assert_eq!(reads_as_async_block(source), expected, "{source}");
-}
-
-#[rstest]
-#[case::bare("|x| x", true)]
-#[case::moved("move || 1", true)]
-#[case::asynchronous("async move |x| x", true)]
-#[case::higher_ranked("for<'a> |x: &'a u8| x", true)]
-#[case::braces("{ x }", false)]
-#[case::longer_word("moved()", false)]
-fn closures_are_recognized(#[case] source: &str, #[case] expected: bool) {
-    assert_eq!(reads_as_closure(source), expected, "{source}");
-}
+use super::{ChargeLedger, Claim, Construct, Site};
 
 proptest! {
     /// An authored node is charged once and a generated one is never held.

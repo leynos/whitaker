@@ -294,6 +294,38 @@ pub mod fixture {
         async move { if flag { if flag {} } }
     }
 
+
+    // ---- Written constructs whose span does not open on the keyword ------
+
+    // 2 and 1: rustc widens a parenthesised expression's span to its
+    // parentheses, and a comment may follow them.
+    pub fn parenthesised_if(flag: bool) { let _ = (if flag { 1 } else { 2 }); }
+
+    pub fn commented_match(value: Option<u8>) {
+        let _ = (/* why */ match value { Some(v) => v, None => 0 });
+    }
+
+    // 1: an `if let`.
+    pub fn if_let(value: Option<u8>) { if let Some(_v) = value {} }
+
+    // 2: the `if` and the one `&&` of the chain.
+    pub fn let_chain(value: Option<u8>) { if let Some(v) = value && v > 0 {} }
+
+    // 3: the labelled `for`, then the `if` one level deep. The label and the
+    // lowering keep both.
+    pub fn labelled_for(values: &[u8]) { 'all: for value in values { if *value > 0 {} } }
+
+    // 3: the labelled `while`, then the `if` one level deep.
+    pub fn labelled_while(mut count: u8) {
+        'count: while count > 0 { if count > 1 {} count -= 1; }
+    }
+
+    // 2: the `?` is free and the `if` and `else` inside its operand count.
+    pub fn try_of_an_if(flag: bool) -> Result<(), ()> {
+        (if flag { Ok(()) } else { Err(()) })?;
+        Ok(())
+    }
+
 }
 
 // 1: the empty entry point behaves like any other baseline function.
