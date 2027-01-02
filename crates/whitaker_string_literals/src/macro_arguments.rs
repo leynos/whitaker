@@ -22,8 +22,14 @@ const KEYWORDS: &[&str] = &[
 /// use whitaker_string_literals::macro_arguments::is_macro_argument;
 ///
 /// let source = r#"only!(("a")); let b = !("b");"#;
-/// assert!(is_macro_argument(source, 7));
-/// assert!(!is_macro_argument(source, 24));
+/// assert!(
+///     is_macro_argument(source, 7),
+///     "a nested argument is detected"
+/// );
+/// assert!(
+///     !is_macro_argument(source, 24),
+///     "a negated group is not an invocation"
+/// );
 /// ```
 #[must_use]
 pub fn is_macro_argument(source: &str, offset: usize) -> bool {
@@ -57,6 +63,9 @@ pub fn is_macro_argument(source: &str, offset: usize) -> bool {
 }
 
 /// Report whether the two preceding tokens are a macro name and its `!`.
+///
+/// Before the `(` of `name !(x)` the answer is `true`; before that of
+/// `return !(x)` it is `false`, because `return` names no macro.
 fn opens_invocation(previous: [Option<(TokenKind, &str)>; 2]) -> bool {
     let [Some((name_kind, name)), Some((TokenKind::Not, _))] = previous else {
         return false;

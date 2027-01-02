@@ -19,4 +19,5 @@ const VALUE: &str = bare_literal!(
 );
 const _: () = assert!(VALUE.len() == 10, "the literal must keep its bytes");
 
+/// Compile the literal pass-through fixture.
 fn main() {}

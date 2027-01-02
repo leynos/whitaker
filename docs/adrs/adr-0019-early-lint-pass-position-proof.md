@@ -111,10 +111,6 @@ separate safe-span sets for exactly this reason.
    case, which is why the set is built by a visitor rather than maintained by
    balanced hooks.
 
-   Depth alone misses a `:literal` capture that a macro expands to by itself,
-   which leaves no enclosing node. A literal written inside a `name!`
-   invocation, read from the source text, is therefore withheld too.
-
    One kind of container does not count: an item, block or function that an
    attribute macro written by the user wrote back, including a statement that
    only declares such an item. `#[rstest]` rebuilds a function this way,
@@ -229,3 +225,9 @@ defining crate.
 - [ADR 007 Rust rewrite materialization substrate](adr-0007-rust-rewrite-materialization-substrate.md),
   which establishes the pure-domain half this decision leaves unverifiable in
   its adapter half.
+
+## Addendum (2027-01-02): literals written as macro arguments
+
+Wrapper depth misses a `:literal` capture that a macro expands to by itself,
+which leaves no enclosing node. A plain literal written inside a `name!`
+invocation, read from the source text, is therefore withheld too.

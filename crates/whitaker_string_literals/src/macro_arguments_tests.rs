@@ -4,7 +4,7 @@ use rstest::rstest;
 
 use super::is_macro_argument;
 
-/// Each case marks the position under test with `@`.
+/// Check macro-argument detection at the position each case marks with `@`.
 #[rstest]
 #[case::parentheses(r#"m!(@"a")"#, true)]
 #[case::brackets(r#"m![@"a"]"#, true)]

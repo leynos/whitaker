@@ -83,11 +83,12 @@ pub(crate) fn plain_literal_rewrite(
     )
 }
 
-/// Reports whether the literal at `span` was written as a macro argument.
+/// Report whether the literal at `span` was written as a macro argument.
 ///
 /// A matcher such as `$l:literal` leaves no trace in the expanded tree and
 /// rejects `concat!()`, so any literal written inside an invocation keeps its
-/// continuation.
+/// continuation. The literal in `only!("a")` gives `true`; the one in
+/// `let b = "a";` gives `false`.
 fn was_passed_to_a_macro(context: &SourceContext<'_, '_>, span: Span) -> bool {
     let source_file = context.cx.sess().source_map().lookup_source_file(span.lo());
     let offset = span
