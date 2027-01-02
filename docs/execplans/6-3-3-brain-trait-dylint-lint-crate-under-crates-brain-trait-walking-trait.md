@@ -1,6 +1,7 @@
 # 6.3.3 Create the `brain_trait` Dylint lint
 
-Status: DRAFT
+Status: APPROVED — 2027-01-02. The owner approved the plan as a whole,
+including the proposed interpretation of the gate in the decision log.
 
 Branch:
 `6-3-3-brain-trait-dylint-lint-crate-under-crates-brain-trait-walking-trait`
@@ -68,7 +69,8 @@ wrappers, and distinguish waiting from a terminal result.
 - [x] 2027-01-01 22:39 UTC. Confirmed the branch base, open task, completed
   prerequisites, current Make targets and sibling conventions. Incorporated
   Wyvern findings and formal methods and compiler integration review.
-- [ ] Obtain explicit owner approval.
+- [x] 2027-01-02. Owner approved the plan, including the interpretation of
+  the gate in the decision log.
 - [ ] EP-M1. Establish the compiler-free policy and verify the gate.
 - [ ] EP-M2. Exercise the standalone late lint through the compiler.
 - [ ] EP-M3. Verify suite selection, document behaviour and close 6.3.3.
@@ -384,3 +386,5 @@ commit can be reverted alone. Never rewrite shared history.
 2027-01-01. Initial draft incorporates the shipped warning conjunction, numeric
 burden gap and independent suite selection checks. Implementation awaits
 explicit approval.
+
+2027-01-02. Owner approved the plan; implementation started with EP-M1.
