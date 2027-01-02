@@ -299,9 +299,9 @@ pub mod fixture {
 
     // ---- Written constructs whose span does not open on the keyword ------
 
-    // 2 and 1: rustc widens a parenthesised expression's span to its
+    // 2 and 1: rustc widens a parenthesized expression's span to its
     // parentheses, and a comment may follow them.
-    pub fn parenthesised_if(flag: bool) { let _ = (if flag { 1 } else { 2 }); }
+    pub fn parenthesized_if(flag: bool) { let _ = (if flag { 1 } else { 2 }); }
 
     pub fn commented_match(value: Option<u8>) {
         let _ = (/* why */ match value { Some(v) => v, None => 0 });

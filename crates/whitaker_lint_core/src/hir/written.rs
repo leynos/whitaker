@@ -112,7 +112,7 @@ fn reads_as_closure(source: &str) -> bool {
 
 /// Skip the parentheses, comments and space that may open an expression's span.
 ///
-/// rustc widens the span of a parenthesised expression to its parentheses.
+/// rustc widens the span of a parenthesized expression to its parentheses.
 fn inside(mut source: &str) -> &str {
     loop {
         let trimmed = source.trim_start();
@@ -167,7 +167,7 @@ mod tests {
 
     #[rstest]
     #[case::plain("if ready {}", true)]
-    #[case::parenthesised("((if ready {}))", true)]
+    #[case::parenthesized("((if ready {}))", true)]
     #[case::after_comments("( /* a /* nested */ one */ // line\n if ready {})", true)]
     #[case::a_name("handler", false)]
     #[case::longer_word("iffy()", false)]
@@ -187,7 +187,7 @@ mod tests {
     #[rstest]
     #[case::block("async {}", true)]
     #[case::moved("async move { x }", true)]
-    #[case::parenthesised("(async { x })", true)]
+    #[case::parenthesized("(async { x })", true)]
     #[case::keyword_alone("async", false)]
     #[case::braces("{ x }", false)]
     fn an_async_block_is_recognized(#[case] source: &str, #[case] expected: bool) {
@@ -198,7 +198,7 @@ mod tests {
     #[case::bare("|x| x", true)]
     #[case::moved("move || 1", true)]
     #[case::higher_ranked("for<'a> |x: &'a u8| x", true)]
-    #[case::parenthesised("(|| 1)", true)]
+    #[case::parenthesized("(|| 1)", true)]
     #[case::braces("{ x }", false)]
     fn a_closure_is_recognized(#[case] source: &str, #[case] expected: bool) {
         assert_eq!(reads_as_closure(source), expected, "{source}");

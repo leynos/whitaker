@@ -1,13 +1,13 @@
-warning: Mae gan `authored_if` gymhlethdod gwybyddol o 1 (terfyn 0).
+warning: Mae gan `authored_if` gymhlethdod gwybyddol o 2 (terfyn 0).
   --> $DIR/fail_authored_if.rs:7:12
    |
-LL |     pub fn authored_if(flag: bool) { if flag {} }
+LL |     pub fn authored_if(flag: bool) { if flag {} else {} }
    |            ^^^^^^^^^^^
    |
 note: Ni chyfrifir canghennu a gynhyrchir gan ehangiad macro.
   --> $DIR/fail_authored_if.rs:7:12
    |
-LL |     pub fn authored_if(flag: bool) { if flag {} }
+LL |     pub fn authored_if(flag: bool) { if flag {} else {} }
    |            ^^^^^^^^^^^
    = help: Rhannwch y swyddogaeth yn swyddogaethau llai ag enwau clir.
    = note: `#[warn(macro_aware_cognitive_complexity)]` on by default

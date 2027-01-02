@@ -3,9 +3,9 @@
 pub mod fixture {
     //! Function whose authored branch exceeds the configured limit.
 
-    /// Branch on an authored condition, one over the zero limit.
-    pub fn authored_if(flag: bool) { if flag {} }
+    /// Score 2, for the `if` and its `else`, over the zero limit.
+    pub fn authored_if(flag: bool) { if flag {} else {} }
 }
 
-/// Provide an entry point whose baseline alone exceeds the zero limit.
+/// Provide an entry point, which scores nothing.
 fn main() {}
