@@ -355,7 +355,7 @@ Observable success:
     derive-clone probe saw one warning for one `AttrId` even though the
     attribute appeared on the struct and two derived impls. `AD-1` still
     deduplicates by `AttrId` so the lint does not depend on that behaviour.
-  - Also observed: compiletest's stderr normalisation replaces the test file's
+  - Also observed: compiletest's output normalization replaces the test file's
     parent directory with `$DIR` and `CARGO_MANIFEST_DIR` with `$SRC_DIR`, and
     renders source lines with an `LL` prefix.
   - Also observed: a probe test target in `tests/` cannot link a
@@ -1317,7 +1317,7 @@ Stage A probe (2027-01-02, branch `11-1-1-probe`, deleted):
   `extra.rs`, `included.rs`, `declared_with_outer_attr.rs`). The probe emitted
   notes/warnings rather than matching `.stderr`, so the fixtures failed on
   comparison output while the notes were recorded; the findings above come from
-  the normalised stderr of those runs.
+  the normalized stderr of those runs.
 - Representative probe lines (excerpted):
 
   ```plaintext

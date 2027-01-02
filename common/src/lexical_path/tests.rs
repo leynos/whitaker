@@ -1,6 +1,6 @@
 //! Tests for lexical path normalization and the `camino` adapter.
 //!
-//! The step-level tests pin the fold's behaviour on hand-written sequences.
+//! The step-level tests pin the fold's behaviour on handwritten sequences.
 //! The adapter tests cover the platform behaviour that the step model cannot:
 //! a Windows prefix and root directory merge into one `Root` step, and a
 //! relative working directory is refused. The property test compares the
@@ -92,7 +92,7 @@ fn a_rooted_path_ignores_the_working_directory() {
 }
 
 #[test]
-fn step_level_normalisation_pops_names_and_drops_current() {
+fn step_level_normalization_pops_names_and_drops_current() {
     let steps: [PathStep<u8>; 5] = [
         PathStep::Root,
         PathStep::Name(b'a'),
@@ -107,25 +107,25 @@ fn step_level_normalisation_pops_names_and_drops_current() {
 }
 
 #[test]
-fn step_level_normalisation_keeps_a_leading_parent_on_unrooted_input() {
+fn step_level_normalization_keeps_a_leading_parent_on_unrooted_input() {
     let steps: [PathStep<u8>; 2] = [PathStep::Parent, PathStep::Name(b'a')];
     assert_eq!(normalize_steps(&steps), steps.to_vec());
 }
 
 #[test]
-fn step_level_normalisation_resets_on_root() {
+fn step_level_normalization_resets_on_root() {
     let steps: [PathStep<u8>; 3] = [PathStep::Name(b'a'), PathStep::Root, PathStep::Parent];
     assert_eq!(normalize_steps(&steps), vec![PathStep::Root]);
 }
 
 #[test]
-fn step_level_normalisation_does_not_pop_past_a_root() {
+fn step_level_normalization_does_not_pop_past_a_root() {
     let steps: [PathStep<u8>; 3] = [PathStep::Root, PathStep::Parent, PathStep::Parent];
     assert_eq!(normalize_steps(&steps), vec![PathStep::Root]);
 }
 
 #[test]
-fn step_level_normalisation_pops_a_parent_by_a_parent() {
+fn step_level_normalization_pops_a_parent_by_a_parent() {
     let steps: [PathStep<u8>; 4] = [
         PathStep::Parent,
         PathStep::Parent,
