@@ -3,8 +3,8 @@
 //! The score is the Sonar cognitive complexity that
 //! `whitaker_lint_core::hir::sonar_walk` charges. Two questions are left to
 //! this lint, and both are answered here without linking rustc: whether a node
-//! is a second copy of one already charged, and whether a closure or `async`
-//! block was written by the author, and so nests what it holds.
+//! is a second copy of one already charged, and whether the author wrote the
+//! construct at a node's span, which decides whether it charges and nests.
 
 mod ledger;
 #[cfg(test)]
@@ -50,6 +50,48 @@ pub fn reads_as_closure(source: &str) -> bool {
         || ["move", "async", "static", "const", "for"]
             .iter()
             .any(|keyword| starts_with_keyword(source, keyword))
+}
+
+/// Report whether the source at an `if`'s span reads as one.
+///
+/// # Examples
+///
+/// ```
+/// use macro_aware_cognitive_complexity::policy::reads_as_if;
+///
+/// assert!(reads_as_if("if ready {}"));
+/// assert!(!reads_as_if("handler"));
+/// ```
+#[must_use]
+pub fn reads_as_if(source: &str) -> bool { starts_with_keyword(source, "if") }
+
+/// Report whether the source at a `match`'s span reads as one.
+///
+/// # Examples
+///
+/// ```
+/// use macro_aware_cognitive_complexity::policy::reads_as_match;
+///
+/// assert!(reads_as_match("match value {}"));
+/// assert!(!reads_as_match("{ value }"));
+/// ```
+#[must_use]
+pub fn reads_as_match(source: &str) -> bool { starts_with_keyword(source, "match") }
+
+/// Report whether the source at a bare `loop`'s span reads as one, labelled or
+/// not.
+///
+/// # Examples
+///
+/// ```
+/// use macro_aware_cognitive_complexity::policy::reads_as_loop;
+///
+/// assert!(reads_as_loop("'outer: loop {}"));
+/// assert!(!reads_as_loop("handler"));
+/// ```
+#[must_use]
+pub fn reads_as_loop(source: &str) -> bool {
+    source.starts_with('\'') || starts_with_keyword(source, "loop")
 }
 
 /// Report whether `source` begins with `keyword` as a whole word.

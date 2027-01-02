@@ -43,6 +43,10 @@ pub trait SonarWalker<'v>: Visitor<'v, Result = ()> + HasSinks {
     /// early-return branch it abbreviates.
     fn question_mark_charge(&self) -> usize { QUESTION_MARK_CHARGE }
 
+    /// Report whether a macro wrote this expression, so that it neither
+    /// charges nor nests.
+    fn is_macro_written(&mut self, expr: &'v Expr<'v>) -> bool { is_generated(expr.span) }
+
     /// Record whatever else the consumer collects from one expression.
     fn observe_expr(&mut self, _expr: &'v Expr<'v>, _generated: bool) {}
 
@@ -70,7 +74,7 @@ pub fn visit_expr<'v, W: SonarWalker<'v>>(walker: &mut W, expr: &'v Expr<'v>) {
         return;
     }
 
-    let generated = is_generated(expr.span);
+    let generated = walker.is_macro_written(expr);
     walker.observe_expr(expr, generated);
 
     if visit_boolean(walker, expr) {
@@ -161,7 +165,7 @@ fn visit_charged<'v, W: SonarWalker<'v>>(
     event: CcEvent,
     generated: bool,
 ) {
-    if event != CcEvent::NestingOnly && !walker.admit(Charging::Expr(expr)) {
+    if event != CcEvent::NestingOnly && !generated && !walker.admit(Charging::Expr(expr)) {
         return;
     }
     match event {
@@ -202,9 +206,9 @@ fn visit_if<'v, W: SonarWalker<'v>>(walker: &mut W, expr: &'v Expr<'v>, is_else_
     let ExprKind::If(condition, then_branch, else_branch) = expr.kind else {
         return;
     };
-    let generated = is_generated(expr.span);
+    let generated = walker.is_macro_written(expr);
     walker.observe_expr(expr, generated);
-    if !walker.admit(Charging::Expr(expr)) {
+    if !generated && !walker.admit(Charging::Expr(expr)) {
         return;
     }
     let event = if is_else_branch {

@@ -156,7 +156,16 @@ fn wrapped_body(item: TokenStream, wrapper: Wrapper) -> Result<TokenStream, Stri
         Wrapper::Blocked => (None, "let body = async", "; let _ = body;", Span::call_site()),
         Wrapper::Enclosed => (Some(""), "move ||", "", body.span()),
     };
-    let mut written = respanned(parse(head)?, span);
+    let mut fake_return = TokenStream::new();
+    // `#[tracing::instrument]` also writes a branch at the function's name.
+    if matches!(wrapper, Wrapper::Instrumented) {
+        fake_return.extend(respanned(
+            parse("if false { let _never: () = loop {}; }")?,
+            function_name(&tokens.iter().cloned().collect())?.span(),
+        ));
+    }
+    let mut written = fake_return;
+    written.extend(respanned(parse(head)?, span));
     // `#[async_trait]` writes braces of its own round the authored body.
     let body = match wrapper {
         Wrapper::Boxed => {

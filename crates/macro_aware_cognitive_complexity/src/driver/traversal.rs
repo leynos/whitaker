@@ -18,6 +18,8 @@ use rustc_hir::{
     Expr,
     ExprKind,
     HirId,
+    LoopSource,
+    MatchSource,
     Stmt,
     intravisit::Visitor,
 };
@@ -33,7 +35,17 @@ use whitaker_lint_core::{
     },
 };
 
-use crate::policy::{ChargeLedger, Claim, Construct, Site, reads_as_async_block, reads_as_closure};
+use crate::policy::{
+    ChargeLedger,
+    Claim,
+    Construct,
+    Site,
+    reads_as_async_block,
+    reads_as_closure,
+    reads_as_if,
+    reads_as_loop,
+    reads_as_match,
+};
 
 /// Select the expression that roots scoring for `body`.
 ///
@@ -94,6 +106,24 @@ impl<'v> SonarWalker<'v> for ComplexityWalker<'_, 'v> {
     fn charged_boolean(&mut self) -> &mut HashSet<HirId> { &mut self.charged_boolean }
 
     fn question_mark_charge(&self) -> usize { 0 }
+
+    /// Some macros write branches at the author's spans:
+    /// `#[tracing::instrument]` puts an `if false { loop {} }` at the
+    /// function's name. Source that does not read as the construct shows that
+    /// nobody wrote one there.
+    fn is_macro_written(&mut self, expr: &'v Expr<'v>) -> bool {
+        if node_origin(expr.span).is_generated() {
+            return true;
+        }
+        let written = match expr.kind {
+            ExprKind::If(..) => self.reads(expr.span, reads_as_if),
+            ExprKind::Match(_, _, MatchSource::Normal) => self.reads(expr.span, reads_as_match),
+            ExprKind::Loop(_, _, source, _) if source != LoopSource::Loop => true,
+            ExprKind::Loop(..) => self.reads(expr.span, reads_as_loop),
+            _ => true,
+        };
+        !written
+    }
 
     /// A macro that duplicates its argument puts the same authored node in the
     /// expansion more than once, as `tracing` does with its `log` feature.
