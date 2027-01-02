@@ -1,0 +1,11 @@
+---
+source: crates/brain_trait/src/policy/tests/render.rs
+expression: rendered_text(&warned_parser_renders())
+---
+`Parser` has 20 methods (18 required, 2 default) with default method complexity CC=40.
+note: Total method count measures interface size and implementation surface area. Default method CC sum measures complexity hidden behind the trait's default implementations. Implementor burden indicates how many methods each implementor must provide.
+note: This trait has 22 total items and an implementor burden of 18 required methods.
+note: Potential decomposition for `Parser`:
+- [grammar] sub-trait for `parse_nodes`, `parse_tokens`
+- [std::fs] sub-trait for `load_from_disk`, `save_to_disk`
+help: Consider splitting the trait into focused sub-traits, extracting complex default method bodies into free functions or helper traits, providing more default implementations to reduce implementor burden.

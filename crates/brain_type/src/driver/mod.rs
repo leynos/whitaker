@@ -18,7 +18,6 @@ use whitaker_lint_core::{SharedConfig, path_exclusion::bounded_entry};
 use crate::policy::{BrainTypeConfig, BrainTypeSettings, SubjectAccumulator};
 
 mod emit;
-mod paths;
 mod phase_one;
 mod walker;
 

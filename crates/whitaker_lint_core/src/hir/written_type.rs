@@ -1,24 +1,34 @@
 //! Written-type lowering and foreign-key rendering.
 //!
-//! D-6 lowers a written `hir::Ty` into the compiler-free [`TypeShape`] and
-//! flattens it, so the policy owns which names matter. D-5 renders a foreign
-//! reference's key from the def path plus crate name, never from
-//! `def_path_str` (see [`crate_anchored_path`]).
+//! The brain-trust lints lower a written `hir::Ty` into the compiler-free
+//! [`TypeShape`] and flatten it, so the policy owns which names matter, and
+//! render a foreign reference's key from the def path plus crate name rather
+//! than from `def_path_str` (see [`crate_anchored_path`]). The lowering here is
+//! shared by the `brain_type` driver (6.2.4) and the `brain_trait` driver
+//! (6.3.3); no lint policy may depend on this module, because it links
+//! `rustc_private`.
 
 use rustc_hir as hir;
 use rustc_hir::def_id::DefId;
 use rustc_lint::LateContext;
 use whitaker_common::SimplePath;
-use whitaker_lint_core::hir::crate_anchored_path;
 
-use crate::policy::{TypeShape, flatten};
+use super::crate_anchored_path;
+use crate::decomposition::{TypeShape, flatten};
 
 /// Lower a written `hir::Ty` into the compiler-free shape.
 ///
 /// Only written annotations are lowered: an inferred type would need typeck
 /// results, which ADR 0015 capture rule 4 keeps out of the profile.
+///
+/// # Examples
+///
+/// ```ignore
+/// // Inside a late lint pass over a method declaration:
+/// let types = signature_type_names(sig.decl);
+/// ```
 #[must_use]
-pub(super) fn lower_ty(ty: &hir::Ty<'_>) -> TypeShape { lower_ty_kind(&ty.kind) }
+pub fn lower_ty(ty: &hir::Ty<'_>) -> TypeShape { lower_ty_kind(&ty.kind) }
 
 /// Lower one written type kind into the compiler-free shape.
 ///
@@ -92,8 +102,15 @@ fn lower_args(written: Option<&hir::GenericArgs<'_>>) -> Vec<TypeShape> {
 }
 
 /// Flatten a written type into the names the profile records.
+///
+/// # Examples
+///
+/// ```ignore
+/// // Inside a late lint pass, for a `let` binding's written annotation:
+/// let names = flatten_written_type(annotation);
+/// ```
 #[must_use]
-pub(super) fn flatten_written_type(ty: &hir::Ty<'_>) -> Vec<String> {
+pub fn flatten_written_type(ty: &hir::Ty<'_>) -> Vec<String> {
     let mut names = Vec::new();
     flatten(&lower_ty(ty), &mut names);
     names
@@ -102,8 +119,18 @@ pub(super) fn flatten_written_type(ty: &hir::Ty<'_>) -> Vec<String> {
 /// Collect the flattened parameter and written return types of a declaration.
 ///
 /// `FnRetTy::DefaultReturn` is `()`, which names nothing, so it records nothing.
+/// Every method, bodied or not, takes its signature features from here (ADR
+/// 0015 capture rule 4), so a required trait method's profile is reached by
+/// the same path a default method's is.
+///
+/// # Examples
+///
+/// ```ignore
+/// // Inside a late lint pass, for a trait item's or impl item's declaration:
+/// let declaration = MethodDeclaration::new(name, has_body, signature_type_names(sig.decl));
+/// ```
 #[must_use]
-pub(super) fn signature_type_names(decl: &hir::FnDecl<'_>) -> Vec<String> {
+pub fn signature_type_names(decl: &hir::FnDecl<'_>) -> Vec<String> {
     let mut names = Vec::new();
     for input in decl.inputs {
         flatten(&lower_ty(input), &mut names);
@@ -115,8 +142,19 @@ pub(super) fn signature_type_names(decl: &hir::FnDecl<'_>) -> Vec<String> {
 }
 
 /// Render a def id's crate-anchored key for foreign-reach accounting.
+///
+/// The key is the joined segments of [`crate_anchored_path`], so a reference in
+/// another crate is never rendered through `def_path_str` with a local `crate`
+/// root.
+///
+/// # Examples
+///
+/// ```ignore
+/// // Inside a late lint pass, for a resolved foreign item:
+/// let key = anchored_key(cx, def_id);
+/// ```
 #[must_use]
-pub(super) fn anchored_key(cx: &LateContext<'_>, def_id: DefId) -> String {
+pub fn anchored_key(cx: &LateContext<'_>, def_id: DefId) -> String {
     let path: SimplePath = crate_anchored_path(cx, def_id);
     path.segments().join("::")
 }
@@ -128,7 +166,7 @@ mod tests {
     use rustc_hir as hir;
 
     use super::lower_ty_kind;
-    use crate::policy::{TypeShape, flatten};
+    use crate::decomposition::{TypeShape, flatten};
 
     /// Check the never type lowers to a primitive and records no name.
     #[test]

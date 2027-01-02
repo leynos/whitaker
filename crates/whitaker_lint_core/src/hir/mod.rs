@@ -15,11 +15,15 @@ pub mod cfg_test;
 
 pub mod item_path;
 
+pub mod method_body;
+
 pub mod node_origin;
 
 mod rstest_companion;
 
 pub mod sonar;
+
+pub mod written_type;
 
 pub use async_body::async_fn_body;
 pub use cfg_test::is_cfg_test_attribute;

@@ -1474,3 +1474,44 @@ incomplete. Each is a mechanism change; the rule's intent is unchanged.
   ExecPlan establishes that low cohesion escalates a reportable subject rather
   than creating one, so the gate's proved specification has no `lcom4_deny`
   term. The rule's soundness contract is unchanged; its statement narrows.
+
+### 2027-01-02: `brain_trait` implementation (roadmap 6.3.3)
+
+The accepted text above is preserved. These amendments record where
+implementing 6.3.3 established that a rule's stated mechanism or example was
+incomplete for `brain_trait`. Each is a clarification; the rules' intents are
+unchanged.
+
+- **Capture rule 3's complexity-only warning clause does not apply to the
+  shipped `brain_trait` rules.** The rule cites `brain_trait` as warning on
+  complexity "as well" and therefore needing to admit every subject. The shipped
+  `evaluate_brain_trait` warns only when the method count reaches
+  `methods_warn` **and** the default-method CC sum reaches `default_cc_warn`
+  simultaneously, and denies only when the method count reaches `methods_deny`.
+  Under that conjunction a subject with `m < methods_warn` and
+  `m < methods_deny` evaluates to `Pass` for every complexity sum, so the
+  phase-one gate may skip on the method count alone (the count filter). The
+  gate is proved sound for this rule set in `verus/brain_trait_gate/mod.rs`.
+  The rule's conservative clause still binds: if a future rule fires on
+  default-method complexity alone, the gate must admit every subject until the
+  proof is revised.
+- **Capture rule 3's retrieval clause is satisfied per method.** Like
+  `brain_type`, `brain_trait` retains the trait declaration's `HirId` and
+  `LocalDefId` in phase one, re-enters the declaration in phase two, enumerates
+  every trait item once, and hands the policy port one method at a time.
+  Required methods have no body and still receive profiles with a fixed zero
+  complexity contribution; generated items are excluded before capture and
+  through the builder's provenance argument.
+- **Capture rule 2 records the provided-method line count but no rule reads
+  it.** `brain_trait` records a provided method's line count in phase one to
+  match the rule's scalar inventory; trait evaluation has no line threshold, so
+  the line count is recorded and not consumed. No `BodyId` is recorded for a
+  required method because none exists.
+- **The shipped primary and note omit numeric values the driver must
+  surface.** `format_primary_message` omits the default-method CC sum when it
+  is zero and never names the total item count; `format_note` omits the burden
+  when there are no required methods and gives no counts. The `brain_trait`
+  driver keeps the shipped formatters and adds a numeric summary note naming
+  total items, the implementor burden including zero, and `CC=0` when the
+  primary omitted it, so an all-default or all-required interface still names
+  its full measurement. This is a mechanism completion for `BTD-REQ-03`.

@@ -1,0 +1,9 @@
+---
+source: crates/brain_trait/src/policy/tests/render.rs
+expression: rendered_text(&rendered)
+---
+`Parser` has 30 methods (0 required, 30 default).
+note: Total method count measures interface size and implementation surface area.
+note: This trait has 32 total items, an implementor burden of 0 required methods, and default method complexity CC=0.
+note: This trait also reaches the escalation threshold: 30 methods >= 30 (`methods_deny`).
+help: Consider splitting the trait into focused sub-traits.

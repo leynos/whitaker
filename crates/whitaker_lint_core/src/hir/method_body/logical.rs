@@ -7,9 +7,9 @@
 //! here lets the main walker file stay within the module size limit.
 
 use rustc_hir::Expr;
-use whitaker_lint_core::{brain_trust::CcEvent, hir::boolean_charges};
 
 use super::MethodVisitor;
+use crate::{brain_trust::CcEvent, hir::sonar::boolean_charges};
 
 impl<'v> MethodVisitor<'_, 'v> {
     /// Charge the boolean run rooted at `expr`, then walk its children.

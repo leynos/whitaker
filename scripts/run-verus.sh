@@ -37,6 +37,9 @@ proof_files_for_group() {
         brain-type)
             printf '%s\n' "${REPO_ROOT}/verus/brain_type_gate/mod.rs"
             ;;
+        brain-trait)
+            printf '%s\n' "${REPO_ROOT}/verus/brain_trait_gate/mod.rs"
+            ;;
         async-trait)
             printf '%s\n' \
                 "${REPO_ROOT}/verus/async_trait_family_closure.rs" \
@@ -60,7 +63,8 @@ proof_files_for_group() {
                 "${REPO_ROOT}/verus/async_trait_family_closure.rs" \
                 "${REPO_ROOT}/verus/async_trait_family_closure_witness.rs" \
                 "${REPO_ROOT}/verus/async_trait_family_restrict.rs" \
-                "${REPO_ROOT}/verus/brain_type_gate/mod.rs"
+                "${REPO_ROOT}/verus/brain_type_gate/mod.rs" \
+                "${REPO_ROOT}/verus/brain_trait_gate/mod.rs"
             ;;
         *)
             printf 'unknown Verus proof group: %s\n' "$1" >&2
@@ -86,7 +90,7 @@ set_proof_files_for_group all
 
 if [ $# -gt 0 ] && [ "${1:0:1}" != "-" ]; then
     case "$1" in
-        all|decomposition|clone-detector|cli|string-literals|paragraph|async-trait|brain-type)
+        all|decomposition|clone-detector|cli|string-literals|paragraph|async-trait|brain-type|brain-trait)
             set_proof_files_for_group "$1"
             shift
             ;;
@@ -99,6 +103,9 @@ fi
 
 # Every remaining argument is a Verus flag, forwarded to each proof. Nothing is
 # installed or downloaded here: a missing Verus fails with the install hint.
+# `--no-cheating` is the repository's pinned mode for every proof group that
+# does not call `assume_specification`; it rejects `assume`, `admit`,
+# `verifier::external_body`, and `assume_specification` in the verified crate.
 extra_args=()
 for flag in "$@"; do
     extra_args+=("--extra-arg=${flag}")

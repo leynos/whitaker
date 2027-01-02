@@ -3038,6 +3038,7 @@ make verus                 # Run all Verus proof files
 make verus-clone-detector  # Run clone-detector Verus proofs only
 make verus-node-origin     # Run the node-origin provenance proof only
 make verus-brain-type      # Run the brain_type gate proof only
+make verus-brain-trait     # Run the brain_trait gate proof only
 make verus-string-literals # Run the string-literal Verus proof only
 make verus-paragraph       # Run the paragraph I/O Verus proof only
 make verus-async-trait     # Run the async-trait proofs and the kernel mirror
@@ -3072,9 +3073,14 @@ too. Both narrow targets delegate to the same group argument in their script:
 `./scripts/run-verus.sh string-literals` reads
 `verus/string_continuation_rewrite.rs`, and
 `./scripts/run-kani.sh string-literals` runs the bounded continuation-scanner
-harness. `make proof`-style aggregate targets do not exist; run `make kani` and
-`make verus` as separate targets, in the order `.github/workflows/proofs.yml`
-uses.
+harness. `make verus-brain-trait` wraps the `brain-trait` group, which reads
+`verus/brain_trait_gate/mod.rs` and is part of `all`. It pins the proof's
+obligation count with `VERUS_EXPECTED_VERIFIED=$(BRAIN_TRAIT_VERIFIED_COUNT)`
+and passes `--no-cheating`, so the isolated run must report
+`verification results:: 14 verified, 0 errors`; `make verus` repeats that
+invocation. `make proof`-style aggregate targets do not exist; run `make kani`
+and `make verus` as separate targets, in the order
+`.github/workflows/proofs.yml` uses.
 
 The Makefile prepends `~/.cargo/bin` and `~/.bun/bin` to `PATH` for all
 make-target invocations
@@ -5490,7 +5496,6 @@ feature and is only reached through the Dylint build.
 | `policy::render`      | the diagnostic text, Fluent first and shipped prose second   |
 | `driver::phase_one`   | subject registration and per-method scalars                  |
 | `driver::walker`      | the HIR `DeepCapture` adapter                                |
-| `driver::paths`       | written-type lowering and foreign-key rendering              |
 | `driver::emit`        | `emit_node_span_lint` at the subject's declaration           |
 
 **`whitaker_lint_core`** holds the two shared pieces the next consumers build
@@ -5516,6 +5521,25 @@ Four helpers were lifted into `whitaker_lint_core` so 6.2.4 would not copy them:
 Their former private copies are deleted; a new lint that needs any of them
 should call the shared one.
 
+The compiler-facing and compiler-free pieces the two brain-trust drivers share
+moved into `whitaker_lint_core` when `brain_trait` (roadmap 6.3.3) needed them;
+`brain_type` now consumes them instead of holding its own copies:
+
+- `decomposition::type_shape` and `decomposition::domain` hold the compiler-free
+  `TypeShape`, `flatten` and `domain_of`. `brain_type::policy` re-exports them
+  so its public API is unchanged. Permitted consumers are the brain-trust lints
+  and the Sonar model.
+- `hir::written_type` lowers a written `hir::Ty` into `TypeShape`, flattens a
+  signature's parameter and written return types, and renders a foreign key
+  through `crate_anchored_path`. Permitted call-sites are the brain-trust
+  drivers.
+- `hir::method_body` owns the shared body walk: one `MethodVisitor` feeding the
+  four `brain_trust::MethodSinks` builders through `capture_body`. The caller
+  keeps the decision whether to capture; the walk owns only how a node is
+  charged, including desugaring scaffolding, boolean-run attribution,
+  `let … else` nesting and `async fn` body unwrapping. Permitted call-sites are
+  the brain-trust drivers.
+
 Two verification obligations attach to this area, and neither is discharged by
 running `make test`:
 
@@ -5526,10 +5550,60 @@ running `make test`:
   pinned invocation after its combined run. The proof says nothing about the
   HIR adapter, the sinks, or the advice; those are covered by the policy and UI
   tests.
+- **The `brain_trait` gate.** `verus/brain_trait_gate/mod.rs` proves, over an
+  independent model of the shipped rules, that a trait the count-only gate
+  skips evaluates to `Pass` for every default-method CC sum and that gated
+  evaluation equals unconditional evaluation, with boundary lemmas for zero,
+  equal and reversed thresholds, an admitted `Pass`, an admitted `Warn`, and
+  seeded fault gates. `make verus-brain-trait` runs it with `--no-cheating` and
+  fails unless the verified count matches the pinned
+  `BRAIN_TRAIT_VERIFIED_COUNT` (14); `make verus` repeats that pinned
+  invocation. The proof's scope is the gate predicate over plain values; the
+  mirror in `crates/brain_trait/src/policy/gate.rs` is bridged by the `rstest`
+  truth table, the boundary table and the property tests. The HIR adapter,
+  provenance, CC events, the shipped evaluator and rendering remain executable
+  test obligations.
 - **The UI lanes.** `crates/brain_type/tests/ui.rs` runs the default lane and
   the `--test` lane inside one top-level `fn ui()`, so both inherit the
   serialized UI group. Adding a second harness would put it back on the base
   timeout, which is why the nextest filter test pins this shape.
+
+### The `brain_trait` driver
+
+Roadmap item 6.3.3 mirrors the `brain_type` layout and reuses the same shared
+core. `crates/brain_trait/src/policy/` is compiler-free; `src/driver/` sits
+behind `dylint-driver` and is reached only through the Dylint build.
+
+| Module                | Owns                                                                     |
+| --------------------- | ------------------------------------------------------------------------ |
+| `policy::config`      | the `[brain_trait]` table and resolved settings                          |
+| `policy::gate`        | the count-only phase-one gate, proved in `verus/brain_trait_gate/mod.rs` |
+| `policy::report`      | reportability, escalation selection and the escalation note data         |
+| `policy::port`        | the `DeepCapture` port and the phase-one item record                     |
+| `policy::accumulator` | phase-one records and deterministic finalization                         |
+| `policy::advice`      | the method cap and the clustering seam                                   |
+| `policy::render`      | the primary, notes and help, Fluent first and shipped prose second       |
+| `policy::order`       | the deterministic emission key                                           |
+| `driver::phase_one`   | trait registration and per-item scalars                                  |
+| `driver::walker`      | the HIR `DeepCapture` adapter over trait items                           |
+| `driver::emit`        | `emit_node_span_lint` at the trait's declaration                         |
+
+The shared `whitaker_lint_core` helpers listed above are consumed rather than
+copied, and the policy-to-adapter seam is the same `DeepCapture` port pattern
+the sibling uses. Trait metrics have no cohesion sink, so the port carries only
+complexity and the method profile; the shared `MethodSinks` dispatch still
+feeds all four builders from one declaration entry point.
+
+**Ownership and reuse.** `whitaker_lint_core::brain_trust`, `hir::sonar`,
+`path_exclusion`, `crate_anchored_path`, `is_cfg_test_attribute` and
+`async_fn_body` are owned by the shared core and permitted call-sites include
+`brain_type`, `brain_trait` and the Sonar model. The `brain_trait` policy
+modules are owned by `brain_trait`; their public API is the compiler-free
+`policy` module tested by `make test`.
+
+**Warm-up.** The nested UI builds are enrolled in the existing warm-up with the
+crate's own features, flags, target and profile, so no UI test pays for a cold
+dependency build.
 
 ## Paragraph statement I/O model
 

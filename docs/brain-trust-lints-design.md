@@ -432,6 +432,66 @@ The Sonar mapping the HIR classifier implements:
   Clippy limit), a builder is used for consistency with `BrainTypeThresholds`
   and future extensibility.
 
+### Implementation decisions (6.3.3)
+
+- **Compiler-free policy mirrors `brain_type`.**
+  `crates/brain_trait/src/policy/` holds `config`, `gate`, `order`, `port`,
+  `accumulator`, `report`, `advice`, `render` and `finding`. The driver sits
+  behind `dylint-driver` in `src/driver/`. The configuration table is
+  `[brain_trait]` with `methods_warn` (20), `methods_deny` (30),
+  `default_cc_warn` (40), `max_methods_for_advice` (128), `excluded_crates` and
+  `excluded_paths`.
+- **The gate skips on the method count only, because the warn rule is a
+  conjunction.** `reportability` returns `None` unless
+  `(m >= methods_warn && c >= default_cc_warn) || m >= methods_deny`; the
+  gate's skip condition `m < methods_warn && m < methods_deny` therefore
+  excludes no reportable trait. Deny supersedes warn and a denied finding
+  carries an escalation note naming `methods_deny`. If a future rule fires on
+  default-method complexity alone, the gate must admit every subject until the
+  proof is revised. ADR 0015 carries a dated clarification of capture rule 3
+  recording this.
+- **The gate is proved in `verus/brain_trait_gate/mod.rs`.** The proof uses an
+  independent model (no `#[path]` include) and establishes soundness
+  (`lemma_skip_is_always_pass`), gated-equals-unconditional
+  (`lemma_gated_equals_unconditional`), boundary lemmas for zero thresholds,
+  equal thresholds, reversed thresholds, an admitted `Pass` and an admitted
+  `Warn`, and a skip witness, plus seeded fault gates (`faulty_gate_drop_deny`,
+  `faulty_gate_drop_warn`, `faulty_gate_strict_boundary`,
+  `faulty_gate_admit_all`). `make verus-brain-trait` pins the verified count
+  and runs in no-cheating mode; `make verus` repeats the pinned invocation.
+- **The proof's scope is the gate predicate over the model.** Compiler
+  enumeration, provenance, CC events, the shipped evaluator and rendering
+  remain executable test obligations. `policy::gate::admits` mirrors the
+  proof's executable specification; the `rstest` tables, property tests and
+  boundary table in `crates/brain_trait` bridge the two. The representation
+  boundary was checked: the shipped `TraitMetricsBuilder::build` counts from
+  its item vector and adds CC values without truncation, and every count and
+  sum is bounded by the HIR inventory the adapter reads, so no compiler-derived
+  input can overflow; the policy never truncates a count to fit.
+- **Required methods get profiles with zero complexity.** Phase two enumerates
+  every method declaration from the trait's retained `HirId` so a required
+  method reaches the profile sink and the deep-capture port; the policy fixes
+  its complexity contribution at zero, so only provided methods contribute to
+  `default_method_cc_sum`. Generated items are excluded from interface size,
+  default complexity and burden; generated default methods pass through
+  `TraitMetricsBuilder::add_default_method` with the generated flag so the
+  builder owns the shared provenance decision.
+- **Exclusions and `cfg(test)` are checked before capture.** Phase one skips
+  `ItemKind::Trait` under an excluded crate name or path, a `cfg(test)` trace,
+  or a generated declaration, so an excluded trait never reaches the
+  accumulator or the capture port.
+- **The renderer adds the numbers the shipped formatters omit.** The shipped
+  primary omits zero default-method complexity and total items; the shipped
+  note omits the burden when it is zero. `policy::render` keeps the shipped
+  primary, note and help (through the Fluent loader), and adds a numeric
+  summary note naming total items, implementor burden including zero and the
+  zero CC when omitted, the decomposition advice or the reason it is absent,
+  and the `methods_deny` escalation note for denied findings.
+- **Deterministic order and one finalization.** Findings are ordered by
+  definition path, trait name, source position and local definition index. The
+  accumulator is consumed by finalization and cleared at the start of each
+  crate by the adapter.
+
 ### Implementation decisions (6.4.1)
 
 - **Shared `decomposition_advice` module in `common`**: decomposition analysis
@@ -906,6 +966,9 @@ excluded_paths = []
 methods_warn = 20
 methods_deny = 30
 default_cc_warn = 40
+max_methods_for_advice = 128
+excluded_crates = []
+excluded_paths = []
 ```
 
 ## Conclusion
