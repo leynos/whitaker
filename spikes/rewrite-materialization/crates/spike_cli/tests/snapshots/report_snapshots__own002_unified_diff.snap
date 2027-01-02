@@ -1,0 +1,37 @@
+---
+source: crates/spike_cli/tests/report_snapshots.rs
+expression: diff
+---
+--- a/src/alpha.rs
++++ b/src/alpha.rs
+@@ -6,6 +6,6 @@
+ 
+ /// Sums the rendered width of one borrowed name.
+ pub fn total(name: String) -> usize {
+-    let widths: BTreeMap<usize, usize> = BTreeMap::from([(0usize, render_label(name.clone()))]);
++    let widths: BTreeMap<usize, usize> = BTreeMap::from([(0usize, render_label(&name))]);
+     widths.values().copied().sum()
+ }
+--- a/src/beta.rs
++++ b/src/beta.rs
+@@ -8,7 +8,7 @@
+ 
+ /// Sums the rendered width of both of one item's labels.
+ pub fn total(item: &Item) -> usize {
+-    let first = crate::render_label(item.name.clone());
+-    let second = crate::render_label(item.name.clone());
++    let first = crate::render_label(&item.name);
++    let second = crate::render_label(&item.name);
+     first + second
+ }
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -5,7 +5,7 @@
+ 
+ /// Renders `label` as a width-padded, upper-case field.
+ #[inline]
+-fn render_label(label: String) -> usize {
++fn render_label(label: &str) -> usize {
+     let width = label.chars().count().max(8);
+     let upper = label.to_uppercase();
+     width + upper.len()

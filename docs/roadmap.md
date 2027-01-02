@@ -1195,7 +1195,7 @@ published-GPUI workspace invocation.
 
 ### 14.1. Rewrite substrate spike
 
-- [ ] 14.1.1. Implement the backend-neutral spike contract and shared fixtures
+- [x] 14.1.1. Implement the backend-neutral spike contract and shared fixtures
   for borrow-only clone removal, private owned-parameter conversion,
   Polonius-only conditional borrowing, and remove/mutate/reinsert collapse. See
   [ADR 0007](adrs/adr-0007-rust-rewrite-materialization-substrate.md)

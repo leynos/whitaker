@@ -124,7 +124,7 @@ a template.
 
 A representative recipe might resemble:
 
-```rust,no_run
+```rust,ignore
 struct TemplateRecipe {
     pattern: &'static str,
     replacement: &'static str,
@@ -183,7 +183,7 @@ edits.
 
 A representative backend seam might resemble:
 
-```rust,no_run
+```rust,ignore
 trait RustSyntaxBackend {
     fn materialize(
         &self,
@@ -289,28 +289,41 @@ that both libraries can replace text:
 
 ### Repository placement
 
-The spike should live in a standalone Cargo workspace so neither candidate
-becomes part of Whitaker's production dependency graph before the decision.
+The spike lives in a standalone Cargo workspace so neither candidate becomes
+part of Whitaker's production dependency graph before the decision. The layout
+below is the one 14.1.1 implemented: the single `src/` tree first sketched here
+was replaced by five packages, so each candidate's adapter is a package of its
+own and Cargo enforces the dependency rule.
 
 ```plaintext
 spikes/rewrite-materialization/
-├── Cargo.toml
-├── Cargo.lock
-├── README.md
-├── src/
-│   ├── lib.rs
-│   ├── backend.rs
-│   ├── harness.rs
-│   ├── ast_grep_backend.rs
-│   └── ra_syntax_backend.rs
-├── fixtures/
-│   ├── own001-clone-only-borrow/
-│   ├── own002-owned-param/
-│   ├── bor001-conditional-lookup/
-│   ├── bor002-remove-reinsert/
-│   └── adversarial/
-└── expected/
+├── Cargo.toml          the spike's own workspace manifest
+├── Cargo.lock          committed, because the spike is a workspace root
+├── README.md           the spike's component architecture document
+├── clippy.toml         the root thresholds plus `disallowed-types`
+├── .config/nextest.toml  `default` and `ci` profiles, and the real-compiler group
+├── crates/
+│   ├── spike_contract        model, validator, errors, recipe schemas, outcome
+│   ├── spike_plan            canonicalize, apply, and the frame check
+│   ├── spike_harness         fixtures, profiles, process runner, pipeline, report
+│   ├── spike_test_backends   the test doubles
+│   └── spike_cli             the `rewrite-spike` binary and its tests
+└── fixtures/
+    ├── own001-clone-only-borrow/
+    ├── own002-owned-param/
+    ├── bor001-conditional-lookup/
+    └── bor002-remove-reinsert/
 ```
+
+Each fixture is a directory holding a `manifest.toml`, a `before/` Cargo
+package, and a hand-authored `after/` Cargo package; the earlier `expected/`
+directory is therefore not used. Fixture packages sit under `fixtures/` rather
+than `crates/`, because Cargo rejects two workspace roots in one tree and the
+`crates/*` member glob would otherwise capture them. The package dependency
+rule is `spike_cli` over `spike_harness` and `spike_test_backends`,
+`spike_harness` over `spike_plan` and `spike_contract`, `spike_plan` over
+`spike_contract`, and `spike_test_backends` over `spike_contract` only; a
+backend never reaches `spike_plan` or `spike_harness`.
 
 The root Whitaker workspace must not include this directory as a member. A
 repository script or Make target may run the spike explicitly.
@@ -325,7 +338,7 @@ Generated timing data and temporary rewritten workspaces should remain under
 Both prototypes must implement the same small interface and return the same
 edit model.
 
-```rust,no_run
+```rust,ignore
 pub trait SpikeBackend {
     fn name(&self) -> &'static str;
 
@@ -400,6 +413,136 @@ capture error on mismatch. The harness supplies the same deliberately stale
 capture to both backends and asserts that result. This keeps fixture-byte
 integrity separate from backend anchor validation and makes stale-anchor
 behaviour comparable.
+
+#### Contract refinements (14.1.1)
+
+The interface sketch above was refined during 14.1.1 so that both candidates
+share one validator, one diagnostic vocabulary, and one plan semantics. The
+spike's `README.md` is the component architecture document; the essentials are
+recorded here so that 14.2.1 finds them.
+
+**Capture validation is a shared contract function.** Every backend calls
+`spike_contract::prepare_intent(sources, intent)` first. It returns a
+`PreparedIntent` whose validated captures carry the checked snippet text. The
+harness never calls it, so a backend cannot pass a fixture by relying on a
+harness preflight. The typestate is a convenience rather than enforcement:
+enforcement comes from the rejection fixtures and the `double-stale-blind`
+control. Validation runs in two phases and reports the first failure:
+
+1. Intent structure: the recipe is supported; at least one file is declared
+   and none twice; capture names are unique and each role's indices are dense;
+   every capture path is declared and agrees with its file entry; one compiler
+   identity is used throughout; each role's count and expected syntax match the
+   schema; and no capture sits at a macro call site the recipe has not opted
+   into.
+2. Each capture in intent order: provenance is acceptable, the path exists,
+   the file digest matches, the range is in bounds and on UTF-8 character
+   boundaries, and the snippet digest matches.
+
+No range is sliced or hashed until it has been validated, which is what makes
+`InvalidCaptureRange` reachable rather than a panic.
+
+**Edit-plan semantics.** The harness, not the backend, canonicalizes: it sorts
+files by path and each file's edits by `(start, end, replacement bytes)`. A
+canonical list is well formed when every range is in bounds and on UTF-8
+character boundaries, no edit is a no-op (a replacement equal to the bytes it
+replaces, including an empty range with an empty replacement), starts strictly
+increase, and each edit's end is at most the next edit's start. Two edits that
+share a start conflict even when one is zero-width; edits that touch end to
+start are allowed; canonicalization never merges adjacent edits. A plan names
+each file at most once, has no file entry with an empty edit list, and edits
+only files the intent declares. These rules deviate from RFC 0007 §6.2 in three
+recorded ways: unsorted input is normalized rather than rejected, because
+sorting is a harness duty; the same-start conflict and no-op rules are added;
+and `FileEdits` carries no base digest, because the intent's `FileIntent`
+already does. The granularity rule is one edit per replaced or deleted
+syntactic unit as `ExpectedSyntax` defines it; a deleted statement owns its
+leading indentation and its trailing newline.
+
+**`ExpectedSyntax` extents.** The vocabulary is defined in Rust Reference
+grammar terms, not in either library's node kinds:
+
+- `let_statement`: the whole statement, from its leading indentation through
+  its semicolon and trailing newline.
+- `expression_statement`: as `let_statement`, but for an expression
+  statement.
+- `tail_expression`: a block's final expression, with no semicolon and no
+  trailing newline.
+- `path_expression`, `method_call_expression`, `field_expression`: the
+  expression only, with no surrounding trivia.
+- `call_argument`: one argument, without the comma that separates it.
+- `function_parameter_type`: a parameter's type, without its name.
+- `expression`: any expression, where the recipe does not need a narrower
+  claim.
+
+**Recipe identifiers and metadata.** Recipe kinds serialize as RFC 0009 §8.3's
+stable dotted names with an independent integer version:
+`ownership.clone_only_used_by_borrow`, `ownership.owned_param_causes_clone`,
+`borrow.lookup_then_relookup`, and `borrow.remove_then_reinsert`, the last of
+which RFC 0009 §8.3 does not yet list. An unrecognized kind deserializes to
+`RecipeKind::Unknown` and is rejected as unsupported. Every manifest records
+`confidence`, `checker_requirement`, `may_change`, and `signature_change`, and
+they are carried unchanged into the report.
+
+**Fixture representation.** Each fixture holds `manifest.toml`, a `before/`
+Cargo package, and a hand-authored `after/` package. `after/` is never
+generated or blessed from harness output. Manifests use single-line basic
+strings with explicit `\n` and `\r\n` escapes, because a TOML parser may
+normalize newlines inside multi-line strings. A manifest records the
+`line_endings` style, every `before/` file digest, the intent, the captures
+with their literal text, and an `expect` table that is either `success` with
+the exact edits and compiler outcomes or `backend_rejection` with the expected
+diagnostic key, capture name, and path. A `sources` key lets a rejection
+fixture reuse another fixture's `before/` tree. Hand-authored captures mark
+their `compiler_identity` and `node_identity` as `synthetic = true`; backends
+treat identities as opaque and compare them only for equality.
+
+**Stable diagnostic keys.** Every `SpikeError` variant maps to exactly one key
+through a single `match` in `SpikeError::diagnostic_key`; the table is
+append-only so reports stay comparable across versions.
+
+| Variant                    | Key                                         |
+| -------------------------- | ------------------------------------------- |
+| `MalformedIntent`          | one `spike.intent.*` key per `IntentFault`  |
+| `UnsupportedRecipe`        | `spike.recipe.unsupported`                  |
+| `MacroExpansionOnly`       | `spike.capture.macro.expansion_only`        |
+| `MacroCallSiteNotAllowed`  | `spike.capture.macro.call_site_not_allowed` |
+| `MissingSource`            | `spike.capture.source.missing`              |
+| `StaleCapture { File }`    | `spike.capture.stale.file`                  |
+| `StaleCapture { Snippet }` | `spike.capture.stale.snippet`               |
+| `InvalidCaptureRange`      | `spike.capture.range.invalid`               |
+| `UnexpectedSyntax`         | `spike.capture.syntax.unexpected`           |
+| `AmbiguousSyntax`          | `spike.capture.syntax.ambiguous`            |
+| `ConflictingCaptures`      | `spike.capture.conflicting`                 |
+| `UnsupportedRecipeVariant` | `spike.recipe.variant.unsupported`          |
+
+The `IntentFault` keys are `spike.intent.files.none`,
+`spike.intent.file.duplicate`, `spike.intent.capture.duplicate_name`,
+`spike.intent.capture.malformed_name`, `spike.intent.capture.index_gap`,
+`spike.intent.capture.undeclared_role`, `spike.intent.capture.undeclared_path`,
+`spike.intent.capture.file_digest_mismatch`, `spike.intent.compiler.mixed`,
+`spike.intent.role.count_mismatch`, and `spike.intent.role.syntax_mismatch`.
+Harness failures use `spike.harness.*` keys and are never scored against a
+backend: they are inconclusive, not rejections.
+
+**Process protocol and checker profiles.** A backend process writes a
+`MaterializeOutcome`, carrying an `outcome_schema_version` and either a raw
+plan or a typed error plus its `StableDiagnostic`, to the file named by
+`--outcome`, never to standard output. The harness bounds what it reads and how
+long it waits — 1 MiB for the outcome file, 64 KiB per stream, a 60-second
+deadline, then kill and reap — and reports every breach as a typed failure. The
+determinism gate compares the outcome bytes and exit status across 100 fresh
+processes.
+
+Two checker profiles are compared: `nll` and `polonius-next`. The flag that
+selects NLL is probed rather than hard-coded, because it moved: on the pinned
+nightly the default is NLL and `-Zpolonius=off` is rejected, while newer
+nightlies default to Polonius. The probe compiles a control package every
+candidate flag set must accept and a canary conditional reborrow that NLL
+rejects with exactly `E0499` and Polonius accepts. A compile is accepted only
+when the compiler exits zero and Cargo reports a successful `build-finished`;
+`cargo check` emits no `compiler-artifact`. A deadline hit, a spawn failure, or
+a missing finish is `Inconclusive`, never a rejection.
 
 ### Primary rewrite fixtures
 
@@ -719,6 +862,14 @@ Negative consequences:
   `whitaker_rewrite_engine` or a narrower `whitaker_rust_edit` crate.
 - Decide whether a backend-neutral template syntax warrants a later RFC after
   the substrate has been selected.
+- Add `borrow.remove_then_reinsert` to RFC 0009 §8.3's list of stable recipe
+  kinds. The spike's fixture 4 already uses it, while the RFC does not yet name
+  it.
+- Record the NLL selector in RFC 0007: on the pinned nightly `nll` is the
+  default with no flag and `-Zpolonius=off` is rejected, whereas newer
+  nightlies default to Polonius and need the flag for NLL. The harness probes
+  for the flag rather than assuming either behaviour, and RFC 0007 should say
+  the same.
 
 ## Architectural rationale
 

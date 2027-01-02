@@ -1,0 +1,9 @@
+[package]
+name = "own001-clone-only-borrow"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]

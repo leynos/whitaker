@@ -1,0 +1,100 @@
+fixture = "own002-owned-param"
+compiler_identity = "57d06900f"
+line_endings = "lf"
+
+[recipe]
+kind = "ownership.owned_param_causes_clone"
+version = 1
+confidence = "locally_reasoned"
+checker_requirement = "nll"
+may_change = []
+signature_change = "private"
+
+[files]
+"Cargo.toml" = "4bd6b3efffa353c7f9eb577028cf019a80402827035e5575b0146e6367e28662"
+"src/alpha.rs" = "30e6ea7c31aa86536d94c2a105b58a5c17dbf3e3ed7fe9b65f3c9fcc2d41b68f"
+"src/beta.rs" = "5d5b8a889a8e5a119420397c9b01f4b1b7289fcce75ad8610241dec091af4f20"
+"src/lib.rs" = "097b33fc7f04f828baac45d54163e4f4b6727ef7109ed2ba623bfa5fd531ee0e"
+
+[[captures]]
+name = "param_type"
+path = "src/lib.rs"
+node_identity = { kind = "expression", owner_def_path = "crate::render_label", syntax_fingerprint = "type(String)" }
+expansion = "source_authored"
+range = [191, 197]
+text = "String"
+expected_syntax = "function_parameter_type"
+
+[[captures]]
+name = "clone_arg.0"
+path = "src/alpha.rs"
+node_identity = { kind = "expression", owner_def_path = "crate::alpha::total", syntax_fingerprint = "method(name,clone,[])" }
+expansion = "source_authored"
+range = [267, 279]
+text = "name.clone()"
+expected_syntax = "method_call_expression"
+
+[[captures]]
+name = "clone_arg.1"
+path = "src/beta.rs"
+node_identity = { kind = "expression", owner_def_path = "crate::beta::total", syntax_fingerprint = "method(field(item,name),clone,[])" }
+expansion = "source_authored"
+range = [277, 294]
+text = "item.name.clone()"
+expected_syntax = "method_call_expression"
+
+[[captures]]
+name = "clone_arg.2"
+path = "src/beta.rs"
+node_identity = { kind = "expression", owner_def_path = "crate::beta::total", syntax_fingerprint = "method(field(item,name),clone,[])" }
+expansion = "source_authored"
+range = [334, 351]
+text = "item.name.clone()"
+expected_syntax = "method_call_expression"
+
+[expect]
+kind = "success"
+
+[[expect.edits]]
+path = "src/lib.rs"
+range = [191, 197]
+replacement = "&str"
+original = "String"
+
+[[expect.edits]]
+path = "src/alpha.rs"
+range = [267, 279]
+replacement = "&name"
+original = "name.clone()"
+
+[[expect.edits]]
+path = "src/beta.rs"
+range = [277, 294]
+replacement = "&item.name"
+original = "item.name.clone()"
+
+[[expect.edits]]
+path = "src/beta.rs"
+range = [334, 351]
+replacement = "&item.name"
+original = "item.name.clone()"
+
+[[expect.compiles]]
+profile = "nll"
+side = "before"
+outcome = "accepted"
+
+[[expect.compiles]]
+profile = "polonius-next"
+side = "before"
+outcome = "accepted"
+
+[[expect.compiles]]
+profile = "nll"
+side = "after"
+outcome = "accepted"
+
+[[expect.compiles]]
+profile = "polonius-next"
+side = "after"
+outcome = "accepted"

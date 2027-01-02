@@ -76,11 +76,16 @@ MAKE_TEST_DOC = re.compile(r"\bmake test-doc\b")
 #: guard's own shape is `mutation_baseline_contract_test`'s.
 MAKE_MUTATION_BASELINE = re.compile(r"\bmake mutation-baseline\b")
 
+#: The rewrite-materialization spike's tests. They live in a separate
+#: workspace, so they are a Rust execution in their own right; a job that runs
+#: them must be recorded below like any other.
+MAKE_SPIKE_TEST = re.compile(r"\bmake spike-rewrite-test\b")
 #: Commands whose presence in a job means that job executes the Rust suite.
 #: `make test-doc` is deliberately absent: it is the second step of the
 #: coverage lane's one executed set, not an execution of its own.
 TEST_COMMANDS = (
     MAKE_TEST,
+    MAKE_SPIKE_TEST,
     re.compile(r"\bmake coverage\b"),
     MAKE_MUTATION_BASELINE,
     re.compile(r"\bcargo(?:\s+\+\S+)?\s+test\b(?!\s+--doc)"),
@@ -376,4 +381,42 @@ def test_no_unrecorded_job_executes_the_test_suite() -> None:
     assert not unrecorded, (
         "each job that executes tests must be recorded with the reason it is "
         f"not a second execution of the Linux coverage gate: {unrecorded}"
+    )
+
+
+#: The two targets that reach the `test` recipe without running what it builds.
+#: `coverage-build` swaps in a compile-only Cargo stand-in, and
+#: `trybuild-contracts` narrows the executed set to compile contracts. The
+#: rewrite spike drives nested Cargo builds through its own toolchain, so it
+#: would either fail or measure the wrong thing in both.
+SPIKE_EXCLUDED_TARGETS = ("coverage-build", "trybuild-contracts")
+
+
+@pytest.mark.parametrize("target", SPIKE_EXCLUDED_TARGETS)
+def test_the_non_executing_lanes_skip_the_rewrite_spike(target: str) -> None:
+    """A lane that compiles and runs nothing must not run the spike."""
+    recipe = _make_recipe(target)
+    assert "SPIKE_REWRITE_TEST=0" in recipe, (
+        f"{target} must clear SPIKE_REWRITE_TEST; its stand-in runs nothing, "
+        "so the spike would either fail or measure the wrong thing"
+    )
+
+
+def test_the_plain_test_recipe_consults_the_spike_switch() -> None:
+    """The switch only works if the recipe it guards reads it.
+
+    `SPIKE_REWRITE_TEST` defaults to 1 and `coverage` leaves it there, so the
+    spike runs once, uninstrumented, in the Linux coverage lane — which is
+    Linux's single test execution.
+    """
+    recipe = _make_recipe("test")
+    assert "spike-rewrite-test" in recipe, (
+        "the test recipe must run the spike so the coverage lane reaches it"
+    )
+    assert "SPIKE_REWRITE_TEST" in recipe, (
+        "the test recipe must gate the spike on SPIKE_REWRITE_TEST"
+    )
+    switch = _makefile_variable("SPIKE_REWRITE_TEST")
+    assert switch.strip() == "1", (
+        f"SPIKE_REWRITE_TEST must default to 1 so Linux runs the spike; got {switch!r}"
     )

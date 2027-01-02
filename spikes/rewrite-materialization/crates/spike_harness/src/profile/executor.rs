@@ -1,0 +1,394 @@
+//! The production [`CommandExecutor`]: a nested, offline `cargo check`.
+//!
+//! Nested Cargo runs inherit the environment the enclosing gate set up, which
+//! holds things that change which compiler runs and where it writes; the
+//! scrub list below removes them explicitly rather than relying on inheritance.
+//!
+//! `RUSTC_WRAPPER` stays, because this repository admits every compiler
+//! through a shared build-limits wrapper and bypassing it is forbidden.
+//! `CARGO_NET_OFFLINE` stays set: a fixture has no dependencies and must never
+//! reach the network. `CARGO_BUILD_RUSTC` pins the resolved compiler, so
+//! configuration or a Cargo proxy's `PATH` rewrite cannot split it from the
+//! identity query.
+//!
+//! Each compile gets a fresh target directory inside a per-invocation
+//! temporary directory under `target/rewrite-spike/`. Cargo's freshness check
+//! is timestamp-based, so a shared target directory could serve an earlier
+//! result; the fixtures have no dependencies, so a fresh one is cheap.
+
+use std::{collections::BTreeMap, path::Path, time::Duration};
+
+use camino::{Utf8Path, Utf8PathBuf};
+use cap_std::{ambient_authority, fs_utf8::Dir};
+use spike_contract::Sha256Digest;
+
+use crate::{
+    fixture::loader::{LoadedFixtureTree, Side},
+    process::{STREAM_CAP, run_command},
+    profile::{
+        CommandExecutor,
+        CompileReport,
+        FormatReport,
+        executor_env::{parse_messages, probe_packages, sanitize_output, scrub_environment},
+    },
+    spike_error::HarnessError,
+};
+
+/// How long one nested compiler invocation may run.
+///
+/// Well above a normal fixture compile and below the 75-minute nextest
+/// allowance for the real-compiler test binary, so a stalled compile becomes
+/// an `Inconclusive` deadline outcome rather than a killed test.
+pub const COMPILE_DEADLINE: Duration = Duration::from_hours(1);
+
+/// A [`CommandExecutor`] that runs `cargo check` in a fresh target directory.
+pub struct CargoExecutor {
+    cargo: Utf8PathBuf,
+    rustc_program: Utf8PathBuf,
+    run_root: Utf8PathBuf,
+    packages: Utf8PathBuf,
+    environment_names: Vec<String>,
+    compile_deadline: Duration,
+    cache: BTreeMap<(String, Vec<String>, Sha256Digest), CompileReport>,
+}
+
+impl CargoExecutor {
+    /// Construct an executor whose default compiler is bare `rustc`; the
+    /// composition root passes the resolved `PATH` compiler through
+    /// [`CargoExecutor::with_rustc_program`].
+    #[must_use]
+    pub fn new(
+        cargo: impl Into<Utf8PathBuf>,
+        run_root: impl Into<Utf8PathBuf>,
+        packages: impl Into<Utf8PathBuf>,
+    ) -> Self {
+        Self {
+            cargo: cargo.into(),
+            rustc_program: Utf8PathBuf::from("rustc"),
+            run_root: run_root.into(),
+            packages: packages.into(),
+            environment_names: Vec::new(),
+            compile_deadline: COMPILE_DEADLINE,
+            cache: BTreeMap::new(),
+        }
+    }
+
+    /// Set the compiler program shared by the identity query and nested builds;
+    /// the composition root passes the `rustc` resolved on `PATH` so a Cargo
+    /// proxy's `PATH` rewrite cannot split them.
+    #[must_use]
+    pub fn with_rustc_program(mut self, rustc: impl Into<Utf8PathBuf>) -> Self {
+        self.rustc_program = rustc.into();
+        self
+    }
+
+    /// Set the deadline that bounds each nested compiler invocation.
+    #[must_use]
+    pub const fn with_compile_deadline(mut self, deadline: Duration) -> Self {
+        self.compile_deadline = deadline;
+        self
+    }
+
+    /// Record the inherited environment-variable names the composition root
+    /// read, so prefixed Cargo variables can be scrubbed without this module
+    /// reading the environment itself.
+    #[must_use]
+    pub fn with_environment_names(mut self, names: Vec<String>) -> Self {
+        self.environment_names = names;
+        self
+    }
+
+    /// Return the package directory the control and canary live in.
+    #[must_use]
+    pub fn packages(&self) -> &Utf8Path { &self.packages }
+
+    /// Write the control (trivial) and canary (conditional reborrow) packages
+    /// under `packages`; this probe write step is the only writer, since
+    /// [`CommandExecutor::compiler_commit`] runs `rustc` directly.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HarnessError::Write`] for an unwritable path.
+    pub fn write_probe_packages(&self) -> Result<(), HarnessError> {
+        for (name, manifest, source) in probe_packages() {
+            let root = self.packages.join(name);
+            write_file(&root.join("Cargo.toml"), &manifest)?;
+            write_file(&root.join("src/lib.rs"), source)?;
+        }
+        Ok(())
+    }
+
+    /// Write one side of a fixture as a package named `<fixture>-<side>`.
+    ///
+    /// The package is renamed so that two fixtures can be compiled in one
+    /// invocation without sharing a target directory, and so a report's
+    /// package name says which fixture and side it came from. The source
+    /// bytes are copied verbatim: renaming must not touch a byte a digest
+    /// covers, and only the manifest's `name` changes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HarnessError::Write`] for an unwritable path.
+    pub fn write_fixture_package(
+        &self,
+        fixture: &LoadedFixtureTree,
+        side: Side,
+    ) -> Result<Utf8PathBuf, HarnessError> {
+        let fixture_name = &fixture.fixture.manifest.fixture;
+        let package = format!("{fixture_name}-{}", side.directory());
+        let sources = match side {
+            Side::After => fixture.after.as_ref().unwrap_or(&fixture.before),
+            Side::Before => &fixture.before,
+        };
+        self.write_sources(&package, sources)
+    }
+
+    /// Write `sources` as a package named `package`, renaming its manifest.
+    fn write_sources(
+        &self,
+        package: &str,
+        sources: &spike_contract::SourceMap,
+    ) -> Result<Utf8PathBuf, HarnessError> {
+        let root = self.packages.join(package);
+        if root.exists() {
+            std::fs::remove_dir_all(&root).map_err(|error| HarnessError::write(&root, error))?;
+        }
+        for (path, text) in sources {
+            if path.as_str() == "Cargo.toml" {
+                write_file(&root.join("Cargo.toml"), &rename_package(text, package))?;
+            } else {
+                write_file(&root.join(path.as_str()), text)?;
+            }
+        }
+        Ok(root)
+    }
+}
+
+/// Rewrite a fixture manifest's `name` to `package`.
+///
+/// The manifest is edited by replacing the value on its `name =` line rather
+/// than by parsing and re-serializing it, because re-serializing would reorder
+/// keys and change bytes a digest in the fixture's own manifest covers.
+fn rename_package(manifest: &str, package: &str) -> String {
+    manifest
+        .lines()
+        .map(|line| {
+            if line.trim_start().starts_with("name =") {
+                format!("name = \"{package}\"")
+            } else {
+                String::from(line)
+            }
+        })
+        .collect::<Vec<String>>()
+        .join("\n")
+        + "\n"
+}
+
+impl CommandExecutor for CargoExecutor {
+    fn compile(&mut self, package: &str, flags: &[String]) -> Result<CompileReport, HarnessError> {
+        let package_root = self.packages.join(package);
+        let target = self.fresh_target_dir(package, flags)?;
+        Ok(self.run_cargo(&package_root, &target, flags))
+    }
+
+    fn compile_sources(
+        &mut self,
+        package: &str,
+        sources: &spike_contract::SourceMap,
+        flags: &[String],
+    ) -> Result<CompileReport, HarnessError> {
+        let key = cache_key(package, sources, flags);
+        if let Some(cached) = self.cache.get(&key) {
+            return Ok(cached.clone());
+        }
+        self.write_sources(package, sources)?;
+        let report = self.compile(package, flags)?;
+        self.cache.insert(key, report.clone());
+        Ok(report)
+    }
+
+    fn check_formatting(
+        &mut self,
+        package: &str,
+        sources: &spike_contract::SourceMap,
+    ) -> Result<FormatReport, HarnessError> {
+        let root = self.write_sources(package, sources)?;
+        let mut command = std::process::Command::new(Path::new(self.cargo.as_str()));
+        command
+            .arg("fmt")
+            .arg("--manifest-path")
+            .arg(root.join("Cargo.toml").as_str())
+            .arg("--")
+            .arg("--check");
+        scrub_environment(&mut command, &self.environment_names);
+        match run_command(command, self.compile_deadline, STREAM_CAP) {
+            Ok(outcome) => Ok(FormatReport {
+                exit_code: outcome.exit_status.code(),
+                stdout: sanitize_output(&outcome.stdout, root.as_str()),
+                stderr: sanitize_output(&outcome.stderr, root.as_str()),
+            }),
+            Err(failure) => Ok(FormatReport {
+                exit_code: None,
+                stdout: String::new(),
+                stderr: failure.cause(),
+            }),
+        }
+    }
+
+    fn prepare_probe(&mut self) -> Result<(), HarnessError> { self.write_probe_packages() }
+
+    fn compiler_commit(&mut self) -> Result<Option<String>, HarnessError> {
+        // Run the configured compiler directly in the same scrubbed
+        // environment the nested builds use. Both this query and the builds
+        // name the same resolved program (production passes the absolute
+        // `rustc` from `PATH`), so configuration, inherited `RUSTC`, and a
+        // Cargo proxy rewriting `PATH` cannot split them. A `cargo rustc --
+        // -vV` form would enter Cargo's compile path and write a `Cargo.lock`
+        // and build directories.
+        let rustc = &self.rustc_program;
+        let mut command = std::process::Command::new(Path::new(rustc.as_str()));
+        command.arg("-vV");
+        scrub_environment(&mut command, &self.environment_names);
+        let outcome =
+            run_command(command, self.compile_deadline, STREAM_CAP).map_err(|failure| {
+                HarnessError::Compiler {
+                    message: format!(
+                        "cannot run `{rustc}` for the toolchain identity: {}",
+                        failure.cause()
+                    ),
+                }
+            })?;
+        if !outcome.exit_status.success() {
+            return Err(HarnessError::Compiler {
+                message: format!(
+                    "`{rustc} -vV` exited with {} while reporting the toolchain identity",
+                    outcome.exit_status
+                ),
+            });
+        }
+        let text = String::from_utf8_lossy(&outcome.stdout);
+        Ok(text
+            .lines()
+            .find_map(|line| line.strip_prefix("commit-hash: "))
+            .map(|hash| String::from(hash.trim())))
+    }
+}
+
+impl CargoExecutor {
+    /// Create a fresh, empty target directory for one compile.
+    fn fresh_target_dir(
+        &self,
+        package: &str,
+        flags: &[String],
+    ) -> Result<Utf8PathBuf, HarnessError> {
+        // The directory name includes the flags' digest, so two profiles
+        // cannot share a directory even within one invocation.
+        let key = Sha256Digest::of_bytes(format!("{package}|{flags:?}").as_bytes());
+        let path = self
+            .run_root
+            .join("targets")
+            .join(format!("{package}-{}", short_digest(&key)));
+        Dir::create_ambient_dir_all(self.run_root.join("targets"), ambient_authority())
+            .map_err(|error| HarnessError::write(self.run_root.join("targets"), error))?;
+        if path.exists() {
+            std::fs::remove_dir_all(&path).map_err(|error| HarnessError::write(&path, error))?;
+        }
+        Dir::create_ambient_dir_all(&path, ambient_authority())
+            .map_err(|error| HarnessError::write(&path, error))?;
+        Ok(path)
+    }
+
+    /// Run a bounded `cargo check` and classify its JSON output.
+    ///
+    /// `CARGO_BUILD_RUSTC` names the resolved compiler after the scrub, so
+    /// configuration files and inherited variables cannot select another.
+    fn run_cargo(
+        &self,
+        package_root: &Utf8Path,
+        target: &Utf8Path,
+        flags: &[String],
+    ) -> CompileReport {
+        let mut command = std::process::Command::new(Path::new(self.cargo.as_str()));
+        command
+            .arg("check")
+            .arg("--offline")
+            .arg("--message-format=json")
+            .arg("--manifest-path")
+            .arg(package_root.join("Cargo.toml").as_str());
+        // Scrub inherited variables first, then set the ones this compile
+        // chooses. `env_remove` after `env` would delete the value we just
+        // set, which silently dropped `-Zpolonius=next` and made both
+        // profiles compile under NLL.
+        scrub_environment(&mut command, &self.environment_names);
+        command
+            .env("CARGO_BUILD_RUSTC", self.rustc_program.as_str())
+            .env("CARGO_TARGET_DIR", target.as_str())
+            .env("CARGO_NET_OFFLINE", "true")
+            .env("CARGO_ENCODED_RUSTFLAGS", flags.join("\u{1f}"));
+        match run_command(command, self.compile_deadline, STREAM_CAP) {
+            Ok(outcome) => parse_messages(&outcome.stdout, outcome.exit_status.code(), None),
+            Err(failure) => CompileReport {
+                messages: Vec::new(),
+                exit_code: None,
+                failure: Some(failure.cause()),
+            },
+        }
+    }
+}
+
+/// Return the compiler cache key for one package's sources and flags.
+///
+/// `write_sources` renames the manifest to `package`, so identical sources
+/// under two package names can compile differently (`env!("CARGO_PKG_NAME")`).
+fn cache_key(
+    package: &str,
+    sources: &spike_contract::SourceMap,
+    flags: &[String],
+) -> (String, Vec<String>, Sha256Digest) {
+    (
+        String::from(package),
+        flags.to_vec(),
+        sources_digest(sources),
+    )
+}
+
+/// Return a stable digest over a source map's paths and bytes.
+fn sources_digest(sources: &spike_contract::SourceMap) -> Sha256Digest {
+    let mut bytes = Vec::new();
+    for (path, text) in sources {
+        bytes.extend_from_slice(path.as_str().as_bytes());
+        bytes.push(0);
+        bytes.extend_from_slice(text.as_bytes());
+        bytes.push(0);
+    }
+    Sha256Digest::of_bytes(&bytes)
+}
+
+/// Return the first 16 characters of a digest, for a directory key.
+fn short_digest(digest: &Sha256Digest) -> String { digest.to_string().chars().take(16).collect() }
+
+/// Write a file, creating its parent directories.
+fn write_file(path: &Utf8Path, contents: &str) -> Result<(), HarnessError> {
+    let Some(parent) = path.parent() else {
+        return Err(HarnessError::Write {
+            path: path.to_owned(),
+            source: std::io::Error::other("the path has no parent directory"),
+        });
+    };
+    Dir::create_ambient_dir_all(parent, ambient_authority())
+        .map_err(|error| HarnessError::write(parent, error))?;
+    std::fs::write(path, contents).map_err(|error| HarnessError::write(path, error))
+}
+
+#[cfg(test)]
+#[path = "identity_tests.rs"]
+mod identity_tests;
+#[cfg(test)]
+#[path = "nested_build_tests.rs"]
+mod nested_build_tests;
+#[cfg(test)]
+#[path = "proxy_tests.rs"]
+mod proxy_tests;
+#[cfg(test)]
+#[path = "executor_tests.rs"]
+mod tests;

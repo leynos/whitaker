@@ -324,6 +324,10 @@ follows `rfc-nnnn-title-slug.md`, as the
 
 ## Verification evidence
 
+- [Rewrite-materialization spike verification evidence for PR 638
+  (2026-12-30)](verification/rewrite-materialization/pr638-2026-12-30/README.md)
+  records the repair-round seeded-fault transcripts, deterministic class
+  counts, fixture compiler outcomes, and local gate timings.
 - [Clone-detector proof run for PR 365 (2026-10-25)](
   verification/clone-detector/pr365-2026-10-25/README.md) records bounded
   exact-head Kani runs for candidates `bf9aa109` and `e100b422`, with harness

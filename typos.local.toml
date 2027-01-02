@@ -128,6 +128,13 @@ ignore = [
   '(?m)^8 -         artifact_location: ArtefactLocation \{$',
   '(?m)^16 \|     let _ = RunBuilder::new\("whitaker", "0\.3\.0"\)\.with_artifact\(Artefact \{$',
   '(?m)^16 -     let _ = RunBuilder::new\("whitaker", "0\.3\.0"\)\.with_artifact\(Artefact \{$',
+  # The `own001` fixture's function is spelled `summarise`, and the spike's
+  # manifests and synthetic identities reproduce that exact identifier.
+  '(?m)^.*"crate::summarise".*$',
+  # Cargo's JSON message reason is `compiler-artifact`; the spike parses and
+  # tests that exact wire value while spelling the Rust type `Artefact`.
+  '(?m)^\s*"compiler-artifact" => Some\(CargoMessage::Artefact \{$',
+  '(?m)^\s*"\{\\"reason\\":\\"compiler-artifact\\",",$',
   # Inline code spans are masked; the shared dictionary does not mask them yet.
   '`[^`\n]+`',
 ]
@@ -176,4 +183,9 @@ exclude = [
   "fail_match_with_nested_if",
   "libtest.rlib",
   "pass_single_match_cluster",
+  # Fixture sources are hand-authored test data whose spelling is part of the
+  # byte-exact contract: an identifier such as `config` or `increment`, and
+  # every comment inside a captured range, must stay exactly as written. The
+  # spike's prose documentation stays in scope.
+  "spikes/rewrite-materialization/fixtures/",
 ]

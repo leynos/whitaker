@@ -1,4 +1,4 @@
-.PHONY: help all clean fetch test warm-test-builds trybuild-contracts test-doc mutation-baseline mutation-baseline-build coverage build release lint fmt check-fmt markdownlint nixie publish-check typecheck install-smoke installer-msrv-check release-installer-dry-run package-root-cli package-lints workflow-test workflow-test-deps test-workflow-contracts test-markdown-format test-glibc-baseline test-prune-safety test-sccache-health test-clippy-nightly-gap verus kani install-verus install-kani verus-clone-detector kani-clone-detector verus-string-literals verus-paragraph verus-async-trait kani-string-literals verus-node-origin verus-brain-type spelling skill-frontmatter-lint skill-manifest-validate skill-metadata-check skill-manifest-check test-skill-metadata-check clippy-snapshot clippy-snapshot-bundle dylint-env dylint-smoke dylint-tools interrogate test-root-lib test-lint-core-gated lint-python lint-clippy lint-whitaker
+.PHONY: help all clean fetch test warm-test-builds trybuild-contracts test-doc mutation-baseline mutation-baseline-build coverage build release lint fmt check-fmt markdownlint nixie publish-check typecheck install-smoke installer-msrv-check release-installer-dry-run package-root-cli package-lints workflow-test workflow-test-deps test-workflow-contracts test-markdown-format test-glibc-baseline test-prune-safety test-sccache-health test-clippy-nightly-gap verus kani install-verus install-kani verus-clone-detector kani-clone-detector verus-string-literals verus-paragraph verus-async-trait kani-string-literals verus-node-origin verus-brain-type spelling skill-frontmatter-lint skill-manifest-validate skill-metadata-check skill-manifest-check test-skill-metadata-check clippy-snapshot clippy-snapshot-bundle dylint-env dylint-smoke dylint-tools interrogate test-root-lib test-lint-core-gated lint-python lint-clippy lint-whitaker spike-rewrite-fmt spike-rewrite-check-fmt spike-rewrite-lint spike-rewrite-test spike-rewrite-check spike-rewrite-fixtures verus-rewrite-edit-plan
 
 # Make chooses the recipe shell itself, so the `shell: bash` default in the
 # workflows does not reach recipes; the `/bin/sh` it would otherwise use
@@ -330,6 +330,33 @@ build: ## Build debug binary
 release: ## Build release binary
 	$(CARGO) build $(CARGO_LOCKED) $(BUILD_JOBS) --release --bin $(APP) --manifest-path "$(APP_MANIFEST)"
 
+# The rewrite-materialization spike is a standalone workspace (ADR 0007
+# §Repository placement), so the root workspace's `--workspace` targets never
+# reach it. These variables name it once. Its build output lives under
+# `target/rewrite-spike/` so `rm -rf target/rewrite-spike` clears everything it
+# produced and no fixture build writes into /tmp.
+SPIKE_MANIFEST ?= spikes/rewrite-materialization/Cargo.toml
+SPIKE_TARGET_DIR ?= $(CURDIR)/target/rewrite-spike
+SPIKE_CARGO = CARGO_TARGET_DIR="$(SPIKE_TARGET_DIR)" $(CARGO) --manifest-path $(SPIKE_MANIFEST) $(CARGO_LOCKED)
+# The spike's own nextest target directory, named separately because nextest
+# reads `CARGO_TARGET_DIR` to find the binaries Cargo just built.
+SPIKE_NEXTEST = CARGO_TARGET_DIR="$(SPIKE_TARGET_DIR)" $(CARGO_NEXTEST) nextest run \
+	--manifest-path $(SPIKE_MANIFEST) $(CARGO_LOCKED) --no-tests=fail \
+	$(if $(NEXTEST_PROFILE),--profile $(NEXTEST_PROFILE)) $(BUILD_JOBS)
+SPIKE_REWRITE_BIN = $(SPIKE_TARGET_DIR)/debug/rewrite-spike$(CARGO_EXE_SUFFIX)
+# `coverage-build` swaps `CARGO` for a compile-only stand-in that runs nothing,
+# and `trybuild-contracts` narrows the executed set. Either would run the spike
+# somewhere it cannot work, so both clear this switch and `test` consults it.
+SPIKE_REWRITE_TEST ?= 1
+# The packages whose tests need neither a real compiler nor a fixture build.
+# Windows runs only these: the rest drive nested Cargo copies and processes,
+# which are slow and fragile there, and the Windows lane's job is to prove the
+# pure logic still compiles and passes.
+SPIKE_PURE_PACKAGES ?= -p spike_contract -p spike_plan
+SPIKE_ALL_PACKAGES ?= -p spike_contract -p spike_plan -p spike_harness \
+	-p spike_test_backends -p spike_cli
+
+
 all: release ## Default target builds release binary
 
 clean: ## Remove build artefacts
@@ -339,11 +366,62 @@ clean: ## Remove build artefacts
 fetch: clippy-snapshot ## Fetch dependencies and warm Dylint before tests
 	# Fetch each future committed standalone fixture with `cargo fetch --locked --manifest-path <m>`.
 	env -u CARGO_NET_OFFLINE $(CARGO) fetch $(CARGO_LOCKED)
+	# The rewrite spike is one such committed standalone workspace, and its
+	# own `Cargo.lock` is the lock `--locked` checks.
+	env -u CARGO_NET_OFFLINE CARGO_TARGET_DIR="$(SPIKE_TARGET_DIR)" \
+		$(CARGO) fetch $(CARGO_LOCKED) --manifest-path $(SPIKE_MANIFEST)
 	$(WARM_DRIVER)
 	mkdir -p "$(DYLINT_WARMUP_TARGET_DIR)"
 	env -u CARGO_NET_OFFLINE $(CARGO) metadata --format-version 1 $(CARGO_LOCKED) > "$(NEXTTEST_CARGO_METADATA)"
 	env -u CARGO_NET_OFFLINE $(CARGO) metadata --no-deps --format-version 1 $(CARGO_LOCKED) > "$(LLVM_COV_CARGO_METADATA)"
 	env -u CARGO_NET_OFFLINE CARGO_TARGET_DIR="$(DYLINT_WARMUP_TARGET_DIR)" $(CARGO) build $(CARGO_LOCKED) -p dylint_testing --example cargo_test_driver
+
+# ---------------------------------------------------------------------------
+# Rewrite-materialization spike (ADR 0007)
+#
+# `cargo fmt --all` formats only the root workspace's members, so every root
+# gate that should also cover the spike names it explicitly here. The spike is
+# deliberately not a root member: neither candidate library may enter
+# Whitaker's dependency graph before the spike selects one.
+# ---------------------------------------------------------------------------
+
+spike-rewrite-fmt: ## Format the rewrite spike workspace
+	$(CARGO) fmt --manifest-path $(SPIKE_MANIFEST) --all
+
+spike-rewrite-check-fmt: ## Verify the rewrite spike's formatting
+	$(CARGO) fmt --manifest-path $(SPIKE_MANIFEST) --all -- --check
+
+# The spike's own `clippy.toml` and lint tables are copies of the root's, kept
+# honest by `crates/spike_cli/tests/lint_policy.rs`. `RUSTDOCFLAGS` denies
+# warnings for the same reason the root's rustdoc run does.
+spike-rewrite-lint: ## Lint the rewrite spike with warnings denied
+	RUSTDOCFLAGS="$(RUSTDOC_FLAGS)" CARGO_TARGET_DIR="$(SPIKE_TARGET_DIR)" \
+		$(CARGO) doc --manifest-path $(SPIKE_MANIFEST) $(CARGO_LOCKED) --workspace --no-deps
+	CARGO_TARGET_DIR="$(SPIKE_TARGET_DIR)" $(CARGO) clippy \
+		--manifest-path $(SPIKE_MANIFEST) $(CARGO_LOCKED) --workspace --all-targets \
+		--all-features -- $(RUST_FLAGS)
+
+spike-rewrite-check: spike-rewrite-check-fmt spike-rewrite-lint ## Verify formatting and lint the rewrite spike
+
+# `--no-tests=fail` keeps a filter that stops matching from passing silently,
+# and `--profile` is passed only when the caller set one, because the spike's
+# nextest configuration defines `default` and `ci` and nothing else. The
+# environment is scrubbed of the values the root test lane sets, so a nested
+# Cargo run in a spike test compiles the fixture, not the workspace.
+spike-rewrite-test: ## Run the rewrite spike's tests
+	@export PATH="$$PATH:$(TOOL_PATH_SUFFIX)"; command -v "$(CARGO_NEXTEST)" >/dev/null || { echo "Install cargo-nextest (cargo install cargo-nextest)"; exit 1; }
+	@if [ "$(OS)" = "Windows_NT" ]; then \
+		echo "spike-rewrite-test: skipping spike_harness, spike_test_backends, and spike_cli on Windows:"; \
+		echo "  they build fixture packages and spawn backend processes, which this lane does not run"; \
+		$(SPIKE_NEXTEST) $(SPIKE_PURE_PACKAGES); \
+	else \
+		$(SPIKE_NEXTEST) $(SPIKE_ALL_PACKAGES); \
+	fi
+
+spike-rewrite-fixtures: ## Check the rewrite spike's shared fixture corpus against the compiler
+	CARGO_TARGET_DIR="$(SPIKE_TARGET_DIR)" $(CARGO) run \
+		--manifest-path $(SPIKE_MANIFEST) $(CARGO_LOCKED) -p spike_cli -- fixtures \
+		--root "$(CURDIR)/spikes/rewrite-materialization"
 
 # Pays for the nested builds the timed tests would otherwise start cold. Each
 # nextest pass of `test` gets a build with its own environment, features and
@@ -404,6 +482,9 @@ test: fetch warm-test-builds ## Run tests with warnings treated as errors
 	$(TEST_PASS_ENV) RUSTFLAGS="$(CORE_PASS_RUSTFLAGS)" $(CORE_TEST_RUNNER) $(CARGO_LOCKED) $(CORE_TEST_CARGO_FLAGS) $(BUILD_JOBS) $(if $(NEXTEST_PROFILE),--profile $(NEXTEST_PROFILE)) --cargo-metadata "$(NEXTTEST_CARGO_METADATA)"; \
 	RUSTUP_TOOLCHAIN="$(TEST_RUSTUP_TOOLCHAIN)" CARGO_TEST_DRIVER_EXAMPLE="$(CARGO_TEST_WRAPPER)" CARGO_NET_OFFLINE=true RUSTFLAGS="-C prefer-dynamic -Z force-unstable-if-unmarked $(RUST_FLAGS) $(DEV_STANDARD_FLAGS)" $(CARGO) test $(CARGO_LOCKED) -p dylint_testing --lib --test cargo_test_driver --no-default-features $(BUILD_JOBS); \
 	$(MAKE) test-root-lib; \
+	if [ "$(SPIKE_REWRITE_TEST)" = "1" ]; then \
+		$(MAKE) spike-rewrite-test; \
+	fi; \
 	if [ "$${ACT_WORKFLOW_TESTS:-0}" = "1" ]; then \
 		$(MAKE) workflow-test; \
 	fi
@@ -506,7 +587,7 @@ coverage-build: ## Compile the instrumented tests `make coverage` builds, withou
 		CARGO_TARGET_DIR="$(COVERAGE_TARGET_DIR)" \
 		LLVM_PROFILE_FILE_NAME="$(COVERAGE_PROFILE_FILE_NAME)" \
 		CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 \
-		$(MAKE) test CARGO="$(COVERAGE_BUILD_CARGO)" \
+		$(MAKE) test CARGO="$(COVERAGE_BUILD_CARGO)" SPIKE_REWRITE_TEST=0 \
 			TEST_RUNNER="$(COVERAGE_BUILD_CARGO) nextest run --no-run -E '$(COVERAGE_NEXTEST_FILTER)'" \
 			CORE_TEST_RUNNER="$(COVERAGE_BUILD_CARGO) nextest run --no-run" \
 			WARM_RUNNER=true
@@ -521,7 +602,7 @@ trybuild-contracts: ## Run the trybuild compile-contract tests, which `make cove
 	@# `whitaker_lint_core` today, so its filtered pass matches nothing;
 	@# `--no-tests=pass` keeps that expected emptiness from failing the target
 	@# while still running a contract test if one moves there.
-	@$(MAKE) test NEXTEST_PROFILE=ci \
+	@$(MAKE) test NEXTEST_PROFILE=ci SPIKE_REWRITE_TEST=0 \
 		TEST_RUNNER="$(CARGO_NEXTEST) nextest run -E '$(TRYBUILD_CONTRACT_FILTER)'" \
 		CORE_TEST_RUNNER="$(CARGO_NEXTEST) nextest run --no-tests=pass -E '$(TRYBUILD_CONTRACT_FILTER)'" \
 		WARM_RUNNER=true
@@ -683,7 +764,7 @@ interrogate: ## Enforce complete Python docstring coverage
 # it validates the shipped skill manifests, which neither rustdoc nor the
 # Dylint suite reads. Keeping it on the composed target means `make lint`
 # still starts by rejecting a malformed manifest.
-lint: interrogate skill-manifest-check lint-python lint-clippy lint-whitaker ## Run ruff, rustdoc, Clippy, and the Whitaker Dylint suite
+lint: interrogate skill-manifest-check lint-python lint-clippy lint-whitaker spike-rewrite-lint ## Run ruff, rustdoc, Clippy, and the Whitaker Dylint suite
 
 # Ruff discovers its own source set from the repository root, guided by the
 # checked-in `ruff.toml`: every Python file, tracked or untracked, that Git
@@ -709,12 +790,14 @@ lint-whitaker: ## Run the Whitaker Dylint suite with warnings denied
 
 fmt: ## Format Rust, Markdown, and Python sources
 	$(CARGO) fmt --all
+	$(CARGO) fmt --manifest-path $(SPIKE_MANIFEST) --all
 	export PATH="$$PATH:$(TOOL_PATH_SUFFIX)"; $(MDTABLEFIX) --in-place $(MDTABLEFIX_SELECT) $(MDTABLEFIX_RULES)
 	export PATH="$$PATH:$(TOOL_PATH_SUFFIX)"; $(MDLINT) --fix "**/*.md"
 	@export PATH="$$PATH:$(TOOL_PATH_SUFFIX)"; $(RUFF) format .
 
 check-fmt: ## Verify Rust, Markdown, and Python formatting
 	$(CARGO) fmt --all -- --check
+	$(CARGO) fmt --manifest-path $(SPIKE_MANIFEST) --all -- --check
 	$(MDTABLEFIX) --check $(MDTABLEFIX_SELECT) $(MDTABLEFIX_RULES)
 	@export PATH="$$PATH:$(TOOL_PATH_SUFFIX)"; $(RUFF) format --check .
 
@@ -804,6 +887,12 @@ verus-node-origin: ## Run the node-origin provenance Verus proof
 
 verus-paragraph: ## Run the paragraph I/O Verus proof
 	./scripts/run-verus.sh paragraph
+
+# The rewrite spike's edit-plan kernel. Its model is independent of the spike's
+# Rust types, so the proof transfers to the production kernel when 14.2.1 lifts
+# it.
+verus-rewrite-edit-plan: ## Run the rewrite edit-plan Verus proof
+	./scripts/run-verus.sh rewrite-edit-plan
 
 kani: ## Run practical Kani sidecar harnesses
 	./scripts/run-kani.sh

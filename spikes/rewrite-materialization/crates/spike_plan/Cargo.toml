@@ -1,0 +1,19 @@
+[package]
+name = "spike_plan"
+description = "Edit-plan kernel for the ADR 0007 rewrite spike"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+spike_contract.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+rstest.workspace = true
+
+[lints]
+workspace = true
