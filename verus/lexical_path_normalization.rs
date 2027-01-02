@@ -216,6 +216,192 @@ pub proof fn lemma_normalize_normal_form(steps: Seq<Step>)
     lemma_normalize_from_normal(steps, 0, Seq::<Step>::empty());
 }
 
+/// Shape of a normal form: no `Current` can appear in one.
+pub proof fn lemma_normal_form_no_current(s: Seq<Step>)
+    requires
+        is_normal_form(s),
+    ensures
+        forall|index: int|
+            0 <= index < s.len() ==> !(#[trigger] s[index] is Current),
+{
+    if s.len() == 0 {
+    } else if s[0] == Step::Root {
+    } else {
+        let split = choose|split: int| #[trigger] is_parents_then_names(s, split);
+    }
+}
+
+/// Shape of a normal form: a `Root` sits only at index 0.
+pub proof fn lemma_normal_form_root_only_first(s: Seq<Step>, index: int)
+    requires
+        is_normal_form(s),
+        0 < index < s.len(),
+    ensures
+        s[index] != Step::Root,
+{
+    if s[0] == Step::Root {
+    } else {
+        let split = choose|split: int| #[trigger] is_parents_then_names(s, split);
+    }
+}
+
+/// Shape of an unrooted normal form: parents form a prefix.
+pub proof fn lemma_normal_form_parent_prefix(s: Seq<Step>, from: int, to: int)
+    requires
+        is_normal_form(s),
+        0 <= to <= from < s.len(),
+        s[0] != Step::Root,
+        s[from] is Parent,
+    ensures
+        s[to] is Parent,
+{
+    let split = choose|split: int| #[trigger] is_parents_then_names(s, split);
+    assert(from < split) by {
+        if from >= split {
+            assert(s[from] is Name);
+        }
+    };
+    assert(to < split);
+}
+
+/// One step of folding a normal-form sequence from its own prefix rebuilds
+/// that prefix.
+pub proof fn lemma_step_stack_prefix(s: Seq<Step>, index: int)
+    requires
+        is_normal_form(s),
+        0 <= index < s.len(),
+    ensures
+        step_stack(s.subrange(0, index), s[index]) == s.subrange(0, index + 1),
+{
+    let prefix = s.subrange(0, index);
+    if index == 0 {
+        assert(prefix.len() == 0);
+    } else {
+        lemma_normal_form_root_only_first(s, index);
+        lemma_normal_form_no_current(s);
+    }
+    if s[0] == Step::Root {
+        if index == 0 {
+        } else {
+            assert(s[index] is Name);
+        }
+    } else {
+        assert(s[0] != Step::Root);
+        if s[index] is Name {
+            assert(prefix.len() == 0 || !(prefix[prefix.len() - 1] is Root));
+        } else if s[index] is Parent {
+            if index > 0 {
+                lemma_normal_form_parent_prefix(s, index - 1, 0);
+                assert(prefix[prefix.len() - 1] is Parent);
+            }
+        }
+    }
+}
+
+/// Folding a normal-form sequence from index `index` starting from its own
+/// prefix returns the whole sequence.
+pub proof fn lemma_normalize_from_prefix(s: Seq<Step>, index: int)
+    requires
+        is_normal_form(s),
+        0 <= index <= s.len(),
+    ensures
+        normalize_from(s, index, s.subrange(0, index)) == s,
+    decreases s.len() - index,
+{
+    if index == s.len() {
+        assert(s.subrange(0, index) =~= s);
+    } else {
+        lemma_step_stack_prefix(s, index);
+        lemma_normalize_from_step(s, index, s.subrange(0, index));
+        lemma_normalize_from_prefix(s, index + 1);
+        assert(s.subrange(0, index + 1) =~= s.subrange(0, index).push(s[index]));
+    }
+}
+
+/// A normal form is a fixed point of normalization.
+pub proof fn lemma_normalize_normal_form_id(s: Seq<Step>)
+    requires
+        is_normal_form(s),
+    ensures
+        normalize(s) == s,
+{
+    assert(s.subrange(0, 0) =~= Seq::<Step>::empty());
+    lemma_normalize_from_prefix(s, 0);
+}
+
+/// `LP-R`: a rooted path normalizes to `Root` followed only by names.
+pub proof fn lemma_normalize_rooted(steps: Seq<Step>)
+    requires
+        steps.len() > 0,
+        steps[0] == Step::Root,
+    ensures
+        normalize(steps).len() > 0,
+        normalize(steps)[0] == Step::Root,
+        forall|index: int|
+            1 <= index < normalize(steps).len() ==> #[trigger] normalize(steps)[index] is Name,
+{
+    assert(normalize(steps) == normalize_from(steps, 1, seq![Step::Root]));
+    lemma_fold_rooted(steps, 1, seq![Step::Root]);
+}
+
+/// A stack that is a normal form rooted at `Root` stays so through the fold.
+pub proof fn lemma_fold_rooted(steps: Seq<Step>, index: int, stack: Seq<Step>)
+    requires
+        0 <= index <= steps.len(),
+        is_normal_form(stack),
+        stack.len() > 0,
+        stack[0] == Step::Root,
+    ensures
+        normalize_from(steps, index, stack).len() > 0,
+        normalize_from(steps, index, stack)[0] == Step::Root,
+        forall|other: int|
+            1 <= other < normalize_from(steps, index, stack).len()
+                ==> #[trigger] normalize_from(steps, index, stack)[other] is Name,
+    decreases steps.len() - index,
+{
+    if index >= steps.len() {
+    } else {
+        lemma_normalize_from_step(steps, index, stack);
+        lemma_step_stack_rooted(stack, steps[index]);
+        lemma_fold_rooted(steps, index + 1, step_stack(stack, steps[index]));
+    }
+}
+
+/// A stack that is a normal form rooted at `Root` stays rooted at `Root`
+/// through one step.
+pub proof fn lemma_step_stack_rooted(stack: Seq<Step>, step: Step)
+    requires
+        is_normal_form(stack),
+        stack.len() > 0,
+        stack[0] == Step::Root,
+    ensures
+        step_stack(stack, step).len() > 0,
+        step_stack(stack, step)[0] == Step::Root,
+        forall|other: int|
+            1 <= other < step_stack(stack, step).len()
+                ==> #[trigger] step_stack(stack, step)[other] is Name,
+{
+    lemma_step_stack_normal(stack, step);
+    if step is Current {
+        assert(step_stack(stack, step) == stack);
+    } else if step is Parent {
+        if stack.len() > 0 && stack[stack.len() - 1] is Name {
+            assert(step_stack(stack, step) == stack.subrange(0, stack.len() - 1));
+            assert(stack.len() > 1);
+        } else if stack.len() > 0 && stack[stack.len() - 1] == Step::Root {
+            assert(stack == seq![Step::Root]);
+        } else {
+            assert(false);
+        }
+    } else if step is Root {
+        assert(step_stack(stack, step) == seq![Step::Root]);
+    } else {
+        let extended = stack.push(step);
+        assert(step_stack(stack, step) == extended);
+        assert(extended.len() == stack.len() + 1);
+    }
+}
+
 /// Witness: a name, a pop, a current segment, and a name.
 pub proof fn lemma_witness_pop_current_push()
     ensures
