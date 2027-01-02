@@ -214,8 +214,13 @@ Observable success:
   behaviour scenarios pass; `string_continuation_style` suites pass unchanged
   (96/96);
   `cargo clippy -p whitaker-common --all-targets --all-features -- -D warnings`
-  clean.
+  clean. Milestone gates on `9f335728b`: `make check-fmt` and `make lint` exit
+  0; `make test` passed.
 - [ ] `EP-M2`: locale catalogues, lint crate, UI tests, and diagnostics.
+  In progress. Locale catalogues (35 tags), the translator-guide row, and the
+  `every_locale_renders_the_lint_messages` sample file are committed
+  (`64bb9dce4`, `9f335728b`). Decisions recorded in the decision log (`DEC-010`
+  to `DEC-013`).
 - [ ] `EP-M3`: experimental registration.
 - [ ] `EP-M4`: Verus lemmas and Kani bridge.
 - [ ] `EP-M5`: documentation, ADR, refactor review, full gates, roadmap tick.
@@ -495,6 +500,40 @@ Observable success:
   two lint-specific kernels have finite decision structures and are verified by
   exhaustive enumeration. See `Verification plan`. Date/Author: 2026-12-13,
   planning agent after review.
+
+- `DEC-011` (implementation, `EP-M2`): The diagnostic cites one attribute as
+  `allow(dead_code)`, `expect(dead_code)`, `allow(unused)`, and so on, wrapped
+  in backticks by the catalogue's `{ $lint }` placeholder. The kernel's
+  `coverage()` selects which name is cited, so a mixed attribute such as
+  `#[allow(unused, dead_code)]` cites `allow(dead_code)`. Rationale: the user
+  needs to find the exact attribute, and the wrapper keeps the citation legible
+  inside the sentence. `$file` is the governing support module's path displayed
+  relative to the package root. Under Cargo the session working directory is
+  the package root; under compiletest it is the lint crate's manifest directory
+  while the fixture lives in a temporary directory, so the package root is
+  derived from the normalized integration-test root and its shape (two parents
+  for `tests/<name>.rs`, three for `tests/<name>/main.rs`). A support module
+  reached through `#[path]` outside the package root is displayed with its `..`
+  components; the normalized path anchors at the package root. Date/Author:
+  2027-01-02, implementation agent.
+
+- `DEC-012` (implementation, `EP-M2`): A `Dominating` placement draws its note
+  from the catalogue's `.note-dominating` attribute; an `InSupport` placement
+  uses the `.note` attribute of the message set. The English fallback mirrors
+  the same split. Rationale: the two placements fail differently for the
+  reader, and the note is the only sentence that explains why an attribute at
+  the harness root is reported at all. Date/Author: 2027-01-02, implementation
+  agent.
+
+- `DEC-013` (implementation, `EP-M2`): The placement walk records each
+  in-scope attribute's placement together with a span in the governing support
+  module's file, so the diagnostic can name that file from the attribute's own
+  span. An out-of-line module contributes `ModSpans::inner_span` for its merged
+  inner attributes (which the compiler places in the module item's attribute
+  list) and the attribute's own span for inner attributes on items inside it;
+  an outer attribute on the `mod` declaration uses `ModSpans::inner_span`. A
+  `#[path]`-declared module outside the harness directory is therefore reported
+  against its real source file. Date/Author: 2027-01-02, implementation agent.
 
 ## Outcomes & retrospective
 
