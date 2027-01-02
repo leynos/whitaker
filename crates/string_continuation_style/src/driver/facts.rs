@@ -91,7 +91,10 @@ pub(crate) fn plain_literal_rewrite(
 /// continuation.
 fn was_passed_to_a_macro(context: &SourceContext<'_, '_>, span: Span) -> bool {
     let source_file = context.cx.sess().source_map().lookup_source_file(span.lo());
-    let offset = (span.lo() - source_file.start_pos).to_usize();
+    let offset = span
+        .lo()
+        .to_usize()
+        .saturating_sub(source_file.start_pos.to_usize());
     source_file
         .src
         .as_deref()
