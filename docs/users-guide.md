@@ -2133,6 +2133,8 @@ crate.
   diagnosed, even when every argument is positional or explicitly named
 - Several joins in one literal produce one diagnostic and one whole-literal
   rewrite, rather than a cascade
+- A literal in a function that an attribute macro writes back, such as one under
+  `#[rstest]` or `#[fixture]`
 
 **What is not diagnosed:**
 

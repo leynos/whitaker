@@ -13,7 +13,7 @@ mod support;
 
 extern crate rewrap_body;
 
-use rewrap_body::rewrap_body;
+use rewrap_body::{nest_function, rewrap_body};
 
 /// Check the literal inside a rebuilt body.
 #[rewrap_body]
@@ -26,5 +26,19 @@ fn rebuilt() {
     );
 }
 
-/// Run the rebuilt function.
-fn main() { rebuilt(); }
+/// Check the literal inside a nested function.
+#[nest_function]
+fn nested() {
+    let text = "gamma \
+        delta";
+    assert!(
+        support::same_bytes(text.as_bytes(), b"gamma delta"),
+        "the rewrite must keep the literal's bytes"
+    );
+}
+
+/// Run the rebuilt functions.
+fn main() {
+    rebuilt();
+    nested();
+}

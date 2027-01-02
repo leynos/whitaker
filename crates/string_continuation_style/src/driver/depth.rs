@@ -205,6 +205,17 @@ impl<'ast> Visitor<'ast> for WrapperDepth<'_> {
 
     visit_with_span!(visit_foreign_item, item: ForeignItem, item.span, walk_item);
 
+    /// Walks a statement. One that only declares an item is a container too:
+    /// `#[rstest]` without cases nests the function it decorates this way.
+    fn visit_stmt(&mut self, statement: &'ast ast::Stmt) {
+        let walk = |visitor: &mut Self| visit::walk_stmt(visitor, statement);
+        if matches!(statement.kind, ast::StmtKind::Item(_)) {
+            self.with_container(statement.span, walk);
+        } else {
+            self.with_span(statement.span, walk);
+        }
+    }
+
     /// Records candidates at this expression, then descends one level deeper.
     ///
     /// Ordering matters: both candidates are recorded before the enclosing
@@ -221,7 +232,6 @@ impl<'ast> Visitor<'ast> for WrapperDepth<'_> {
         });
     }
 
-    visit_with_span!(visit_stmt, statement: Stmt, statement.span, walk_stmt);
     visit_with_span!(visit_local, local: Local, local.span, walk_local);
     visit_container!(visit_block, block: Block, walk_block);
     visit_with_span!(visit_arm, arm: Arm, arm.span, walk_arm);

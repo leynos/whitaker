@@ -23,5 +23,25 @@ note: the lint level is defined here
 LL | #![warn(string_continuation_style)]
    |         ^^^^^^^^^^^^^^^^^^^^^^^^^
 
-warning: 1 warning emitted
+warning: Join the physical lines in this cooked string with `concat!()`.
+  --> $DIR/fail_attribute_rewritten_body.rs:32:16
+   |
+LL |        let text = "gamma /
+   |   ________________^      -
+   |  |_______________________|
+LL | ||         delta";
+   | ||_-____________^ help: replace with a `concat!()` expression: `concat!("gamma ", "delta")`
+   | |__|
+   |    source-line join
+   |
+note: The escaped newline removes the physical line break and following indentation, hiding the fragment boundary inside one literal.
+  --> $DIR/fail_attribute_rewritten_body.rs:32:16
+   |
+LL |       let text = "gamma /
+   |  ________________^
+LL | |         delta";
+   | |______________^
+   = help: Split the cooked string into `concat!()` arguments at each source-line join.
+
+warning: 2 warnings emitted
 
