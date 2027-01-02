@@ -1,0 +1,102 @@
+warning: Join the physical lines in this cooked string with `concat!()`.
+  --> $DIR/attribute_macro_literals.rs:24:9
+   |
+LL |            "fixture /
+   |   _________^        -
+   |  |__________________|
+LL | ||          literal"
+   | ||_-_______________^ help: replace with a `concat!()` expression: `::core::concat!("fixture ", "literal")`
+   | |__|
+   |    source-line join
+   |
+note: The escaped newline removes the physical line break and following indentation, hiding the fragment boundary inside one literal.
+  --> $DIR/attribute_macro_literals.rs:24:9
+   |
+LL | /         "fixture /
+LL | |          literal"
+   | |_________________^
+   = help: Split the cooked string into `concat!()` arguments at each source-line join.
+   = note: requested on the command line with `-W string-continuation-style`
+
+warning: Join the physical lines in this cooked string with `concat!()`.
+  --> $DIR/attribute_macro_literals.rs:31:20
+   |
+LL |            let text = "single /
+   |   ____________________^       -
+   |  |____________________________|
+LL | ||                     literal";
+   | ||_-__________________________^ help: replace with a `concat!()` expression: `::core::concat!("single ", "literal")`
+   | |__|
+   |    source-line join
+   |
+note: The escaped newline removes the physical line break and following indentation, hiding the fragment boundary inside one literal.
+  --> $DIR/attribute_macro_literals.rs:31:20
+   |
+LL |           let text = "single /
+   |  ____________________^
+LL | |                     literal";
+   | |____________________________^
+   = help: Split the cooked string into `concat!()` arguments at each source-line join.
+
+warning: Join the physical lines in this cooked string with `concat!()`.
+  --> $DIR/attribute_macro_literals.rs:41:20
+   |
+LL |            let text = "cases /
+   |   ____________________^      -
+   |  |___________________________|
+LL | ||                     literal";
+   | ||_-__________________________^ help: replace with a `concat!()` expression: `::core::concat!("cases ", "literal")`
+   | |__|
+   |    source-line join
+   |
+note: The escaped newline removes the physical line break and following indentation, hiding the fragment boundary inside one literal.
+  --> $DIR/attribute_macro_literals.rs:41:20
+   |
+LL |           let text = "cases /
+   |  ____________________^
+LL | |                     literal";
+   | |____________________________^
+   = help: Split the cooked string into `concat!()` arguments at each source-line join.
+
+warning: Join the physical lines in this cooked string with `concat!()`.
+  --> $DIR/attribute_macro_literals.rs:50:20
+   |
+LL |            let text = "tokio /
+   |   ____________________^      -
+   |  |___________________________|
+LL | ||                     literal";
+   | ||_-__________________________^ help: replace with a `concat!()` expression: `::core::concat!("tokio ", "literal")`
+   | |__|
+   |    source-line join
+   |
+note: The escaped newline removes the physical line break and following indentation, hiding the fragment boundary inside one literal.
+  --> $DIR/attribute_macro_literals.rs:50:20
+   |
+LL |           let text = "tokio /
+   |  ____________________^
+LL | |                     literal";
+   | |____________________________^
+   = help: Split the cooked string into `concat!()` arguments at each source-line join.
+
+warning: Join the physical lines in this cooked string with `concat!()`.
+  --> $DIR/attribute_macro_literals.rs:58:20
+   |
+LL |            let text = "runtime /
+   |   ____________________^        -
+   |  |_____________________________|
+LL | ||                     literal";
+   | ||_-__________________________^ help: replace with a `concat!()` expression: `::core::concat!("runtime ", "literal")`
+   | |__|
+   |    source-line join
+   |
+note: The escaped newline removes the physical line break and following indentation, hiding the fragment boundary inside one literal.
+  --> $DIR/attribute_macro_literals.rs:58:20
+   |
+LL |           let text = "runtime /
+   |  ____________________^
+LL | |                     literal";
+   | |____________________________^
+   = help: Split the cooked string into `concat!()` arguments at each source-line join.
+
+warning: 5 warnings emitted
+

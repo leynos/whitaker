@@ -1,7 +1,9 @@
 //! Tests for what a glob import changes: the spelling, not the silence.
 //!
 //! Source, nested and injected prelude globs decide how `concat!` is named, and
-//! whether a format string or any rewrite is offered at all. The parent
+//! whether a format string or any rewrite is offered at all. The cases cover
+//! editions 2015 to 2024 and the `no_std`, `no_core` and
+//! `no_implicit_prelude` attributes. The parent
 //! `shadow_tests` module includes this file and lends it the fixture builders.
 
 use rstest::rstest;

@@ -51,6 +51,7 @@ pretty_assertions = { workspace = true }
 rstest = { workspace = true }
 serial_test = { workspace = true }
 tempfile = { workspace = true }
+tokio = { version = "1.50.0", features = ["macros", "rt"] }
 toml = { workspace = true }
 whitaker-common = { workspace = true }
 whitaker_lint_core = { workspace = true }

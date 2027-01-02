@@ -111,6 +111,13 @@ separate safe-span sets for exactly this reason.
    case, which is why the set is built by a visitor rather than maintained by
    balanced hooks.
 
+   One kind of container does not count: an item, block or function that an
+   attribute macro written by the user wrote back, including a statement that
+   only declares such an item. `#[rstest]` rebuilds a function this way,
+   `#[tokio::test]` moves its body into a `let`-bound `async` block, which is
+   treated the same, and the statements inside keep the user's own context, so
+   they still decide.
+
 2. **Format strings: the outermost non-root expansion frame is a known
    formatting macro.** For `ExprKind::FormatArgs`, walk the literal span's
    expansion chain to its outermost frame — the invocation the user actually
@@ -195,7 +202,9 @@ not the diagnosis, so the survey now records the two facts apart.
   or `#![no_core]` crate, or one with `#[no_implicit_prelude]` anywhere, there
   may be no such second binding, and the glob's macro then wins silently. A
   crate with both a glob and such an attribute therefore reports plain literals
-  only, not format strings.
+  only, not format strings. A `#![no_core]` crate, or one that binds another
+  crate as `core` or `std`, reports nothing under a glob, because the qualified
+  call might not resolve.
 
 On `nightly-2026-05-28`, probes of all 18 format macro names in editions 2015,
 2018, 2021 and 2024 gave `E0659` for a glob at the crate root, in a nested

@@ -1,0 +1,47 @@
+warning: Join the physical lines in this cooked string with `concat!()`.
+  --> $DIR/fail_attribute_rewritten_body.rs:21:16
+   |
+LL |        let text = "alpha /
+   |   ________________^      -
+   |  |_______________________|
+LL | ||         beta";
+   | ||_-___________^ help: replace with a `concat!()` expression: `concat!("alpha ", "beta")`
+   | |__|
+   |    source-line join
+   |
+note: The escaped newline removes the physical line break and following indentation, hiding the fragment boundary inside one literal.
+  --> $DIR/fail_attribute_rewritten_body.rs:21:16
+   |
+LL |       let text = "alpha /
+   |  ________________^
+LL | |         beta";
+   | |_____________^
+   = help: Split the cooked string into `concat!()` arguments at each source-line join.
+note: the lint level is defined here
+  --> $DIR/fail_attribute_rewritten_body.rs:4:9
+   |
+LL | #![warn(string_continuation_style)]
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: Join the physical lines in this cooked string with `concat!()`.
+  --> $DIR/fail_attribute_rewritten_body.rs:32:16
+   |
+LL |        let text = "gamma /
+   |   ________________^      -
+   |  |_______________________|
+LL | ||         delta";
+   | ||_-____________^ help: replace with a `concat!()` expression: `concat!("gamma ", "delta")`
+   | |__|
+   |    source-line join
+   |
+note: The escaped newline removes the physical line break and following indentation, hiding the fragment boundary inside one literal.
+  --> $DIR/fail_attribute_rewritten_body.rs:32:16
+   |
+LL |       let text = "gamma /
+   |  ________________^
+LL | |         delta";
+   | |______________^
+   = help: Split the cooked string into `concat!()` arguments at each source-line join.
+
+warning: 2 warnings emitted
+

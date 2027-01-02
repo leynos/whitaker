@@ -546,8 +546,9 @@ a source glob is offered `::core::concat!(…)`, or `::std::concat!(…)` in an
 edition 2015 crate that has `std`. It cannot quietly take over a format macro's
 name where the standard prelude binds it too, because rustc rejects the use with
 `E0659`. A crate with `#![no_std]`, `#![no_core]` or `#[no_implicit_prelude]`
-may lack that second binding, so there a glob also withholds format strings;
-plain literals are still reported.
+may lack that second binding, so there a glob also withholds format strings.
+Plain literals are still reported, except in a `#![no_core]` crate, or one that
+binds another crate as `core` or `std`, where a glob withholds every report.
 
 Condition 3 is blunt. It will occasionally silence the lint across a whole
 crate that had no real conflict, and its residual hole — a crate reaching a

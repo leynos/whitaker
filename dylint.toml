@@ -177,3 +177,8 @@ excluded_paths = [
     "ui::harness_lock",
     "ui::summary_file",
 ]
+
+# The UI example for literals under `rstest` and `tokio::test` continues its
+# strings on purpose.
+[string_continuation_style]
+excluded_crates = ["attribute_macro_literals"]
