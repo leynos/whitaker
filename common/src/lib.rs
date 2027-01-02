@@ -22,6 +22,7 @@ pub mod path;
 pub mod rstest;
 pub mod span;
 pub mod test_support;
+pub mod test_support_dead_code;
 
 pub use async_trait_hygiene::{
     AsyncTraitFamilyFacts,
