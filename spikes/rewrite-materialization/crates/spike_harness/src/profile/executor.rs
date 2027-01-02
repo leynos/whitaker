@@ -1,17 +1,15 @@
 //! The production [`CommandExecutor`]: a nested, offline `cargo check`.
 //!
 //! Nested Cargo runs inherit the environment the enclosing gate set up, which
-//! holds things that change which compiler runs and where it writes:
-//! `RUSTUP_TOOLCHAIN` and `CARGO`, three kinds of `RUSTFLAGS`,
-//! `CARGO_TARGET_DIR`, profile overrides, and a coverage profile file. Any of
-//! them could falsify a fixture outcome, so the scrub list below is explicit
-//! rather than inherited-and-hoped-for.
+//! holds things that change which compiler runs and where it writes; the
+//! scrub list below removes them explicitly rather than relying on inheritance.
 //!
-//! Two things are deliberately kept. `RUSTC_WRAPPER` stays, because this
-//! repository admits every compiler through a shared build-limits wrapper and
-//! bypassing it is forbidden. `CARGO_NET_OFFLINE` stays set: a fixture has no
-//! dependencies and must never reach the network. `CARGO_BUILD_RUSTC` pins the
-//! compiler to the default `rustc` so configuration cannot select another one.
+//! `RUSTC_WRAPPER` stays, because this repository admits every compiler
+//! through a shared build-limits wrapper and bypassing it is forbidden.
+//! `CARGO_NET_OFFLINE` stays set: a fixture has no dependencies and must never
+//! reach the network. `CARGO_BUILD_RUSTC` pins the resolved compiler, so
+//! configuration or a Cargo proxy's `PATH` rewrite cannot split it from the
+//! identity query.
 //!
 //! Each compile gets a fresh target directory inside a per-invocation
 //! temporary directory under `target/rewrite-spike/`. Cargo's freshness check
@@ -55,13 +53,8 @@ pub struct CargoExecutor {
 }
 
 impl CargoExecutor {
-    /// Construct an executor.
-    ///
-    /// `run_root` is a directory this invocation owns, conventionally an
-    /// [`crate::profile::Invocation`] root under `target/rewrite-spike/runs/`.
-    /// `packages` holds the control and canary packages, which the caller
-    /// writes before the probe. The identity query runs `rustc` on `PATH`,
-    /// the program the scrubbed builds use; tests override it with
+    /// Construct an executor whose default compiler is bare `rustc`; the
+    /// composition root passes the resolved `PATH` compiler through
     /// [`CargoExecutor::with_rustc_program`].
     #[must_use]
     pub fn new(
@@ -80,12 +73,9 @@ impl CargoExecutor {
         }
     }
 
-    /// Override the program the read-only toolchain identity query runs.
-    ///
-    /// Production never calls this: nested builds scrub `RUSTC`, pin
-    /// `build.rustc` to the default `rustc`, and resolve it on `PATH`, so the
-    /// default name runs the compiler those builds select. Tests pass a fake
-    /// compiler here. On Windows the bare name resolves `rustc.exe` via `PATH`.
+    /// Set the compiler program shared by the identity query and nested builds;
+    /// the composition root passes the `rustc` resolved on `PATH` so a Cargo
+    /// proxy's `PATH` rewrite cannot split them.
     #[must_use]
     pub fn with_rustc_program(mut self, rustc: impl Into<Utf8PathBuf>) -> Self {
         self.rustc_program = rustc.into();
@@ -112,14 +102,9 @@ impl CargoExecutor {
     #[must_use]
     pub fn packages(&self) -> &Utf8Path { &self.packages }
 
-    /// Write the control and canary packages under `packages`.
-    ///
-    /// The control is a trivial library; the canary is a minimal conditional
-    /// reborrow, which NLL rejects with `E0499` and Polonius accepts. Both are
-    /// written at run time rather than checked in, because they are harness
-    /// infrastructure rather than fixture data. This is the probe's only write
-    /// step; [`CommandExecutor::compiler_commit`] runs the `rustc` binary
-    /// directly and writes nothing.
+    /// Write the control (trivial) and canary (conditional reborrow) packages
+    /// under `packages`; this probe write step is the only writer, since
+    /// [`CommandExecutor::compiler_commit`] runs `rustc` directly.
     ///
     /// # Errors
     ///
@@ -253,13 +238,13 @@ impl CommandExecutor for CargoExecutor {
     fn prepare_probe(&mut self) -> Result<(), HarnessError> { self.write_probe_packages() }
 
     fn compiler_commit(&mut self) -> Result<Option<String>, HarnessError> {
-        // Run `rustc -vV` directly in the same scrubbed environment the nested
-        // builds use. Cargo resolves `rustc` from `build.rustc` config (or
-        // `RUSTC`) and then `PATH`; the builds force `CARGO_BUILD_RUSTC` so
-        // configuration and inherited `RUSTC` cannot select another compiler,
-        // leaving the `PATH` resolution below as the compiler the builds use.
-        // A `cargo rustc -- -vV` form would enter Cargo's compile path and
-        // write a `Cargo.lock` and build directories.
+        // Run the configured compiler directly in the same scrubbed
+        // environment the nested builds use. Both this query and the builds
+        // name the same resolved program (production passes the absolute
+        // `rustc` from `PATH`), so configuration, inherited `RUSTC`, and a
+        // Cargo proxy rewriting `PATH` cannot split them. A `cargo rustc --
+        // -vV` form would enter Cargo's compile path and write a `Cargo.lock`
+        // and build directories.
         let rustc = &self.rustc_program;
         let mut command = std::process::Command::new(Path::new(rustc.as_str()));
         command.arg("-vV");
@@ -314,6 +299,9 @@ impl CargoExecutor {
     }
 
     /// Run a bounded `cargo check` and classify its JSON output.
+    ///
+    /// `CARGO_BUILD_RUSTC` names the resolved compiler after the scrub, so
+    /// configuration files and inherited variables cannot select another.
     fn run_cargo(
         &self,
         package_root: &Utf8Path,
@@ -333,7 +321,7 @@ impl CargoExecutor {
         // profiles compile under NLL.
         scrub_environment(&mut command, &self.environment_names);
         command
-            .env("CARGO_BUILD_RUSTC", "rustc")
+            .env("CARGO_BUILD_RUSTC", self.rustc_program.as_str())
             .env("CARGO_TARGET_DIR", target.as_str())
             .env("CARGO_NET_OFFLINE", "true")
             .env("CARGO_ENCODED_RUSTFLAGS", flags.join("\u{1f}"));
@@ -395,6 +383,9 @@ fn write_file(path: &Utf8Path, contents: &str) -> Result<(), HarnessError> {
 #[cfg(test)]
 #[path = "identity_tests.rs"]
 mod identity_tests;
+#[cfg(test)]
+#[path = "nested_build_tests.rs"]
+mod nested_build_tests;
 #[cfg(test)]
 #[path = "executor_tests.rs"]
 mod tests;

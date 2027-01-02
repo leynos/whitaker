@@ -254,15 +254,18 @@ The probe prepares its control and canary packages in one explicit write step
 (`prepare_probe`), reads the compiler commit through a read-only `rustc -vV`
 query, and then compiles a control package that every candidate flag set must
 accept, then a canary — a minimal conditional reborrow — that NLL must reject
-with exactly `E0499` and Polonius must accept. The identity query runs `rustc`
-resolved on `PATH` in the same scrubbed environment as the nested builds, so it
-names the same compiler Cargo resolves after `RUSTC` is scrubbed; it runs
-`rustc` directly rather than `cargo rustc`, because the latter enters Cargo's
-compile path and writes a `Cargo.lock` and build directories. Both packages are
-compiled under the Polonius flags too: a control rejected by Polonius makes the
-probe unavailable, because a canary accepted while ordinary code fails would
-not show that the profile is usable. The control stops a canary rejected for an
-unrelated reason from selecting the wrong flag.
+with exactly `E0499` and Polonius must accept. The composition root resolves
+`rustc` on the inherited `PATH` once and the executor passes that same program
+to the identity query and to `CARGO_BUILD_RUSTC`, so configuration files,
+inherited variables, and a Cargo proxy that prepends `CARGO_HOME/bin` to `PATH`
+cannot make the build run a different compiler from the one the query reported;
+the query runs the compiler directly rather than `cargo rustc`, because the
+latter enters Cargo's compile path and writes a `Cargo.lock` and build
+directories. Both packages are compiled under the Polonius flags too: a control
+rejected by Polonius makes the probe unavailable, because a canary accepted
+while ordinary code fails would not show that the profile is usable. The
+control stops a canary rejected for an unrelated reason from selecting the
+wrong flag.
 
 A compile is accepted only when the compiler exits zero and Cargo reports a
 successful `build-finished`; `cargo check` emits no `compiler-artifact`, so the

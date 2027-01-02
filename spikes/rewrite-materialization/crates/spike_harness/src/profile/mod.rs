@@ -25,6 +25,7 @@ pub mod executor;
 mod executor_env;
 mod invocation;
 mod probe;
+mod rustc_program;
 
 pub use executor::CargoExecutor;
 pub use invocation::Invocation;
@@ -37,6 +38,7 @@ pub use probe::{
     probe,
     probe_with_expected,
 };
+pub use rustc_program::resolve_rustc;
 
 /// The control package's name.
 pub const CONTROL_PACKAGE: &str = "spike_control";

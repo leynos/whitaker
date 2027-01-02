@@ -31,6 +31,9 @@ use camino::Utf8PathBuf;
 pub struct Runtime {
     /// The Cargo executable to run nested compiles with.
     pub cargo: Utf8PathBuf,
+    /// The compiler resolved on `PATH`, shared by the identity query and the
+    /// nested builds so a Cargo proxy cannot select a different one.
+    pub rustc: Utf8PathBuf,
     /// The target directory nested builds and outcome files live under.
     pub target_dir: Utf8PathBuf,
     /// The names of environment variables inherited by this process, scrubbed
@@ -56,6 +59,7 @@ impl Runtime {
     /// Read the runtime settings from the process environment.
     fn from_environment() -> Result<Self, String> {
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| String::from("cargo"));
+        let rustc = spike_harness::profile::resolve_rustc(std::env::var_os("PATH").as_deref());
         let target_dir = target_directory(std::env::var("CARGO_TARGET_DIR").ok());
         let environment_names = std::env::vars_os()
             .map(|(name, _)| name.to_string_lossy().into_owned())
@@ -66,6 +70,7 @@ impl Runtime {
             .map_err(|raw| format!("the binary path `{}` is not UTF-8", raw.display()))?;
         Ok(Self {
             cargo: Utf8PathBuf::from(cargo),
+            rustc,
             target_dir,
             environment_names,
             executable,
@@ -93,6 +98,7 @@ impl Runtime {
             invocation.root().to_owned(),
             invocation.packages(),
         )
+        .with_rustc_program(self.rustc.clone())
         .with_environment_names(self.environment_names.clone())
     }
 }

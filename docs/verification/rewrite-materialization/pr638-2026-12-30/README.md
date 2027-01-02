@@ -342,16 +342,17 @@ documentation net lines**, and asked for a record of how the budget was spent
 and what was done to reduce duplication, NIH, and unnecessary code. Fixture
 data (1,200) and configuration (450) are unchanged. The raised ceilings are
 recorded in the ExecPlan's `Tolerances` section and in its dated addendum
-(D15). The final repaired head measures **164 files, 24,372 code, 1,106 fixture
-data, 315 configuration, and 2,367 documentation net** against the raised
+(D15). The final repaired head measures **166 files, 24,658 code, 1,106 fixture
+data, 315 configuration, and 2,408 documentation net** against the raised
 ceilings: files within 200, code within 30,000, documentation within 3,000.
 (The figure was 2,232 at `f96b3f3c5` before the round-32/round-33 code and
 record changes; its earlier 2,179 was measured before the round-31 record text.
-The 2,280 figure was the round-32 head before the round-33 identity tests. Each
-figure is measured with the same script that counts each round.) The table
-above preserves the twenty-seventh-round measurement under the original
-ceilings for history; the twenty-ninth-round figures and the reduction record
-are under "Twenty-ninth repair round" below.
+The 2,280 figure was the round-32 head before the round-33 identity tests; the
+round-33 head measured 2,329, and the round-34 head 2,367. Each figure is
+measured with the same script that counts each round.) The table above
+preserves the twenty-seventh-round measurement under the original ceilings for
+history; the twenty-ninth-round figures and the reduction record are under
+"Twenty-ninth repair round" below.
 
 The `Measured in this round` column is the twenty-seventh-round working-tree
 measurement against `bfda74f9f`: 164 files, code 23,993, fixture data 1,106,
@@ -1739,6 +1740,43 @@ lines); `the_toolchain_commit_query_writes_nothing` and
 `profile/executor_tests.rs` (398 lines) so every file stays within 400 lines.
 
 Evidence on this Linux host: `make spike-rewrite-test` passed **409 tests, 0
+skipped**; `make spike-rewrite-fixtures` reported four fixtures consistent;
+`make verus-rewrite-edit-plan` reported 18 verified, 0 errors;
+`make spike-rewrite-check` passes; `make check-fmt`, `make markdownlint`, and
+`make spelling` pass; local `cs check` reports 10.00 for each changed Rust
+file. macOS runtime evidence remains a maintainer check.
+
+## Thirty-fifth repair round: compiler identity bound across a Cargo proxy
+
+The round-34 assessments of `37e6c86bd`
+(`14-1-1-execplan-37e6c86bd-20270102T0935Z`, reply comment 8303858971;
+`14-1-1-proof-37e6c86bd-20270102T0935Z`, reply comment 8303912473) confirmed
+the proof and the documentation tally (164 files, 24,372 code, 1,106 fixture
+data, 315 configuration, 2,367 documentation at that head), and raised one
+compiler-identity concern: a rustup Cargo proxy prepends `CARGO_HOME/bin` to
+`PATH`, so a bare `rustc` passed to Cargo could select a different compiler
+from the one the identity query ran on the harness's `PATH`. An experiment on
+this host confirmed the concern: with a populated `CARGO_HOME/bin/rustc` and a
+proxy prepending that directory, the build ran the `CARGO_HOME` compiler while
+the query reported the earlier `PATH` compiler.
+
+The repair resolves `rustc` once, in the composition root, from the inherited
+`PATH` (`profile::resolve_rustc`, a new module with unit tests) and passes that
+same absolute path to both `compiler_commit` and `CARGO_BUILD_RUSTC`, so
+neither a configuration file nor a proxy's `PATH` rewrite can split them. The
+regression `the_identity_and_build_use_the_same_compiler_behind_a_cargo_proxy`
+re-runs the test binary as a child with a proxy that prepends a populated
+`CARGO_HOME/bin`, a different fake `rustc` earlier on `PATH`, and real Cargo;
+it asserts the identity reports the `PATH` compiler, the build runs that same
+compiler (its invocation log shows a compile), and the `CARGO_HOME/bin`
+compiler is never executed.
+
+Testing split: the nested-build tests moved to `profile/nested_build_tests.rs`
+(338 lines), the identity tests shrank to `profile/identity_tests.rs` (170
+lines), and `profile/rustc_program.rs` holds the resolver and its parameterized
+unit tests (138 lines); every file stays within 400 lines.
+
+Evidence on this Linux host: `make spike-rewrite-test` passed **414 tests, 0
 skipped**; `make spike-rewrite-fixtures` reported four fixtures consistent;
 `make verus-rewrite-edit-plan` reported 18 verified, 0 errors;
 `make spike-rewrite-check` passes; `make check-fmt`, `make markdownlint`, and
