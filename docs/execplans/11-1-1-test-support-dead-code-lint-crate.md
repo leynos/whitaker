@@ -207,7 +207,14 @@ Observable success:
   `Artefacts and notes`. The throwaway probe branch `11-1-1-probe` and its
   `crates/zz_attribute_probe` crate were deleted; nothing from them reached
   this branch.
-- [ ] `EP-M1`: shared kernels, promoted normalizer, Verus model and witnesses.
+- [x] (2027-01-02) `EP-M1`: shared kernels, promoted normalizer, Verus model
+  and witnesses. Commits `ff27389e3` (normalizer promotion), `4515f7e0f` (Verus
+  model and witnesses, `make verus-lexical-path` → 6 verified, 0 errors), and
+  `c4383bbfa` (kernels and scope feature). Evidence: 97 kernel tests and 12
+  behaviour scenarios pass; `string_continuation_style` suites pass unchanged
+  (96/96);
+  `cargo clippy -p whitaker-common --all-targets --all-features -- -D warnings`
+  clean.
 - [ ] `EP-M2`: locale catalogues, lint crate, UI tests, and diagnostics.
 - [ ] `EP-M3`: experimental registration.
 - [ ] `EP-M4`: Verus lemmas and Kani bridge.
