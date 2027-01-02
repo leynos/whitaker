@@ -535,6 +535,15 @@ Observable success:
   `#[path]`-declared module outside the harness directory is therefore reported
   against its real source file. Date/Author: 2027-01-02, implementation agent.
 
+- `DEC-014` (implementation, `EP-M4`): The `LP-B` idempotence harness is
+  re-scoped from length 4 to length 2. Two `normalize_steps` calls over a
+  symbolic four-step input exhausted the 8 GiB cgroup cap twice (length 4, with
+  and without assertion-reach checks) and once at length 3, so the harness ran
+  out of memory three times. Normal form and rootedness still run at length 4
+  and both verify; idempotence at length 2 verifies, and the unbounded proptest
+  covers longer sequences. This is the re-scope allowed by the plan's
+  Proof-effort tolerance. Date/Author: 2027-01-02, implementation agent.
+
 ## Outcomes & retrospective
 
 Not started.
@@ -1346,6 +1355,39 @@ Record here, during implementation: the Stage A probe findings; the Verus run
 line; the negative-control results for `LP-NF`, `LP-R`, and `LP-B`; the
 enumeration class counts for `SC-*`; and the UI `.stderr` for
 `fail_inner_allow_in_support_module`.
+
+`EP-M4` Verus run (2027-01-02, Verus 0.2026.03.17.a96bad0, direct
+`.verus/0.2026.03.17.a96bad0/verus/verus verus/lexical_path_normalization.rs`):
+
+- LP-NF stage (`13b090b4d`): `verification results:: 10 verified, 0 errors`.
+- LP-R stage (`622bb7f78`): `verification results:: 19 verified, 0 errors`.
+- LP-C stage (`e81b61a2f`): `verification results:: 28 verified, 0 errors`.
+- Negative control LP-NF: making `Parent` on `Root` push instead of stay
+  fails `lemma_step_stack_normal`, `lemma_normalize_from_step` and
+  `lemma_fold_append` (3 errors).
+- Negative control LP-R: making `Root` push instead of reset fails
+  `lemma_step_stack_normal` and leaves the `Root` reset assert in
+  `lemma_step_stack_rooted` unprovable (2 errors).
+- Negative control LP-C: appending a spurious `Current` to the composition
+  statement and both insertion corollaries fails 4 postconditions.
+
+`EP-M4` Kani run (2027-01-02, Kani 0.67.0, `common/Cargo.toml`):
+
+- `verify_normalize_steps_returns_normal_form`, unwind 9:
+  `VERIFICATION:- SUCCESSFUL`, 5239 VCC(s) generated (1241 remaining); 3 cover
+  properties `SATISFIED`; about 2 minutes.
+- `verify_normalize_steps_rooted`, unwind 9: `VERIFICATION:- SUCCESSFUL`, 4861
+  VCC(s); cover `normalized.len() > 1` `SATISFIED`.
+- `verify_normalize_steps_idempotent`, re-scoped to length 2 (`DEC-014`),
+  unwind 5: `VERIFICATION:- SUCCESSFUL`, 10054 VCC(s); about 3.7 minutes.
+- Negative control LP-B: making `Root` push instead of reset fails
+  `verify_normalize_steps_rooted` with "a rooted sequence must produce only
+  names after Root".
+- Inconclusive OOM attempts (8 GiB cgroup cap): length 4 idempotence twice
+  (with and without `--no-assertion-reach-checks`) and length 3 once; a
+  four-step harness whose input length was a symbolic slice bound instead of a
+  `Current`-padded fixed array also ran out of memory before the fixed-array
+  form was adopted.
 
 Stage A probe (2027-01-02, branch `11-1-1-probe`, deleted):
 

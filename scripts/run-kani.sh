@@ -7,6 +7,7 @@
 #   scripts/run-kani.sh clone-detector [HARNESS_FILTER] [EXTRA_KANI_FLAGS...]
 #   scripts/run-kani.sh clone-detector-harness HARNESS
 #   scripts/run-kani.sh string-literals [EXTRA_KANI_FLAGS...]
+#   scripts/run-kani.sh lexical-path [HARNESS_FILTER] [EXTRA_KANI_FLAGS...]
 #   scripts/run-kani.sh decomposition [HARNESS_FILTER]
 #   scripts/run-kani.sh [HARNESS_FILTER]
 #
@@ -16,6 +17,7 @@
 #   clone-detector-harness
 #                   Run exactly one clone-detector harness.
 #   string-literals Run bounded continuation-scanner harnesses.
+#   lexical-path    Run bounded lexical-path normalization harnesses.
 #   decomposition   Run the decomposition/common harnesses. Without a filter
 #                   this runs only the harnesses that reach a verdict; see
 #                   run_decomposition_harnesses for why the rest are excluded.
@@ -153,6 +155,42 @@ run_string_literal_harnesses() {
             --harness "${harness}" \
             "$@"
     done
+}
+
+run_lexical_path_harnesses() {
+    local harness_filter=""
+    if [ "$#" -gt 0 ] && [[ "$1" != -* ]]; then
+        harness_filter=$1
+        shift
+    fi
+
+    for harness_unwind in \
+        verify_normalize_steps_returns_normal_form:9 \
+        verify_normalize_steps_rooted:9 \
+        verify_normalize_steps_idempotent:5
+    do
+        harness=${harness_unwind%%:*}
+        unwind=${harness_unwind##*:}
+        if [ -n "${harness_filter}" ] && [ "${harness}" != "${harness_filter}" ]; then
+            continue
+        fi
+        "${KANI_LIMITED_RUNNER}" "${harness}" "${CARGO_KANI_BIN}" kani \
+            --manifest-path "${REPO_ROOT}/common/Cargo.toml" \
+            --default-unwind "${unwind}" \
+            --harness "${harness}" \
+            "$@"
+    done
+
+    if [ -n "${harness_filter}" ]; then
+        case "${harness_filter}" in
+            verify_normalize_steps_returns_normal_form|verify_normalize_steps_rooted|verify_normalize_steps_idempotent)
+                ;;
+            *)
+                printf 'unknown lexical-path Kani harness: %s\n' "${harness_filter}" >&2
+                return 2
+                ;;
+        esac
+    fi
 }
 
 run_decomposition_harnesses() {
@@ -360,6 +398,7 @@ if [ $# -eq 0 ]; then
     run_clone_detector_harnesses
     run_whitaker_cli_harnesses
     run_string_literal_harnesses
+    run_lexical_path_harnesses
     exit 0
 fi
 
@@ -387,6 +426,10 @@ case "$1" in
     string-literals)
         shift
         run_string_literal_harnesses "$@"
+        ;;
+    lexical-path)
+        shift
+        run_lexical_path_harnesses "$@"
         ;;
     *)
         run_decomposition_harnesses "$@"

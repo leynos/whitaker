@@ -18,6 +18,9 @@
 #[cfg(test)]
 mod tests;
 
+#[cfg(kani)]
+mod verification;
+
 use camino::{Utf8Component, Utf8Path, Utf8PathBuf};
 
 /// One lexical component of a path, generic over the name representation so
